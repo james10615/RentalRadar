@@ -1,83 +1,194 @@
-<!-- includes/nav_bar.php -->
-<!DOCTYPE html>
-<html lang="en">
+<?php
+$navRole = current_role();
+$navPage = basename($_SERVER['PHP_SELF']);
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <style>
-        body {
-            background-color: #f8f9fa;
+$icons = [
+    'Dashboard' => 'fa-th-large',
+    'Tenants' => 'fa-users',
+    'Properties' => 'fa-building',
+    'Leases' => 'fa-file-contract',
+    'Rent Out' => 'fa-key',
+    'Move Out' => 'fa-door-open',
+    'Payments' => 'fa-credit-card',
+    'Arrears' => 'fa-exclamation-circle',
+    'Deposits' => 'fa-vault',
+    'Expenses' => 'fa-receipt',
+    'Taxes' => 'fa-calculator',
+    'Reports' => 'fa-chart-pie',
+    'Maintenance' => 'fa-tools',
+    'Reminders' => 'fa-bell',
+    'Activity Log' => 'fa-history',
+    'Profile' => 'fa-user-cog',
+    'Logout' => 'fa-sign-out-alt',
+    'Dashboard' => 'fa-home',
+    'My Payments' => 'fa-wallet',
+];
+
+$adminMenu = [
+    'Overview' => ['admin_dashboard.php' => 'Dashboard'],
+    'People' => ['tenant_registration.php' => 'Tenants'],
+    'Properties' => ['properties.php' => 'Properties', 'leases.php' => 'Leases', 'rent_out.php' => 'Rent Out', 'move_out.php' => 'Move Out'],
+    'Money' => [
+        'payments.php' => 'Payments',
+        'arrears.php' => 'Arrears',
+        'deposits.php' => 'Deposits',
+        'expenses.php' => 'Expenses',
+        'taxes.php' => 'Taxes',
+        'reports.php' => 'Reports'
+    ],
+    'Operations' => ['maintenance.php' => 'Maintenance', 'reminders.php' => 'Reminders', 'activity_log.php' => 'Activity Log'],
+    'Account' => ['profile.php' => 'Profile'],
+];
+
+$tenantMenu = [
+    'My Home' => [
+        'tenant_dashboard.php' => 'Dashboard',
+        'tenant_payments.php' => 'My Payments',
+        'tenant_maintenance.php' => 'Maintenance'
+    ],
+    'Account' => ['profile.php' => 'Profile'],
+];
+
+$menu = ($navRole === 'admin') ? $adminMenu : $tenantMenu;
+
+$navParent = [
+    'edit_property.php' => 'properties.php',
+    'edit_tenant.php' => 'tenant_registration.php',
+    'receipt.php' => ($navRole === 'admin') ? 'payments.php' : 'tenant_payments.php',
+];
+$navActive = isset($navParent[$navPage]) ? $navParent[$navPage] : $navPage;
+
+$navBadges = [];
+if ($navRole === 'admin') {
+    try {
+        $openMaint = (int) db_value("SELECT COUNT(*) FROM maintenance_requests WHERE status = 'Open'");
+        if ($openMaint > 0) {
+            $navBadges['maintenance.php'] = $openMaint;
         }
 
-        .sidebar {
-            height: 100vh;
-            background-color: #343a40;
-            color: #fff;
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 250px;
-            padding-top: 20px;
-            z-index: 1000;
+        $pendingPayments = (int) db_value(
+            "SELECT COUNT(*) FROM receipts WHERE received_by IS NULL AND status = 'Pending'",
+            ''
+        );
+        if ($pendingPayments > 0) {
+            $navBadges['payments.php'] = $pendingPayments;
         }
 
-        .sidebar .nav-link {
-            color: #adb5bd;
+        $pendingRefunds = (int) db_value(
+            "SELECT COUNT(*) FROM deposits WHERE status = 'Awaiting Refund'",
+            ''
+        );
+        if ($pendingRefunds > 0) {
+            $navBadges['deposits.php'] = $pendingRefunds;
         }
 
-        .sidebar .nav-link.active {
-            color: #fff;
-            background-color: #495057;
+    } catch (Throwable $e) {
+        // Silent fail
+    }
+}
+
+if ($navRole === 'tenant') {
+    try {
+        $unreadMaint = (int) db_value(
+            "SELECT COUNT(*) FROM maintenance_requests WHERE tenant_id = ? AND tenant_seen = 0",
+            's',
+            [current_user_id()]
+        );
+        if ($unreadMaint > 0) {
+            $navBadges['tenant_maintenance.php'] = $unreadMaint;
         }
+    } catch (Throwable $e) {
+        // Silent fail
+    }
+}
 
-        .content {
-            margin-left: 250px;
-            padding: 20px;
-        }
+?>
 
-        .card {
-            margin-bottom: 20px;
-        }
 
-        .icon {
-            font-size: 2rem;
-        }
-    </style>
-</head>
+<div class="mobile-topbar">
+    <a href="admin_dashboard.php" class="brand-logo text-decoration-none">
+        <?php echo h(APP_NAME); ?>
+    </a>
+    <button type="button" class="menu-toggle" id="sidebarToggle" aria-label="Open menu">
+        <i class="fas fa-bars"></i>
+    </button>
+</div>
+<div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
-<body>
-
-    <div class="sidebar">
-        <h4 class="text-center mb-4">RentalRadar</h4>
-        <ul class="nav flex-column">
-            <li class="nav-item">
-                <a class="nav-link active" href="admin_dashboard.php">Dashboard</a>
-            </li>
-            <li class="nav-item">
-                <a class="nav-link" href="tenant_registration.php">Tenant Registration</a>
-            </li>
-            <li class="nav-item">
-                <a class="nav-link" href="properties.php">Properties</a>
-            </li>
-            <li class="nav-item">
-                <a class="nav-link" href="payments.php">Payments</a>
-            </li>
-            <li class="nav-item">
-                <a class="nav-link" href="taxes.php">Taxes</a>
-            </li>
-            <li class="nav-item">
-                <a class="nav-link" href="profile.php">Profile</a>
-            </li>
-            <li class="nav-item">
-                <a class="nav-link" href="logout.php">Logout</a>
-            </li>
-        </ul>
+<div class="sidebar" id="sidebarNav">
+    <div class="sidebar-header">
+        <a href="admin_dashboard.php" class="brand-logo">
+            <i class="fas fa-building text-primary me-2"></i><?php echo h(APP_NAME); ?>
+        </a>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.7/dist/umd/popper.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.min.js"></script>
-</body>
+    <div class="nav-container">
+        <?php foreach ($menu as $group => $items): ?>
+            <div class="menu-group"><?php echo h($group); ?></div>
+            <ul class="nav-list">
+                <?php foreach ($items as $file => $label):
+                    $icon = $icons[$label] ?? 'fa-circle';
+                    ?>
+                    <li class="nav-item">
+                        <a class="nav-link<?php echo $navActive === $file ? ' active' : ''; ?>" href="<?php echo h($file); ?>">
+                            <i class="fas <?php echo $icon; ?>"></i>
+                            <span><?php echo h($label); ?></span>
+                            <?php if (isset($navBadges[$file])): ?>
+                                <span class="badge bg-danger ms-auto rounded-pill" style="font-size: 0.65rem;">
+                                    <?php echo (int) $navBadges[$file]; ?>
+                                </span>
+                            <?php endif; ?>
+                        </a>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        <?php endforeach; ?>
+    </div>
 
-</html>
+    <div class="sidebar-footer">
+        <div class="user-profile-card">
+            <div class="user-avatar-sm">
+                <?php echo strtoupper(substr($_SESSION['name'] ?? 'U', 0, 1)); ?>
+            </div>
+            <div class="user-details">
+                <span class="user-name"><?php echo h($_SESSION['name'] ?? 'User'); ?></span>
+                <span class="user-role"><?php echo h(ucfirst($navRole)); ?> Account</span>
+            </div>
+            <a href="logout.php" class="logout-icon" data-bs-toggle="tooltip" data-bs-placement="top" title="Log Out">
+                <i class="fas fa-sign-out-alt"></i>
+            </a>
+        </div>
+    </div>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'))
+        var tooltipList = tooltipTriggerList.map(function (tooltipTriggerEl) {
+            return new bootstrap.Tooltip(tooltipTriggerEl)
+        });
+
+        var activeLink = document.querySelector('.sidebar .nav-link.active');
+        if (activeLink) {
+            activeLink.scrollIntoView({ block: 'center' });
+        }
+
+        var sidebar = document.getElementById('sidebarNav');
+        var toggle = document.getElementById('sidebarToggle');
+        var backdrop = document.getElementById('sidebarBackdrop');
+
+        function closeSidebar() {
+            sidebar.classList.remove('sidebar-open');
+            backdrop.classList.remove('show');
+        }
+        if (toggle) {
+            toggle.addEventListener('click', function () {
+                sidebar.classList.add('sidebar-open');
+                backdrop.classList.add('show');
+            });
+        }
+        if (backdrop) {
+            backdrop.addEventListener('click', closeSidebar);
+        }
+    });
+</script>

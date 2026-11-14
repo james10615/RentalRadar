@@ -1,276 +1,225 @@
 <?php
-session_start();
+require_once 'helpers.php';
+require_login();
 
-// Redirect to login page if not logged in
-if (!isset($_SESSION['id_number'])) {
-    header("Location: login.php");
-    exit();
-}
-
-include 'db_connect.php';
-
-// Fetch user data from the database
-$user_id = $_SESSION['id_number'];
-$sql = "SELECT * FROM users WHERE id_number = ?";
-$stmt = $conn->prepare($sql);
-$stmt->bind_param("s", $user_id);
-$stmt->execute();
-$user = $stmt->get_result()->fetch_assoc();
-$stmt->close();
-
+$me = current_user_id();
+$user = db_one("SELECT id_number, first_name, surname, lastname, phone_no, email, role, registration_date FROM users WHERE id_number = ?", 's', [$me]);
 if (!$user) {
-    echo "User not found.";
-    exit();
+    redirect('logout.php');
 }
 
-// Handle the profile update (phone, email, password)
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    $response = [];
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_verify();
 
-    // Check if updating phone
-    if (isset($_POST['phone_no'])) {
-        $new_phone = $_POST['phone_no'];
+    if (isset($_POST['update_profile'])) {
+        $phone = clean($_POST['phone_no'] ?? '');
+        $email = clean($_POST['email'] ?? '');
+        $emailOrNull = $email === '' ? null : $email;
 
-        // Update phone number in the database
-        $update_sql = "UPDATE users SET phone_no = ? WHERE id_number = ?";
-        $stmt = $conn->prepare($update_sql);
-        $stmt->bind_param("ss", $new_phone, $user_id);
-
-        if ($stmt->execute()) {
-            $response['message'] = "Phone number updated successfully!";
-            $response['phone_no'] = $new_phone;  // Return the updated phone number for UI update
+        if (!validate_input($phone, 'string')) {
+            flash('danger', 'Phone number is required.');
+        } elseif ($emailOrNull !== null && !validate_input($emailOrNull, 'email')) {
+            flash('danger', 'Please enter a valid email address.');
+        } elseif ($emailOrNull !== null && db_value("SELECT COUNT(*) FROM users WHERE email = ? AND id_number <> ?", 'ss', [$emailOrNull, $me]) > 0) {
+            flash('danger', 'That email address is already used by another account.');
         } else {
-            $response['message'] = "Error updating phone number.";
+            db_exec("UPDATE users SET phone_no = ?, email = ? WHERE id_number = ?", 'sss', [$phone, $emailOrNull, $me]);
+            log_activity('profile_updated', 'Contact details changed');
+            flash('success', 'Profile updated.');
         }
-        $stmt->close();
-    }
+    } elseif (isset($_POST['change_password'])) {
+        $current = $_POST['current_password'] ?? '';
+        $new = $_POST['new_password'] ?? '';
+        $confirm = $_POST['confirm_password'] ?? '';
+        $hash = db_value("SELECT password FROM users WHERE id_number = ?", 's', [$me]);
 
-    // Check if updating email
-    if (isset($_POST['email'])) {
-        $new_email = $_POST['email'];
-
-        // Update email in the database
-        $update_sql = "UPDATE users SET email = ? WHERE id_number = ?";
-        $stmt = $conn->prepare($update_sql);
-        $stmt->bind_param("ss", $new_email, $user_id);
-
-        if ($stmt->execute()) {
-            $response['message'] = "Email updated successfully!";
-            $response['email'] = $new_email;  // Return the updated email for UI update
+        if (!password_verify($current, $hash)) {
+            flash('danger', 'Your current password is incorrect.');
+        } elseif (($err = password_error($new)) !== '') {
+            flash('danger', $err);
+        } elseif ($new !== $confirm) {
+            flash('danger', 'New passwords do not match.');
+        } elseif ($new === $current) {
+            flash('danger', 'Choose a password different from the current one.');
         } else {
-            $response['message'] = "Error updating email.";
-        }
-        $stmt->close();
-    }
-
-    // Check if updating password
-    if (isset($_POST['current_password']) && isset($_POST['password']) && isset($_POST['confirm_password'])) {
-        $current_password = $_POST['current_password'];
-        $new_password = $_POST['password'];
-        $confirm_password = $_POST['confirm_password'];
-
-        // Verify current password
-        if (password_verify($current_password, $user['password'])) {
-            // Check if new password matches confirm password
-            if ($new_password === $confirm_password) {
-                // Update password in the database
-                $update_sql = "UPDATE users SET password = ? WHERE id_number = ?";
-                $stmt = $conn->prepare($update_sql);
-                $hashed_password = password_hash($new_password, PASSWORD_DEFAULT);
-                $stmt->bind_param("ss", $hashed_password, $user_id);
-
-                if ($stmt->execute()) {
-                    $response['message'] = "Password changed successfully!";
-                } else {
-                    $response['message'] = "Error updating password.";
-                }
-                $stmt->close();
-            } else {
-                $response['message'] = "New password and confirmation do not match.";
-            }
-        } else {
-            $response['message'] = "Current password is incorrect.";
+            db_exec("UPDATE users SET password = ?, must_change_password = 0 WHERE id_number = ?", 'ss', [password_hash($new, PASSWORD_DEFAULT), $me]);
+            session_regenerate_id(true);
+            $_SESSION['must_change_password'] = false;
+            log_activity('password_changed', 'Own password changed');
+            flash('success', 'Password changed.');
         }
     }
-
-    // Return the response as JSON
-    echo json_encode($response);
-    exit();
+    redirect('profile.php');
 }
+
+page_header('My Profile');
 ?>
 
-<!DOCTYPE html>
-<html lang="en">
+<div class="container-fluid px-0">
+    <?php if (!empty($_SESSION['must_change_password'])): ?>
+        <div class="alert alert-warning rounded-4 shadow-sm border-0 p-3 mb-4 d-flex align-items-center" role="alert">
+            <i class="fas fa-exclamation-triangle me-3 fs-4"></i>
+            <div>You are using a temporary password. Please update it below to secure your account.</div>
+        </div>
+    <?php endif; ?>
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RentalRadar - Profile</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-</head>
-
-<body>
-    <?php include 'nav_bar.php'; ?>
-
-    <div class="container mt-5">
-        <!-- Profile Card -->
-        <div class="card mx-auto" style="max-width: 600px;">
-            <div class="card-body text-center">
-                <img src="images/profile-pic-placeholder.jpg" alt="Profile Picture" class="rounded-circle" width="100">
-                <h3 class="mt-3"><?php echo htmlspecialchars($user['first_name'] . ' ' . $user['surname']); ?></h3>
-                <p>ID: <?php echo htmlspecialchars($user['id_number']); ?></p>
-                <p>Phone: <span id="phone_no"><?php echo htmlspecialchars($user['phone_no']); ?></span> <a href="#"
-                        data-bs-toggle="modal" data-bs-target="#editPhoneModal" class="text-primary">Edit</a></p>
-                <p>Email: <span id="email"><?php echo htmlspecialchars($user['email']); ?></span> <a href="#"
-                        data-bs-toggle="modal" data-bs-target="#editEmailModal" class="text-primary">Edit</a></p>
-                <p>Password: **** <a href="#" data-bs-toggle="modal" data-bs-target="#editPasswordModal"
-                        class="text-primary">Change Password</a></p>
-
-                <div id="message"></div>
+    <div class="user-banner"
+        style="background: #fff; border-radius: 20px; padding: 20px 24px; border: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 2rem; display: flex; align-items: center; gap: 20px;">
+        <div class="user-avatar"
+            style="width: 60px; height: 60px; background: linear-gradient(135deg, #0d6efd 0%, #0a58ca 100%); color: white; border-radius: 16px; display: flex; align-items: center; justify-content: center; font-size: 1.5rem; font-weight: 700; box-shadow: 0 8px 12px -3px rgba(13, 110, 253, 0.3);">
+            <?php echo strtoupper(substr($user['first_name'], 0, 1)); ?>
+        </div>
+        <div class="user-info-main">
+            <h3 style="margin: 0; font-weight: 700; color: #0f172a; letter-spacing: -0.5px; font-size: 1.25rem;">
+                <?php echo h($user['first_name'] . ' ' . $user['surname']); ?>
+            </h3>
+            <div class="d-flex align-items-center gap-3 mt-1">
+                <span class="role-badge"
+                    style="font-size: 0.7rem; text-transform: uppercase; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0;"><?php echo h(ucfirst($user['role'])); ?></span>
+                <span class="text-muted small"><i class="fas fa-calendar-alt me-1"></i> Joined
+                    <?php echo fmt_date($user['registration_date']); ?></span>
             </div>
         </div>
     </div>
 
-    <!-- Edit Phone Modal -->
-    <div class="modal fade" id="editPhoneModal" tabindex="-1" aria-labelledby="editPhoneModalLabel" aria-hidden="true">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="editPhoneModalLabel">Edit Phone Number</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+    <div class="row g-4">
+        <div class="col-lg-7">
+            <div class="card profile-card h-100">
+                <div class="card-header">
+                    <i class="fas fa-user-circle me-2 text-primary"></i> Account Details
                 </div>
-                <div class="modal-body">
-                    <form id="editPhoneForm">
-                        <div class="mb-3">
-                            <label for="phone_no" class="form-label">Phone Number</label>
-                            <input type="text" class="form-control" id="phone_no_input" name="phone_no"
-                                value="<?php echo htmlspecialchars($user['phone_no']); ?>" required>
+                <div class="card-body">
+                    <div class="info-grid"
+                        style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin-bottom: 24px;">
+                        <div class="info-item"
+                            style="padding: 12px; background: #f8fafc; border-radius: 12px; border: 1px solid #f1f5f9;">
+                            <span class="info-label"
+                                style="display: block; font-size: 0.75rem; color: #64748b; text-transform: uppercase; font-weight: 600; margin-bottom: 4px;">Full
+                                Name</span>
+                            <span class="info-value"
+                                style="font-weight: 600; color: #1e293b;"><?php echo h($user['first_name'] . ' ' . $user['surname'] . ' ' . $user['lastname']); ?></span>
                         </div>
-                        <button type="submit" class="btn btn-primary">Update Phone Number</button>
+                        <div class="info-item"
+                            style="padding: 12px; background: #f8fafc; border-radius: 12px; border: 1px solid #f1f5f9;">
+                            <span class="info-label"
+                                style="display: block; font-size: 0.75rem; color: #64748b; text-transform: uppercase; font-weight: 600; margin-bottom: 4px;">ID
+                                Number</span>
+                            <span class="info-value"
+                                style="font-weight: 600; color: #1e293b;"><?php echo h($user['id_number']); ?></span>
+                        </div>
+                    </div>
+
+                    <hr class="my-4 opacity-25">
+
+                    <form method="POST" action="profile.php">
+                        <?php echo csrf_field(); ?>
+                        <div class="row g-3">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Phone Number</label>
+                                <input type="text" class="form-control" name="phone_no"
+                                    value="<?php echo h($user['phone_no']); ?>" required>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Email Address</label>
+                                <input type="email" class="form-control" name="email"
+                                    value="<?php echo h($user['email'] ?? ''); ?>">
+                            </div>
+                        </div>
+                        <div class="text-end mt-3">
+                            <button type="submit" name="update_profile" class="btn btn-primary btn-save">
+                                <i class="fas fa-save me-2"></i>Save Changes
+                            </button>
+                        </div>
+                    </form>
+
+                    <?php if ($user['role'] === 'admin'): ?>
+                        <hr class="my-4 opacity-25">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <div>
+                                <div class="fw-bold">Administrator Accounts</div>
+                                <div class="small text-muted">Register another landlord/manager account.</div>
+                            </div>
+                            <a href="admin_registration.php" class="btn btn-outline-primary rounded-pill px-3">
+                                <i class="fas fa-user-shield me-2"></i>Add New Admin
+                            </a>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-5">
+            <div class="card profile-card h-100">
+                <div class="card-header">
+                    <i class="fas fa-shield-alt me-2 text-primary"></i> Security Settings
+                </div>
+                <div class="card-body">
+                    <p class="text-muted small mb-4">Update your password regularly to maintain account security.</p>
+                    <form method="POST" action="profile.php">
+                        <?php echo csrf_field(); ?>
+                        <div class="mb-3">
+                            <label class="form-label">Current Password</label>
+                            <input type="password" class="form-control" name="current_password"
+                                autocomplete="current-password" required>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">New Password</label>
+                            <div class="input-group">
+                                <input type="password" class="form-control" name="new_password" minlength="8"
+                                    autocomplete="new-password" required>
+                                <span class="input-group-text pass-toggle-btn"
+                                    onclick="togglePassword('new_password', this)" style="cursor:pointer">
+                                    <i class="fas fa-eye"></i>
+                                </span>
+                            </div>
+                        </div>
+                        <div class="mb-4">
+                            <label class="form-label">Confirm New Password</label>
+                            <div class="input-group">
+                                <input type="password" class="form-control" name="confirm_password" minlength="8"
+                                    autocomplete="new-password" required>
+                                <span class="input-group-text pass-toggle-btn"
+                                    onclick="togglePassword('confirm_password', this)" style="cursor:pointer">
+                                    <i class="fas fa-eye"></i>
+                                </span>
+                            </div>
+                        </div>
+                        <button type="submit" name="change_password"
+                            class="btn btn-warning w-100 btn-save fw-bold">Update Password</button>
                     </form>
                 </div>
             </div>
         </div>
     </div>
+</div>
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
 
-    <!-- Edit Email Modal -->
-    <div class="modal fade" id="editEmailModal" tabindex="-1" aria-labelledby="editEmailModalLabel" aria-hidden="true">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="editEmailModalLabel">Edit Email Address</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <form id="editEmailForm">
-                        <div class="mb-3">
-                            <label for="email" class="form-label">Email Address</label>
-                            <input type="email" class="form-control" id="email_input" name="email"
-                                value="<?php echo htmlspecialchars($user['email']); ?>" required>
-                        </div>
-                        <button type="submit" class="btn btn-primary">Update Email</button>
-                    </form>
-                </div>
-            </div>
-        </div>
-    </div>
+        const toggleButtons = document.querySelectorAll(".pass-toggle-btn");
 
-    <!-- Edit Password Modal -->
-    <div class="modal fade" id="editPasswordModal" tabindex="-1" aria-labelledby="editPasswordModalLabel"
-        aria-hidden="true">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title" id="editPasswordModalLabel">Change Password</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <form id="editPasswordForm">
-                        <div class="mb-3">
-                            <label for="current_password" class="form-label">Current Password</label>
-                            <input type="password" class="form-control" id="current_password" name="current_password"
-                                required>
-                        </div>
-                        <div class="mb-3">
-                            <label for="password" class="form-label">New Password</label>
-                            <input type="password" class="form-control" id="password" name="password" required>
-                        </div>
-                        <div class="mb-3">
-                            <label for="confirm_password" class="form-label">Confirm New Password</label>
-                            <input type="password" class="form-control" id="confirm_password" name="confirm_password"
-                                required>
-                        </div>
-                        <button type="submit" class="btn btn-primary">Change Password</button>
-                    </form>
-                </div>
-            </div>
-        </div>
-    </div>
+        toggleButtons.forEach(function (button) {
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+            button.addEventListener("click", function () {
 
-    <script>
-        // Handle phone update via AJAX
-        $('#editPhoneForm').on('submit', function (event) {
-            event.preventDefault();
-            var phone = $('#phone_no_input').val();
-            $.ajax({
-                url: 'profile.php',
-                type: 'POST',
-                data: { phone_no: phone },
-                success: function (response) {
-                    var res = JSON.parse(response);
-                    $('#message').html('<div class="alert alert-success">' + res.message + '</div>');
-                    if (res.phone_no) {
-                        $('#phone_no').text(res.phone_no);
-                    }
-                    $('#editPhoneModal').modal('hide');
+                const input = this.parentElement.querySelector("input");
+                const icon = this.querySelector("i");
+
+                if (input.type === "password") {
+                    input.type = "text";
+                    icon.classList.remove("fa-eye");
+                    icon.classList.add("fa-eye-slash");
+                } else {
+                    input.type = "password";
+                    icon.classList.remove("fa-eye-slash");
+                    icon.classList.add("fa-eye");
                 }
+
             });
+
         });
 
-        // Handle email update via AJAX
-        $('#editEmailForm').on('submit', function (event) {
-            event.preventDefault();
-            var email = $('#email_input').val();
-            $.ajax({
-                url: 'profile.php',
-                type: 'POST',
-                data: { email: email },
-                success: function (response) {
-                    var res = JSON.parse(response);
-                    $('#message').html('<div class="alert alert-success">' + res.message + '</div>');
-                    if (res.email) {
-                        $('#email').text(res.email);
-                    }
-                    $('#editEmailModal').modal('hide');
-                }
-            });
-        });
-
-        // Handle password change via AJAX
-        $('#editPasswordForm').on('submit', function (event) {
-            event.preventDefault();
-            var currentPassword = $('#current_password').val();
-            var newPassword = $('#password').val();
-            var confirmPassword = $('#confirm_password').val();
-            $.ajax({
-                url: 'profile.php',
-                type: 'POST',
-                data: {
-                    current_password: currentPassword,
-                    password: newPassword,
-                    confirm_password: confirmPassword
-                },
-                success: function (response) {
-                    var res = JSON.parse(response);
-                    $('#message').html('<div class="alert alert-success">' + res.message + '</div>');
-                    $('#editPasswordModal').modal('hide');
-                }
-            });
-        });
-    </script>
-</body>
-
-</html>
+    });
+</script>
+<?php
+page_footer();
+?>

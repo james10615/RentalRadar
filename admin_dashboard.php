@@ -1,229 +1,218 @@
 <?php
-session_start();
+require_once __DIR__ . '/helpers.php';
+require_admin();
 
-// Redirect to login page if not logged in as admin
-if (!isset($_SESSION['role']) || $_SESSION['role'] !== 'admin') {
-    header("Location: admin_login.php");
-    exit();
-}
-
-// Database connection
-$servername = "localhost";
-$username = "root";
-$password = "";
-$dbname = "rentalradar";
-
-$conn = new mysqli($servername, $username, $password, $dbname);
-
-if ($conn->connect_error) {
-    die("Connection failed: " . $conn->connect_error);
-}
-
-// Initialize variables
 $totalProperties = 0;
-$totalRent = 0;
-$totalTaxes = 0;
+$occupiedProperties = 0;
+$totalRent = 0.0;
+$monthlyRent = 0.0;
+$totalTaxes = 0.0;
+$monthlyTaxes = 0.0;
 
-// Query to get total properties (handle missing table)
-$totalPropertiesQuery = "SELECT COUNT(*) AS total_properties FROM properties";
-$totalPropertiesResult = $conn->query($totalPropertiesQuery);
+$properties = [];
+$recentPayments = [];
+$dashboardErrors = [];
 
-if ($totalPropertiesResult) {
-    $totalProperties = $totalPropertiesResult->fetch_assoc()['total_properties'];
-} else {
-    // Log error or handle it appropriately
-    $totalProperties = 0;
+try {
+    $pendingCount = (int) db_value(
+        "SELECT COUNT(*) FROM receipts WHERE received_by IS NULL AND status = 'Pending'",
+        ''
+    );
+} catch (Throwable $e) {
+    $pendingCount = 0;
 }
 
-// Query to get total rent collected
-$totalRentQuery = "SELECT SUM(rent_amount) AS total_rent FROM payments";
-$totalRentResult = $conn->query($totalRentQuery);
-
-if ($totalRentResult) {
-    $totalRent = $totalRentResult->fetch_assoc()['total_rent'];
-} else {
-    // Log error or handle it appropriately
-    $totalRent = 0;
+try {
+    $pendingRefundsCount = (int) db_value(
+        "SELECT COUNT(*) FROM deposits WHERE status = 'Awaiting Refund'",
+        ''
+    );
+} catch (Throwable $e) {
+    $pendingRefundsCount = 0;
 }
 
-// Calculate total taxes (assuming a fixed tax rate of 10%)
-$taxRate = 0.10;
-$totalTaxes = $totalRent * $taxRate;
+try {
+    $counts = db_one("SELECT 
+                        COUNT(*) as total, 
+                        SUM(CASE WHEN is_occupied = 'occupied' THEN 1 ELSE 0 END) as occupied 
+                      FROM properties");
 
-// Query to get properties status (handle missing table)
-$propertiesQuery = "SELECT * FROM properties";
-$propertiesResult = $conn->query($propertiesQuery);
+    $totalProperties = (int) ($counts['total'] ?? 0);
+    $occupiedProperties = (int) ($counts['occupied'] ?? 0);
+} catch (Throwable $e) {
+    $dashboardErrors[] = 'Property statistics could not be loaded.';
+}
 
-// Query to get recent payments
-$paymentsQuery = "SELECT * FROM payments ORDER BY payment_date DESC LIMIT 5";
-$paymentsResult = $conn->query($paymentsQuery);
+try {
+    $properties = db_all(
+        "SELECT p.id, p.property_name, p.unit_name, p.is_occupied,
+                CONCAT(u.first_name, ' ', u.surname) AS tenant_name
+         FROM properties p
+         LEFT JOIN users u ON p.tenant_id = u.id_number
+         ORDER BY (p.is_occupied = 'occupied') DESC, p.id
+         LIMIT 5"
+    );
+} catch (Throwable $e) {
+    $dashboardErrors[] = 'Property list could not be loaded.';
+}
 
-$conn->close();
+try {
+    $totals = db_one(
+        "SELECT 
+            COALESCE(SUM(p.amount_paid), 0) AS total_rent,
+            COALESCE(SUM(p.tax_amount), 0) AS total_taxes,
+            COALESCE(SUM(CASE WHEN MONTH(p.payment_date) = MONTH(CURRENT_DATE()) AND YEAR(p.payment_date) = YEAR(CURRENT_DATE()) THEN p.amount_paid ELSE 0 END), 0) AS monthly_rent,
+            COALESCE(SUM(CASE WHEN MONTH(p.payment_date) = MONTH(CURRENT_DATE()) AND YEAR(p.payment_date) = YEAR(CURRENT_DATE()) THEN p.tax_amount ELSE 0 END), 0) AS monthly_taxes
+         FROM payments p
+         JOIN receipts r ON p.receipt_id = r.id
+         WHERE r.received_by IS NOT NULL",
+        ''
+    );
+
+    if ($totals !== null) {
+        $totalRent = (float) $totals['total_rent'];
+        $totalTaxes = (float) $totals['total_taxes'];
+        $monthlyRent = (float) $totals['monthly_rent'];
+        $monthlyTaxes = (float) $totals['monthly_taxes'];
+    }
+} catch (Throwable $e) {
+    $dashboardErrors[] = 'Financial totals could not be loaded.';
+}
+
+try {
+    $recentPayments = db_all(
+        "SELECT p.id, p.amount_paid, r.created_at, p.payment_status,
+                CONCAT(u.first_name, ' ', u.surname) AS tenant_name,
+                pr.property_name, pr.unit_name
+         FROM payments p
+         JOIN receipts r ON p.receipt_id = r.id
+         LEFT JOIN users u ON p.tenant_id = u.id_number
+         LEFT JOIN properties pr ON p.property_id = pr.id
+         WHERE r.received_by IS NOT NULL
+         ORDER BY r.created_at DESC, p.id DESC
+         LIMIT 5"
+    );
+} catch (Throwable $e) {
+    $dashboardErrors[] = 'Recent payments could not be loaded.';
+}
+
+page_header('Admin Dashboard');
 ?>
 
-<!DOCTYPE html>
-<html lang="en">
+<div class="container-fluid px-0">
 
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RentalRadar - Admin Dashboard</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" rel="stylesheet">
-    <style>
-        body {
-            background-color: #f8f9fa;
-        }
+    <?php if ($pendingCount > 0): ?>
+        <div class="alert alert-warning rounded-4 shadow-sm border-0 p-3 mb-4 d-flex justify-content-between align-items-center"
+            role="alert">
+            <div>
+                <i class="fas fa-clock me-2"></i>
+                <strong>Attention:</strong> There are <strong><?php echo $pendingCount; ?></strong> payment request(s)
+                awaiting your approval.
+            </div>
+            <a href="payments.php" class="btn btn-warning btn-sm rounded-pill px-3 fw-bold">Review Now</a>
+        </div>
+    <?php endif; ?>
 
-        .sidebar {
-            height: 100vh;
-            background-color: #343a40;
-            color: #fff;
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 250px;
-            padding-top: 20px;
-            z-index: 1000;
-        }
+    <?php if ($pendingRefundsCount > 0): ?>
+        <div class="alert alert-info rounded-4 shadow-sm border-0 p-3 mb-4 d-flex justify-content-between align-items-center"
+            role="alert">
+            <div>
+                <i class="fas fa-hand-holding-usd me-2"></i>
+                <strong>Reminder:</strong> There are <strong><?php echo $pendingRefundsCount; ?></strong> deposit(s)
+                awaiting refund for moved-out tenants.
+            </div>
+            <a href="deposits.php" class="btn btn-info btn-sm rounded-pill px-3 fw-bold text-white">Review Now</a>
+        </div>
+    <?php endif; ?>
 
-        .sidebar .nav-link {
-            color: #adb5bd;
-        }
+    <?php foreach (array_unique($dashboardErrors) as $message): ?>
+        <div class="alert alert-warning alert-dismissible fade show rounded-4" role="alert">
+            <i class="fas fa-exclamation-triangle me-2"></i> <?php echo h($message); ?>
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    <?php endforeach; ?>
 
-        .sidebar .nav-link.active {
-            color: #fff;
-            background-color: #495057;
-        }
+    <div class="row g-4 mb-5">
 
-        .content {
-            margin-left: 250px;
-            padding: 20px;
-        }
-
-        .card {
-            margin-bottom: 20px;
-        }
-
-        .icon {
-            font-size: 2rem;
-        }
-    </style>
-</head>
-
-<body>
-    <?php include 'nav_bar.php'; ?>
-    <div class="content">
-        <div class="container-fluid">
-            <h2 class="mb-4">Admin Dashboard</h2>
-            <div class="row">
-                <div class="col-md-4">
-                    <div class="card bg-primary text-white">
-                        <div class="card-body">
-                            <h5 class="card-title"><i class="fas fa-building icon"></i> Total Properties</h5>
-                            <p class="card-text">
-                                <?php echo $totalProperties; ?>
-                            </p>
-                        </div>
+        <div class="col-12 col-sm-6 col-xl-4">
+            <div class="card kpi-card h-100 p-3">
+                <div class="card-body">
+                    <div class="kpi-icon bg-primary text-white">
+                        <i class="fas fa-building"></i>
                     </div>
-                </div>
-                <div class="col-md-4">
-                    <div class="card bg-success text-white">
-                        <div class="card-body">
-                            <h5 class="card-title"><i class="fas fa-dollar-sign icon"></i> Total Rent Collected</h5>
-                            <p class="card-text">$
-                                <?php echo number_format($totalRent, 2); ?>
-                            </p>
+                    <div class="kpi-label">Total Properties</div>
+                    <div class="kpi-value"><?php echo number_format($totalProperties); ?></div>
+                    <div class="kpi-split"
+                        style="border-top: 1px solid #e2e8f0; margin-top: 1rem; padding-top: 1rem; display: flex; justify-content: space-between;">
+                        <div class="kpi-split-item">
+                            <span class="small-label"
+                                style="display: block; font-size: 0.7rem; text-transform: uppercase; color: #94a3b8; font-weight: 600;">Occupied</span>
+                            <span class="small-value"
+                                style="font-size: 0.9rem; font-weight: 600; color: #334155;"><?php echo number_format($occupiedProperties); ?></span>
                         </div>
-                    </div>
-                </div>
-                <div class="col-md-4">
-                    <div class="card bg-warning text-white">
-                        <div class="card-body">
-                            <h5 class="card-title"><i class="fas fa-calculator icon"></i> Total Taxes</h5>
-                            <p class="card-text">$
-                                <?php echo number_format($totalTaxes, 2); ?>
-                            </p>
+                        <div class="kpi-split-item text-end">
+                            <span class="small-label"
+                                style="display: block; font-size: 0.7rem; text-transform: uppercase; color: #94a3b8; font-weight: 600;">Vacant</span>
+                            <span class="small-value"
+                                style="font-size: 0.9rem; font-weight: 600; color: #334155;"><?php echo number_format($totalProperties - $occupiedProperties); ?></span>
                         </div>
                     </div>
                 </div>
             </div>
-            <div class="row">
-                <div class="col-md-6">
-                    <div class="card">
-                        <div class="card-header">
-                            <h5 class="card-title">Properties Status</h5>
+        </div>
+
+        <div class="col-12 col-sm-6 col-xl-4">
+            <div class="card kpi-card h-100 p-3">
+                <div class="card-body">
+                    <div class="kpi-icon bg-success text-white">
+                        <i class="fas fa-money-bill-wave"></i>
+                    </div>
+                    <div class="kpi-label">Rent Collected</div>
+                    <div class="kpi-value"><?php echo money($totalRent); ?></div>
+                    <div class="kpi-split"
+                        style="border-top: 1px solid #e2e8f0; margin-top: 1rem; padding-top: 1rem; display: flex; justify-content: space-between;">
+                        <div class="kpi-split-item">
+                            <span class="small-label"
+                                style="display: block; font-size: 0.7rem; text-transform: uppercase; color: #94a3b8; font-weight: 600;">This
+                                Month</span>
+                            <span class="small-value"
+                                style="font-size: 0.9rem; font-weight: 600; color: #334155;"><?php echo money($monthlyRent); ?></span>
                         </div>
-                        <div class="card-body">
-                            <?php if ($propertiesResult && $propertiesResult->num_rows > 0): ?>
-                                <table class="table table-striped">
-                                    <thead>
-                                        <tr>
-                                            <th>ID</th>
-                                            <th>Name</th>
-                                            <th>Status</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <?php while ($property = $propertiesResult->fetch_assoc()): ?>
-                                            <tr>
-                                                <td>
-                                                    <?php echo htmlspecialchars($property['id']); ?>
-                                                </td>
-                                                <td>
-                                                    <?php echo htmlspecialchars($property['unit_name']); ?>
-                                                </td>
-                                                <td>
-                                                    <?php echo htmlspecialchars($property['is_occupied']); ?>
-                                                </td>
-                                            </tr>
-                                        <?php endwhile; ?>
-                                    </tbody>
-                                </table>
-                            <?php else: ?>
-                                <p>No properties found or properties table does not exist.</p>
-                            <?php endif; ?>
+                        <div class="kpi-split-item text-end">
+                            <span class="small-label"
+                                style="display: block; font-size: 0.7rem; text-transform: uppercase; color: #94a3b8; font-weight: 600;">All
+                                Time</span>
+                            <span class="small-value"
+                                style="font-size: 0.9rem; font-weight: 600; color: #334155;"><?php echo money($totalRent); ?></span>
                         </div>
                     </div>
                 </div>
-                <div class="col-md-6">
-                    <div class="card">
-                        <div class="card-header">
-                            <h5 class="card-title">Recent Payments</h5>
+            </div>
+        </div>
+
+        <div class="col-12 col-sm-6 col-xl-4">
+            <div class="card kpi-card h-100 p-3">
+                <div class="card-body">
+                    <div class="kpi-icon bg-warning text-dark">
+                        <i class="fas fa-calculator"></i>
+                    </div>
+                    <div class="kpi-label">Taxes Collected</div>
+                    <div class="kpi-value"><?php echo money($totalTaxes); ?></div>
+                    <div class="kpi-split"
+                        style="border-top: 1px solid #e2e8f0; margin-top: 1rem; padding-top: 1rem; display: flex; justify-content: space-between;">
+                        <div class="kpi-split-item">
+                            <span class="small-label"
+                                style="display: block; font-size: 0.7rem; text-transform: uppercase; color: #94a3b8; font-weight: 600;">This
+                                Month</span>
+                            <span class="small-value"
+                                style="font-size: 0.9rem; font-weight: 600; color: #334155;"><?php echo money($monthlyTaxes); ?></span>
                         </div>
-                        <div class="card-body">
-                            <?php if ($paymentsResult && $paymentsResult->num_rows > 0): ?>
-                                <table class="table table-striped">
-                                    <thead>
-                                        <tr>
-                                            <th>ID</th>
-                                            <th>User ID</th>
-                                            <th>Amount</th>
-                                            <th>Date</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <?php while ($payment = $paymentsResult->fetch_assoc()): ?>
-                                            <tr>
-                                                <td>
-                                                    <?php echo htmlspecialchars($payment['payment_id']); ?>
-                                                </td>
-                                                <td>
-                                                    <?php echo htmlspecialchars($payment['user_id']); ?>
-                                                </td>
-                                                <td>$
-                                                    <?php echo htmlspecialchars(number_format($payment['amount'], 2)); ?>
-                                                </td>
-                                                <td>
-                                                    <?php echo htmlspecialchars($payment['payment_date']); ?>
-                                                </td>
-                                            </tr>
-                                        <?php endwhile; ?>
-                                    </tbody>
-                                </table>
-                            <?php else: ?>
-                                <p>No recent payments found or payments table does not exist.</p>
-                            <?php endif; ?>
+                        <div class="kpi-split-item text-end">
+                            <span class="small-label"
+                                style="display: block; font-size: 0.7rem; text-transform: uppercase; color: #94a3b8; font-weight: 600;">All
+                                Time</span>
+                            <span class="small-value"
+                                style="font-size: 0.9rem; font-weight: 600; color: #334155;"><?php echo money($totalTaxes); ?></span>
                         </div>
                     </div>
                 </div>
@@ -231,7 +220,110 @@ $conn->close();
         </div>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-</body>
+    <div class="row g-4">
+        <div class="col-12 col-xl-7">
+            <div class="card table-card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0"><i class="fas fa-list-ul me-2 text-primary"></i>Property Status</h5>
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge bg-primary rounded-pill"><?php echo number_format($totalProperties); ?>
+                            units</span>
+                        <a href="properties.php" class="btn btn-sm btn-link text-decoration-none p-0">View All</a>
+                    </div>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Unit</th>
+                                    <th>Tenant</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($properties as $property):
+                                    $val = strtolower(trim((string) ($property['is_occupied'] ?? '')));
+                                    $isOccupied = in_array($val, ['occupied', '1', 'yes', 'true'], true);
+                                    ?>
+                                    <tr>
+                                        <td>
+                                            <div class="fw-bold"><?php echo h($property['property_name']); ?></div>
+                                            <div class="small text-muted"><?php echo h($property['unit_name']); ?></div>
+                                        </td>
+                                        <td>
+                                            <?php $name = trim((string) ($property['tenant_name'] ?? '')); ?>
+                                            <?php echo $name !== '' ? h($name) : '<span class="text-muted italic">Vacant</span>'; ?>
+                                        </td>
+                                        <td>
+                                            <?php if ($isOccupied): ?>
+                                                <span class="badge badge-occupied">Occupied</span>
+                                            <?php else: ?>
+                                                <span class="badge badge-unoccupied">Unoccupied</span>
+                                            <?php endif; ?>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <?php if (empty($properties)): ?>
+                        <div class="text-center py-4 text-muted small">
+                            No properties found.
+                            <a href="properties.php" class="d-block mt-2">Add property</a>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
 
-</html>
+        <div class="col-12 col-xl-5">
+            <div class="card table-card h-100">
+                <div class="card-header d-flex justify-content-between align-items-center">
+                    <h5 class="mb-0"><i class="fas fa-history me-2 text-primary"></i>Recent Approved Payments</h5>
+                    <a href="payments.php" class="btn btn-sm btn-link text-decoration-none p-0">View All</a>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Tenant</th>
+                                    <th>Amount</th>
+                                    <th>Date & Time</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($recentPayments as $payment): ?>
+                                    <tr class="align-middle">
+                                        <td>
+                                            <div class="fw-semibold text-truncate" style="max-width: 160px;">
+                                                <?php echo h($payment['tenant_name'] ?: 'Unknown'); ?>
+                                            </div>
+                                            <div class="small text-muted text-truncate" style="max-width: 160px;">
+                                                <?php echo h($payment['property_name'] . ' - ' . $payment['unit_name']); ?>
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <div class="fw-bold text-success"><?php echo money($payment['amount_paid']); ?>
+                                            </div>
+                                            <?php echo status_badge($payment['payment_status']); ?>
+                                        </td>
+                                        <td class="small text-muted text-nowrap">
+                                            <?php echo date('d M Y, H:i', strtotime($payment['created_at'])); ?>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <?php if (empty($recentPayments)): ?>
+                        <div class="text-center py-4 text-muted small">No approved payments found.</div>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<?php page_footer(); ?>

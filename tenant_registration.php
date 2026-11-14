@@ -1,209 +1,258 @@
 <?php
-session_start();
-include 'db_connect.php';
+require_once 'helpers.php';
+require_admin();
 
-// Redirect to login page if not logged in as admin
-if (!isset($_SESSION['id_number']) || $_SESSION['role'] !== 'admin') {
-    header("Location: admin_login.php");
-    exit();
-}
+$old = ['id_number' => '', 'first_name' => '', 'surname' => '', 'lastname' => '', 'phone_no' => '', 'email' => ''];
+$showModal = false;
 
-// Initialize message variable
-$message = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register_tenant'])) {
+    csrf_verify();
 
-// Handle tenant registration
-if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['register_tenant'])) {
-    $id_number = $_POST['id_number'];
-    $first_name = $_POST['first_name'];
-    $surname = $_POST['surname'];
-    $lastname = $_POST['lastname'];
-    $phone_no = $_POST['phone_no'];
-    $email = $_POST['email'];
-    $password = password_hash($_POST['password'], PASSWORD_BCRYPT); // Hash the password
+    $id_num = clean($_POST['id_number'] ?? '');
+    $f_name = clean($_POST['first_name'] ?? '');
+    $s_name = clean($_POST['surname'] ?? '');
+    $l_name = clean($_POST['lastname'] ?? '');
+    $phone = clean($_POST['phone_no'] ?? '');
+    $email = clean($_POST['email'] ?? '');
+    $password = $_POST['password'] ?? '';
 
-    // Prepare and execute SQL to insert a new tenant
-    $sql = "INSERT INTO users (id_number, first_name, surname, lastname, phone_no, email, password, role, registration_date)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'tenant', NOW())";
-    $stmt = $conn->prepare($sql);
-    $stmt->bind_param("sssssss", $id_number, $first_name, $surname, $lastname, $phone_no, $email, $password);
+    $f_name = ucwords(strtolower($f_name));
+    $s_name = ucwords(strtolower($s_name));
+    $l_name = ucwords(strtolower($l_name));
+    $emailOrNull = $email === '' ? null : $email;
 
-    if ($stmt->execute()) {
-        $message = "Tenant registered successfully!";
-        header("Refresh: 3; url=tenant_registration.php"); // Redirect after 3 seconds
+    if (!validate_input($id_num, 'string') || strlen($id_num) !== 8) {
+        flash_reopen('danger', 'ID number must be exactly 8 digits.', 'registerTenantModal');
+    } elseif (!$f_name || !$s_name || !$phone) {
+        flash_reopen('danger', 'First name, surname and phone number are required.', 'registerTenantModal');
+    } elseif (!preg_match('/^\+254[0-9]{9}$/', $phone)) {
+        flash_reopen('danger', 'Phone number must start with +254 followed by 9 digits.', 'registerTenantModal');
+    } elseif ($emailOrNull !== null && !validate_input($emailOrNull, 'email')) {
+        flash_reopen('danger', 'Please enter a valid email address.', 'registerTenantModal');
+    } elseif (($err = password_error($password)) !== '') {
+        flash_reopen('danger', $err, 'registerTenantModal');
+    } elseif ((int) db_value("SELECT COUNT(*) FROM users WHERE id_number = ?", 's', [$id_num]) > 0) {
+        flash_reopen('danger', 'A user with that ID number already exists.', 'registerTenantModal');
     } else {
-        $message = "Error registering tenant: " . $conn->error;
+        try {
+            db_exec(
+                "INSERT INTO users (id_number, first_name, surname, lastname, phone_no, email, password, role, registration_date)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, 'tenant', NOW())",
+                'sssssss',
+                [$id_num, $f_name, $s_name, $l_name, $phone, $emailOrNull, password_hash($password, PASSWORD_DEFAULT)]
+            );
+            log_activity('tenant_registered', $id_num . ' ' . $f_name . ' ' . $s_name);
+            flash('success', 'Tenant registered successfully.');
+            redirect('tenant_registration.php');
+        } catch (Throwable $e) {
+            // Logs the real error and shows one toast; keep the modal open so nothing typed is lost.
+            flash_exception($e, 'Could not register tenant: ');
+            $_SESSION['reopen_modal'] = 'registerTenantModal';
+        }
     }
 
-    $stmt->close();
+    $old = ['id_number' => $id_num, 'first_name' => $f_name, 'surname' => $s_name, 'lastname' => $l_name, 'phone_no' => $phone, 'email' => $email];
+    $showModal = true;
 }
 
-// Fetch tenants
-$tenants = $conn->query("SELECT * FROM users WHERE role = 'tenant'");
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['reset_tenant_password'])) {
+    csrf_verify();
+    $id = clean($_POST['id_number'] ?? '');
+    $tenant = db_one("SELECT first_name, surname FROM users WHERE id_number = ? AND role = 'tenant'", 's', [$id]);
+    if ($tenant) {
+        $surname = strtolower(trim($tenant['surname']));
+        $year = date('Y');
+        $temp = $surname . $year;
+        while (strlen($temp) < 8) {
+            $temp .= rand(0, 9);
+        }
+        db_exec("UPDATE users SET password = ?, must_change_password = 1 WHERE id_number = ?", 'ss', [password_hash($temp, PASSWORD_DEFAULT), $id]);
+        db_exec("DELETE FROM login_attempts WHERE id_number = ?", 's', [$id]);
+        // Sticky toast: stays until the admin closes it, so the temporary password can be copied.
+        flash('warning', 'Temporary password for ' . $tenant['first_name'] . ' ' . $tenant['surname'] . ': ' . $temp, 'general', true);
+    } else {
+        flash('warning', 'Tenant not found.');
+    }
+    redirect('tenant_registration.php');
+}
+
+$search = trim((string) ($_GET['search'] ?? ''));
+$where = "u.role = 'tenant' AND u.is_active = 1";
+$params = [];
+$types = "";
+
+if ($search !== '') {
+    $where .= " AND (u.first_name LIKE ? OR u.surname LIKE ? OR u.id_number LIKE ? OR u.phone_no LIKE ? OR u.email LIKE ?)";
+    $term = "%$search%";
+    array_push($params, $term, $term, $term, $term, $term);
+    $types .= "sssss";
+}
+
+$tenants = db_all(
+    "SELECT u.id_number, u.first_name, u.surname, u.lastname, u.phone_no, u.email,
+            (SELECT COUNT(*) FROM properties p WHERE p.tenant_id = u.id_number) AS homes
+     FROM users u WHERE $where ORDER BY u.first_name, u.surname",
+    $types,
+    $params
+);
+
+page_header('');
 ?>
 
-<!DOCTYPE html>
-<html lang="en">
-
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Tenant Management</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <style>
-        .sidebar {
-            height: 100vh;
-            width: 250px;
-            position: fixed;
-            top: 0;
-            left: 0;
-            background-color: #343a40;
-            padding-top: 20px;
-            box-shadow: 2px 0 5px rgba(0, 0, 0, 0.1);
-        }
-
-        .sidebar .navbar-nav {
-            flex-direction: column;
-        }
-
-        .sidebar .nav-link {
-            color: #ffffff;
-        }
-
-        .sidebar .nav-link:hover {
-            background-color: #495057;
-            border-radius: 5px;
-        }
-
-        .main-content {
-            margin-left: 250px;
-            padding: 20px;
-        }
-
-        @media (max-width: 992px) {
-            .sidebar {
-                width: 100%;
-                height: auto;
-                position: static;
-                box-shadow: none;
-            }
-
-            .main-content {
-                margin-left: 0;
-            }
-        }
-    </style>
-</head>
-
-<body>
-    <?php include 'nav_bar.php'; ?>
-
-    <div class="main-content">
-        <h2>Tenant Management</h2>
-        <?php if ($message): ?>
-            <div class="alert alert-info" role="alert">
-                <?php echo $message; ?>
-            </div>
-        <?php endif; ?>
-
-        <!-- Button to open the modal -->
-        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#registerTenantModal">
-            Add Tenant
+<div class="container-fluid px-0">
+    <div class="sticky-page-header">
+        <div>
+            <h4 class="mb-0 fw-bold" style="color: #0f172a;">Tenant Directory</h4>
+            <p class="text-muted small mb-0">Manage your registered tenants and their account details.</p>
+        </div>
+        <button type="button" class="btn btn-primary btn-add" data-bs-toggle="modal"
+            data-bs-target="#registerTenantModal">
+            <i class="fas fa-plus me-2"></i>Add New Tenant
         </button>
+    </div>
 
-        <!-- Modal for tenant registration -->
-        <div class="modal fade" id="registerTenantModal" tabindex="-1" aria-labelledby="registerTenantModalLabel"
-            aria-hidden="true">
-            <div class="modal-dialog">
-                <div class="modal-content">
-                    <div class="modal-header">
-                        <h5 class="modal-title" id="registerTenantModalLabel">Register New Tenant</h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                    </div>
-                    <div class="modal-body">
-                        <form method="POST" action="tenant_registration.php">
-                            <div class="mb-3">
-                                <label for="id_number" class="form-label">ID Number</label>
-                                <input type="text" class="form-control" id="id_number" name="id_number" required>
+    <div class="filter-card mb-4">
+        <form method="GET" action="tenant_registration.php" class="row g-3 align-items-end">
+            <div class="col-md-9">
+                <label class="form-label small fw-bold">Search Name, ID, Phone or Email</label>
+                <input type="text" name="search" class="form-control" placeholder="Search..." style="padding: 7px 12px;"
+                    value="<?php echo h($search); ?>">
+            </div>
+            <div class="col-md-3 d-flex gap-2">
+                <button type="submit" class="btn btn-primary w-100">Search</button>
+                <a href="tenant_registration.php" class="btn btn-outline-secondary w-100">Reset</a>
+            </div>
+        </form>
+    </div>
+
+    <div class="card table-card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0"><i class="fas fa-users me-2 text-primary"></i>Registered Tenants</h5>
+            <span class="text-muted small"><?php echo count($tenants); ?> result(s)</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th>ID Number</th>
+                        <th>Tenant Name</th>
+                        <th>Contact Info</th>
+                        <th class="text-center">Properties</th>
+                        <th class="text-end">Actions</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php if (empty($tenants)): ?>
+                        <tr>
+                            <td colspan="5" class="text-center py-5 text-muted">
+                                <?php echo $search !== '' ? 'No tenants match your search.' : 'No tenants found.'; ?>
+                            </td>
+                        </tr>
+                    <?php else: ?>
+                        <?php foreach ($tenants as $t): ?>
+                            <tr class="align-middle">
+                                <td class="fw-semibold"><?php echo h($t['id_number']); ?></td>
+                                <td><?php echo h(trim($t['first_name'] . ' ' . $t['surname'] . ' ' . $t['lastname'])); ?></td>
+                                <td>
+                                    <div class="small"><i class="fas fa-phone me-1 text-muted"></i>
+                                        <?php echo h($t['phone_no']); ?></div>
+                                    <div class="small text-muted"><i class="fas fa-envelope me-1"></i>
+                                        <?php echo h($t['email'] ?: 'No email'); ?></div>
+                                </td>
+                                <td class="text-center"><span
+                                        class="badge bg-light text-dark border"><?php echo (int) $t['homes']; ?> Home(s)</span>
+                                </td>
+                                <td class="text-end">
+                                    <div class="d-flex justify-content-end gap-2">
+                                        <form action="tenant_registration.php" method="POST" class="d-inline">
+                                            <?php echo csrf_field(); ?>
+                                            <input type="hidden" name="id_number" value="<?php echo h($t['id_number']); ?>">
+                                            <button type="submit" name="reset_tenant_password"
+                                                class="btn btn-outline-secondary btn-action"
+                                                onclick="return confirm('Reset password for this tenant?');">
+                                                <i class="fas fa-key me-1"></i> Reset Password
+                                            </button>
+                                        </form>
+                                        <form action="delete_tenant.php" method="POST" class="d-inline">
+                                            <?php echo csrf_field(); ?>
+                                            <input type="hidden" name="id_number" value="<?php echo h($t['id_number']); ?>">
+                                            <button type="submit" class="btn btn-outline-danger btn-action"
+                                                onclick="return confirm('Deactivate this tenant?');">
+                                                <i class="fas fa-trash-alt me-1"></i> Delete
+                                            </button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="modal fade" id="registerTenantModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Register New Tenant</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form method="POST" action="tenant_registration.php">
+                        <?php echo csrf_field(); ?>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">ID Number</label>
+                                <input type="text" class="form-control" name="id_number" maxlength="8" minlength="8"
+                                    pattern="\d{8}" placeholder="12345678" value="<?php echo h($old['id_number']); ?>"
+                                    required>
                             </div>
-                            <div class="mb-3">
-                                <label for="first_name" class="form-label">First Name</label>
-                                <input type="text" class="form-control" id="first_name" name="first_name" required>
+                            <div class="col-md-6">
+                                <label class="form-label">Phone Number</label>
+                                <input type="tel" class="form-control" name="phone_no" maxlength="13"
+                                    pattern="\+254[0-9]{9}" placeholder="+254712345678"
+                                    value="<?php echo ($old['phone_no'] !== '') ? h($old['phone_no']) : '+254'; ?>"
+                                    required>
                             </div>
-                            <div class="mb-3">
-                                <label for="surname" class="form-label">Surname</label>
-                                <input type="text" class="form-control" id="surname" name="surname" required>
+                            <div class="col-md-4">
+                                <label class="form-label">First Name</label>
+                                <input type="text" class="form-control" name="first_name"
+                                    value="<?php echo h($old['first_name']); ?>" required>
                             </div>
-                            <div class="mb-3">
-                                <label for="lastname" class="form-label">Last Name</label>
-                                <input type="text" class="form-control" id="lastname" name="lastname" required>
+                            <div class="col-md-4">
+                                <label class="form-label">Surname</label>
+                                <input type="text" class="form-control" name="surname"
+                                    value="<?php echo h($old['surname']); ?>" required>
                             </div>
-                            <div class="mb-3">
-                                <label for="phone_no" class="form-label">Phone Number</label>
-                                <input type="text" class="form-control" id="phone_no" name="phone_no" required>
+                            <div class="col-md-4">
+                                <label class="form-label">Last Name (Optional)</label>
+                                <input type="text" class="form-control" name="lastname"
+                                    value="<?php echo h($old['lastname']); ?>">
                             </div>
-                            <div class="mb-3">
-                                <label for="email" class="form-label">Email (Optional)</label>
-                                <input type="email" class="form-control" id="email" name="email">
+                            <div class="col-md-6">
+                                <label class="form-label">Email Address (Optional)</label>
+                                <input type="email" class="form-control" name="email"
+                                    value="<?php echo h($old['email']); ?>">
                             </div>
-                            <div class="mb-3">
-                                <label for="password" class="form-label">Password</label>
-                                <input type="password" class="form-control" id="password" name="password" required>
+                            <div class="col-md-6">
+                                <label class="form-label">Create Password</label>
+                                <input type="password" class="form-control" name="password" minlength="8"
+                                    autocomplete="new-password" required>
                             </div>
-                            <button type="submit" name="register_tenant" class="btn btn-primary">Register
-                                Tenant</button>
-                        </form>
-                    </div>
+                        </div>
+                        <div class="text-end mt-4">
+                            <button type="button" class="btn btn-light me-2" data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" name="register_tenant" class="btn btn-primary px-4">Complete
+                                Registration</button>
+                        </div>
+                    </form>
                 </div>
             </div>
         </div>
-
-        <!-- List of tenants -->
-        <h3 class="mt-4">Tenant List</h3>
-        <table class="table table-striped">
-            <thead>
-                <tr>
-                    <th>ID Number</th>
-                    <th>First Name</th>
-                    <th>Surname</th>
-                    <th>Last Name</th>
-                    <th>Phone Number</th>
-                    <th>Email</th>
-                    <th>Actions</th>
-                </tr>
-            </thead>
-            <tbody>
-                <?php while ($tenant = $tenants->fetch_assoc()): ?>
-                    <tr>
-                        <td>
-                            <?php echo htmlspecialchars($tenant['id_number']); ?>
-                        </td>
-                        <td>
-                            <?php echo htmlspecialchars($tenant['first_name']); ?>
-                        </td>
-                        <td>
-                            <?php echo htmlspecialchars($tenant['surname']); ?>
-                        </td>
-                        <td>
-                            <?php echo htmlspecialchars($tenant['lastname']); ?>
-                        </td>
-                        <td>
-                            <?php echo htmlspecialchars($tenant['phone_no']); ?>
-                        </td>
-                        <td>
-                            <?php echo htmlspecialchars($tenant['email']); ?>
-                        </td>
-                        <td>
-                            <a href="delete_tenant.php?id_number=<?php echo urlencode($tenant['id_number']); ?>"
-                                class="btn btn-danger btn-sm">Delete</a>
-                        </td>
-                    </tr>
-                <?php endwhile; ?>
-            </tbody>
-        </table>
     </div>
+</div>
 
-    <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.11.7/dist/umd/popper.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.min.js"></script>
-</body>
-
-</html>
+<?php
+page_footer();
+?>
