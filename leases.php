@@ -1,0 +1,405 @@
+<?php
+require_once 'helpers.php';
+require_admin();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['change_rent'])) {
+    csrf_verify();
+    $leaseId = (int) ($_POST['lease_id'] ?? 0);
+    $newRent = (float) ($_POST['new_rent'] ?? 0);
+    $effectiveDate = clean($_POST['effective_date'] ?? '');
+    $reason = clean($_POST['reason'] ?? '');
+    $reason = $reason === '' ? null : substr($reason, 0, 255);
+    $modalId = 'rentChangeModal' . $leaseId;
+
+    try {
+        $lease = db_one("SELECT id, property_id, monthly_rent, start_date FROM leases WHERE id = ? AND status = 'Active'", 'i', [$leaseId]);
+        if (!$lease) {
+            throw new UserError('Lease not found or already ended.');
+        }
+        if ($newRent <= 0) {
+            throw new UserError('New rent must be above 0.');
+        }
+        if (!validate_input($effectiveDate, 'date')) {
+            throw new UserError('Please provide a valid effective date.');
+        }
+        if ($effectiveDate < $lease['start_date']) {
+            throw new UserError('Effective date cannot be before the lease start date.');
+        }
+
+        $currentRent = rent_for_cycle($leaseId, $effectiveDate, (float) $lease['monthly_rent']);
+        if (abs($currentRent - $newRent) < 0.005) {
+            throw new UserError('New rent must be different from the current rent (' . money($currentRent) . ').');
+        }
+
+        db_insert(
+            "INSERT INTO rent_changes (lease_id, property_id, old_rent, new_rent, effective_date, reason, changed_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            'iiddsss',
+            [$leaseId, (int) $lease['property_id'], $currentRent, $newRent, $effectiveDate, $reason, current_user_id()]
+        );
+
+        log_activity('rent_changed', "Lease #$leaseId: " . money($currentRent) . ' -> ' . money($newRent) . ' effective ' . $effectiveDate);
+        flash('success', 'Rent change recorded. It takes effect from ' . fmt_date($effectiveDate) . '.');
+    } catch (Throwable $e) {
+        flash_exception($e, '', $modalId);
+        $_SESSION['reopen_modal'] = $modalId;
+    }
+    redirect('leases.php');
+}
+
+$today = date('Y-m-d');
+
+$leases_data = db_all(
+    "SELECT l.id AS lease_id, l.status, l.start_date, l.end_date, l.move_out_date, l.monthly_rent, l.notes,
+            p.id AS property_id, p.property_name, p.unit_name, p.rent_due_date, p.move_in_date,
+            CONCAT(u.first_name, ' ', u.surname) AS tenant_name, u.id_number AS tenant_id, u.phone_no,
+            (SELECT COALESCE(SUM(p_inner.amount_paid), 0) 
+             FROM payments p_inner 
+             JOIN receipts r_inner ON p_inner.receipt_id = r_inner.id 
+             WHERE p_inner.lease_id = l.id AND r_inner.received_by IS NOT NULL) as total_paid_approved
+     FROM leases l
+     JOIN properties p ON p.id = l.property_id
+     JOIN users u ON u.id_number = l.tenant_id
+     ORDER BY l.status ASC, l.start_date DESC"
+);
+
+
+$leases = [];
+foreach ($leases_data as $row) {
+    if ($row['status'] === 'Active') {
+        $row['arrears'] = compute_arrears_optimized($row);
+        $row['current_rent_display'] = rent_for_cycle($row['lease_id'], $row['rent_due_date'] ?: $today, (float) $row['monthly_rent']);
+    } else {
+        $row['arrears'] = null;
+        $row['current_rent_display'] = (float) $row['monthly_rent'];
+    }
+    $leases[] = $row;
+}
+
+page_header('');
+?>
+
+
+
+<div class="container-fluid px-0">
+    <div class="sticky-page-header">
+        <div>
+            <h4 class="mb-0 fw-bold" style="color: #0f172a;">Lease Agreements</h4>
+            <p class="text-muted small mb-0">Monitor active tenancies, payment progress, and lease expirations.</p>
+        </div>
+        <a href="rent_out.php" class="btn btn-primary px-4 py-2 rounded-3 fw-semibold">
+            <i class="fas fa-file-signature me-2"></i>Rent Out Property
+        </a>
+    </div>
+    <ul class="nav nav-tabs mb-4" id="leaseTabs">
+        <li class="nav-item">
+            <a class="nav-link <?php echo ($_GET['tab'] ?? 'active') === 'active' ? 'active' : ''; ?>"
+                href="leases.php?tab=active">Active Leases</a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link <?php echo ($_GET['tab'] ?? '') === 'ended' ? 'active' : ''; ?>"
+                href="leases.php?tab=ended">Ended Leases</a>
+        </li>
+    </ul>
+
+    <?php
+    $tab = ($_GET['tab'] ?? 'active') === 'ended' ? 'Ended' : 'Active';
+    $visible = array_filter($leases, function ($l) use ($tab) {
+        return $l['status'] === $tab;
+    });
+    ?>
+
+    <?php if (count($visible) === 0): ?>
+        <div class="text-center py-5">
+            <i class="fas fa-folder-open fa-3x text-muted mb-3 d-block"></i>
+            <p class="text-muted">No <?php echo strtolower($tab); ?> leases found.</p>
+        </div>
+    <?php else: ?>
+        <div class="card table-card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0"><i class="fas fa-list me-2 text-primary"></i><?php echo $tab; ?> Listings</h5>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead>
+                        <tr>
+                            <th>Property & Unit</th>
+                            <th>Tenant</th>
+                            <th>Terms</th>
+                            <th>Start Date</th>
+                            <?php if ($tab === 'Active'): ?>
+                                <th>Paid Up To</th>
+                                <th>Balance</th>
+                                <th>Status</th>
+                                <th class="text-end">Actions</th>
+                            <?php else: ?>
+                                <th>Move-out Date</th>
+                                <th>Duration</th>
+                                <th>Notes</th>
+                            <?php endif; ?>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($visible as $l):
+                            $a = $l['arrears'];
+                            $endFor = $l['status'] === 'Ended' ? ($l['move_out_date'] ?: $l['end_date'] ?: $today) : $today;
+                            $monthsRunning = max(0, (int) floor((strtotime($endFor) - strtotime($l['start_date'])) / (30.44 * 86400)));
+
+                            if ($l['status'] === 'Active' && $l['rent_due_date']) {
+                                $paidUpto = $l['rent_due_date'];
+                            } else {
+                                $paidUpto = db_value("SELECT MAX(payment_due_date) FROM payments WHERE lease_id = ? AND payment_status IN ('Paid','Overpaid')", 'i', [(int) $l['lease_id']]);
+                            }
+                            ?>
+                            <tr>
+                                <td>
+                                    <div class="fw-bold"><?php echo h($l['property_name']); ?></div>
+                                    <div class="small text-muted"><?php echo h($l['unit_name']); ?></div>
+                                </td>
+                                <td>
+                                    <div class="fw-semibold"><?php echo h($l['tenant_name']); ?></div>
+                                    <div class="small text-muted"><?php echo h($l['phone_no']); ?></div>
+                                </td>
+                                <td>
+                                    <div class="fw-bold"><?php echo money($l['current_rent_display']); ?></div>
+                                    <div class="small text-muted">per
+                                        month<?php echo ((float) $l['current_rent_display'] !== (float) $l['monthly_rent']) ? ' <span class="badge bg-light text-dark border" style="font-size:0.6rem;">Updated</span>' : ''; ?>
+                                    </div>
+                                </td>
+                                <td><?php echo fmt_date($l['start_date']); ?></td>
+
+                                <?php if ($tab === 'Active'): ?>
+                                    <td>
+                                        <?php echo $paidUpto ? fmt_date($paidUpto) : '<span class="text-muted">—</span>'; ?>
+                                    </td>
+                                    <td>
+                                        <?php if ($a['owed'] < -0.004): ?>
+                                            <span class="text-success fw-bold">Credit: <?php echo money(abs($a['owed'])); ?></span>
+                                        <?php elseif ($a['owed'] > 0.004): ?>
+                                            <span class="text-danger fw-bold"><?php echo money($a['owed']); ?></span>
+                                        <?php else: ?>
+                                            <span class="text-muted">Clear</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
+                                        <?php
+                                        if ($a['owed'] > 0.004)
+                                            echo '<span class="badge badge-overdue">Overdue</span>';
+                                        elseif ($a['owed'] < -0.004)
+                                            echo '<span class="badge badge-advance">Paid in Advance</span>';
+                                        elseif ($l['rent_due_date'] === $today)
+                                            echo '<span class="badge badge-due">Due today</span>';
+                                        elseif ($l['rent_due_date'] && strtotime($l['rent_due_date']) - strtotime($today) <= 7 * 86400)
+                                            echo '<span class="badge badge-due">Due soon</span>';
+                                        else
+                                            echo '<span class="badge badge-uptodate">Up to date</span>';
+                                        ?>
+                                    </td>
+                                    <td class="text-end">
+                                        <button class="btn btn-outline-primary btn-sm rounded-pill px-3" data-bs-toggle="modal"
+                                            data-bs-target="#leaseModal<?php echo (int) $l['lease_id']; ?>">
+                                            <i class="fas fa-eye me-1"></i> View
+                                        </button>
+                                    </td>
+                                <?php else: ?>
+                                    <td><?php echo fmt_date($l['move_out_date'] ?: $l['end_date']); ?></td>
+                                    <td><?php echo $monthsRunning; ?> month(s)</td>
+                                    <td class="small text-muted"><?php echo h($l['notes'] ?? '—'); ?></td>
+                                <?php endif; ?>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    <?php endif; ?>
+</div>
+
+<?php
+foreach ($leases as $l):
+    if ($l['status'] !== 'Active')
+        continue;
+    $a = $l['arrears'];
+    $lid = (int) $l['lease_id'];
+
+    $history = db_all(
+        "SELECT payment_date, payment_due_date, amount_paid, tax_amount, payment_status, base_rent
+         FROM payments WHERE lease_id = ? ORDER BY payment_due_date DESC, id DESC LIMIT 6",
+        'i',
+        [$lid]
+    );
+
+    $paidUpto = add_months($l['rent_due_date'], -1);
+    if ($paidUpto < $l['start_date'])
+        $paidUpto = null;
+    $monthsRunning = max(0, (int) floor((strtotime($today) - strtotime($l['start_date'])) / (30.44 * 86400)));
+    ?>
+    <div class="modal fade" id="leaseModal<?php echo $lid; ?>" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">
+                        <?php echo h($l['property_name'] . ' - ' . $l['unit_name']); ?>
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-3">
+                            <div class="summary-box">
+                                <span class="label">Next Due Date</span>
+                                <span class="value"><?php echo fmt_date($a['next_due']); ?></span>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="summary-box">
+                                <span class="label"><?php echo date('M Y', strtotime($a['next_due'])); ?> Balance</span>
+                                <span class="value"><?php echo money($a['current_balance']); ?></span>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="summary-box">
+                                <span class="label">Total Owed/Credit</span>
+                                <span
+                                    class="value <?php echo $a['owed'] > 0 ? 'text-danger' : ($a['owed'] < 0 ? 'text-success' : ''); ?>">
+                                    <?php echo ($a['owed'] < 0) ? 'Credit: ' . money(abs($a['owed'])) : money($a['owed']); ?>
+                                </span>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <div class="summary-box">
+                                <span class="label">Months Running</span>
+                                <span class="value"><?php echo $monthsRunning; ?></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <h6 class="fw-bold mb-3"><i class="fas fa-receipt me-2 text-primary"></i>Payment History (Latest 6)</h6>
+                    <?php if (count($history) === 0): ?>
+                        <div class="text-center py-3 text-muted small">No payments recorded yet.</div>
+                    <?php else: ?>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover border">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Paid On</th>
+                                        <th>For Month</th>
+                                        <th>Amount</th>
+                                        <th>Tax</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($history as $h): ?>
+                                        <tr>
+                                            <td><?php echo fmt_date($h['payment_date']); ?></td>
+                                            <td><?php echo fmt_date($h['payment_due_date']); ?></td>
+                                            <td class="fw-semibold"><?php echo money($h['amount_paid']); ?></td>
+                                            <td><?php echo money($h['tax_amount']); ?></td>
+                                            <td><?php echo status_badge($h['payment_status']); ?></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    <?php endif; ?>
+
+                    <div class="text-end mt-4">
+                        <a href="payments.php" class="btn btn-primary btn-sm px-3">Record Payment</a>
+                        <button type="button" class="btn btn-outline-secondary btn-sm px-3 ms-2" data-bs-toggle="modal"
+                            data-bs-target="#rentChangeModal<?php echo $lid; ?>">
+                            Change Rent
+                        </button>
+                        <a href="move_out.php" class="btn btn-outline-warning btn-sm px-3 ms-2">Move Out</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <?php
+    $rentHistory = db_all(
+        "SELECT old_rent, new_rent, effective_date, reason, created_at FROM rent_changes WHERE lease_id = ? ORDER BY effective_date DESC",
+        'i',
+        [$lid]
+    );
+    ?>
+    <div class="modal fade" id="rentChangeModal<?php echo $lid; ?>" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Rent Change —
+                        <?php echo h($l['property_name'] . ' - ' . $l['unit_name']); ?>
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <?php echo render_modal_flash('rentChangeModal' . $lid); ?>
+                    <div class="alert alert-info small mb-4">
+                        Current rent:
+                        <strong><?php echo money(rent_for_cycle($lid, date('Y-m-d'), (float) $l['monthly_rent'])); ?></strong>.
+                        A new rent only applies to cycles due on or after the effective date you choose; past payments are
+                        untouched.
+                    </div>
+                    <form method="POST" action="leases.php">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="lease_id" value="<?php echo $lid; ?>">
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold">New Monthly Rent (Kshs)</label>
+                                <input type="number" name="new_rent" class="form-control" step="0.01" min="0.01" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-bold">Effective From</label>
+                                <input type="date" name="effective_date" class="form-control"
+                                    value="<?php echo date('Y-m-d'); ?>" min="<?php echo h($l['start_date']); ?>" required>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label">Reason (optional)</label>
+                                <input type="text" name="reason" class="form-control" maxlength="255"
+                                    placeholder="e.g. Annual rent review">
+                            </div>
+                        </div>
+                        <div class="text-end mb-4">
+                            <button type="submit" name="change_rent" class="btn btn-primary px-4 fw-bold">Save Rent
+                                Change</button>
+                        </div>
+                    </form>
+
+                    <h6 class="fw-bold mb-3"><i class="fas fa-history me-2 text-primary"></i>Rent Change History</h6>
+                    <?php if (empty($rentHistory)): ?>
+                        <div class="text-center py-3 text-muted small">No rent changes recorded for this lease.</div>
+                    <?php else: ?>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover border">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Effective</th>
+                                        <th>Old Rent</th>
+                                        <th>New Rent</th>
+                                        <th>Reason</th>
+                                        <th>Recorded</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($rentHistory as $rc): ?>
+                                        <tr>
+                                            <td><?php echo fmt_date($rc['effective_date']); ?></td>
+                                            <td><?php echo money($rc['old_rent']); ?></td>
+                                            <td class="fw-semibold text-success"><?php echo money($rc['new_rent']); ?></td>
+                                            <td class="small text-muted"><?php echo h($rc['reason'] ?: '—'); ?></td>
+                                            <td class="small text-muted"><?php echo date('d M Y', strtotime($rc['created_at'])); ?>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+    </div>
+<?php endforeach; ?>
+
+<?php page_footer(); ?>

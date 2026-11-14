@@ -1,173 +1,189 @@
 <?php
-session_start();
+require_once 'helpers.php';
 
-// Database connection
-$servername = "localhost"; // Update if needed
-$username = "root";        // Update with your DB username
-$password = "";            // Update with your DB password
-$dbname = "rentalradar";   // The name of your database
-
-$conn = new mysqli($servername, $username, $password, $dbname);
-
-if ($conn->connect_error) {
-    die("Connection failed: " . $conn->connect_error);
+$adminExists = (int) db_value("SELECT COUNT(*) FROM users WHERE role = 'admin'") > 0;
+if ($adminExists) {
+    require_admin();
 }
 
-$error = '';
-$success = '';
+$old = ['id_number' => '', 'first_name' => '', 'surname' => '', 'lastname' => '', 'phone_no' => '', 'email' => ''];
 
-// Check if an admin already exists
-$checkAdmin = "SELECT COUNT(*) AS admin_count FROM users WHERE role = 'admin'";
-$result = $conn->query($checkAdmin);
-$row = $result->fetch_assoc();
-$adminExists = $row['admin_count'] > 0;
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    csrf_verify();
+    foreach ($old as $k => $_) {
+        $old[$k] = clean($_POST[$k] ?? '');
+    }
+    $pw = $_POST['password'] ?? '';
+    $confirm = $_POST['confirm_password'] ?? '';
+    $email = $old['email'] === '' ? null : $old['email'];
 
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    $id_number = trim($_POST['id_number']);
-    $first_name = trim($_POST['first_name']);
-    $surname = trim($_POST['surname']);
-    $lastname = trim($_POST['lastname']);
-    $phone_no = trim($_POST['phone_no']);
-    $email = trim($_POST['email']);
-    $password = trim($_POST['password']);
-    $confirm_password = trim($_POST['confirm_password']);
-
-    if ($password !== $confirm_password) {
-        $error = "Passwords do not match.";
+    if (strlen($old['id_number']) === 0 || strlen($old['id_number']) > 8) {
+        flash('danger', 'ID number is required and can be at most 8 characters.');
+    } elseif (!$old['first_name'] || !$old['surname'] || !$old['phone_no']) {
+        flash('danger', 'First name, surname and phone number are required.');
+    } elseif ($email !== null && !validate_input($email, 'email')) {
+        flash('danger', 'Please enter a valid email address.');
+    } elseif (($err = password_error($pw)) !== '') {
+        flash('danger', $err);
+    } elseif ($pw !== $confirm) {
+        flash('danger', 'Passwords do not match.');
+    } elseif (db_value("SELECT COUNT(*) FROM users WHERE id_number = ? OR (email IS NOT NULL AND email = ?)", 'ss', [$old['id_number'], (string) $email]) > 0) {
+        flash('danger', 'That ID number or email is already taken.');
     } else {
-        // Check if id_number or email already exists
-        $sql = "SELECT id_number FROM users WHERE id_number = ? OR email = ?";
-        $stmt = $conn->prepare($sql);
-        $stmt->bind_param("ss", $id_number, $email);
-        $stmt->execute();
-        $stmt->store_result();
-
-        if ($stmt->num_rows > 0) {
-            $error = "ID number or email is already taken.";
-        } else {
-            // Hash the password
-            $hashed_password = password_hash($password, PASSWORD_DEFAULT);
-
-            // Insert admin into database
-            $sql = "INSERT INTO users (id_number, first_name, surname, lastname, phone_no, email, password, role) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
-            $stmt = $conn->prepare($sql);
-            $role = 'admin'; // Set role as admin
-            $stmt->bind_param("ssssssss", $id_number, $first_name, $surname, $lastname, $phone_no, $email, $hashed_password, $role);
-
-            if ($stmt->execute()) {
-                $success = "Admin registered successfully.";
-            } else {
-                $error = "Error: " . $conn->error;
+        try {
+            db_exec("INSERT INTO users (id_number, first_name, surname, lastname, phone_no, email, password, role, registration_date)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, 'admin', NOW())",
+                'sssssss',
+                [$old['id_number'], $old['first_name'], $old['surname'], $old['lastname'], $old['phone_no'], $email, password_hash($pw, PASSWORD_DEFAULT)]
+            );
+            if ($adminExists) {
+                log_activity('admin_created', 'New admin ' . $old['id_number']);
+                flash('success', 'Admin registered.');
+                redirect('admin_dashboard.php');
             }
+            flash('success', 'First admin created. You can log in now.');
+            redirect('login.php');
+        } catch (mysqli_sql_exception $e) {
+            flash_exception($e);
         }
-        $stmt->close();
     }
 }
 
-// If an admin exists, ensure only logged-in admins can access this page
-if ($adminExists && (!isset($_SESSION['admin_logged_in']) || $_SESSION['admin_logged_in'] !== true)) {
-    header("Location: admin_login.php"); // Redirect to login page if not logged in
-    exit();
-}
+$form = function () use ($old, $adminExists) { ?>
+    <form method="POST" action="admin_registration.php">
+        <?php echo csrf_field(); ?>
 
-$conn->close();
-?>
-
-<!DOCTYPE html>
-<html lang="en">
-
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>RentalRadar - Admin Registration</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <style>
-        body {
-            background-color: #f8f9fa;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            height: 100vh;
-            margin: 0;
-        }
-
-        .register-container {
-            width: 100%;
-            max-width: 600px;
-            padding: 20px;
-            background: white;
-            border-radius: 8px;
-            box-shadow: 0px 0px 15px rgba(0, 0, 0, 0.1);
-            margin: 0 auto;
-        }
-    </style>
-</head>
-
-<body>
-    <div class="register-container">
-        <h2 class="text-center mb-4">Register New Admin</h2>
-        <?php if ($error): ?>
-            <div class="alert alert-danger">
-                <?php echo $error; ?>
+        <div class="reg-section-label"><i class="fas fa-id-card"></i> Identity</div>
+        <div class="row g-3 mb-2">
+            <div class="col-md-6">
+                <label for="id_number" class="form-label">ID Number</label>
+                <div class="input-group">
+                    <span class="input-group-text bg-white border-end-0"><i class="fas fa-hashtag text-muted"></i></span>
+                    <input type="text" name="id_number" class="form-control border-start-0 ps-0" id="id_number"
+                        maxlength="8" value="<?php echo h($old['id_number']); ?>" placeholder="e.g. 12345678" required>
+                </div>
             </div>
-        <?php endif; ?>
-        <?php if ($success): ?>
-            <div id="successMessage" class="alert alert-success">
-                <?php echo $success; ?>
+            <div class="col-md-6">
+                <label for="phone_no" class="form-label">Phone Number</label>
+                <div class="input-group">
+                    <span class="input-group-text bg-white border-end-0"><i class="fas fa-phone text-muted"></i></span>
+                    <input type="text" name="phone_no" class="form-control border-start-0 ps-0" id="phone_no"
+                        value="<?php echo h($old['phone_no']); ?>" placeholder="+254712345678" required>
+                </div>
             </div>
-            <script>
-                // Show the success message for 1 second and then redirect
-                setTimeout(function () {
-                    window.location.href = 'admin_login.php';
-                }, 3000); // Redirect after 1000 milliseconds (1 second)
-            </script>
-        <?php endif; ?>
-        <?php if (!$success): ?>
-            <form action="" method="POST">
-                <div class="row mb-3">
-                    <div class="col-md-6">
-                        <label for="id_number" class="form-label">Country ID Number</label>
-                        <input type="text" name="id_number" class="form-control" id="id_number" required>
-                    </div>
-                    <div class="col-md-6">
-                        <label for="phone_no" class="form-label">Phone Number</label>
-                        <input type="text" name="phone_no" class="form-control" id="phone_no" required>
-                    </div>
+        </div>
+
+        <div class="row g-3 mb-2">
+            <div class="col-md-4">
+                <label for="first_name" class="form-label">First Name</label>
+                <input type="text" name="first_name" class="form-control" id="first_name"
+                    value="<?php echo h($old['first_name']); ?>" required>
+            </div>
+            <div class="col-md-4">
+                <label for="surname" class="form-label">Surname</label>
+                <input type="text" name="surname" class="form-control" id="surname"
+                    value="<?php echo h($old['surname']); ?>" required>
+            </div>
+            <div class="col-md-4">
+                <label for="lastname" class="form-label">Last Name</label>
+                <input type="text" name="lastname" class="form-control" id="lastname"
+                    value="<?php echo h($old['lastname']); ?>" placeholder="Optional">
+            </div>
+        </div>
+
+        <div class="mb-4">
+            <label for="email" class="form-label">Email Address</label>
+            <div class="input-group">
+                <span class="input-group-text bg-white border-end-0"><i class="fas fa-envelope text-muted"></i></span>
+                <input type="email" name="email" class="form-control border-start-0 ps-0" id="email"
+                    value="<?php echo h($old['email']); ?>" placeholder="Optional">
+            </div>
+        </div>
+
+        <div class="reg-section-label"><i class="fas fa-shield-alt"></i> Account Security</div>
+        <div class="row g-3 mb-4">
+            <div class="col-md-6">
+                <label for="password" class="form-label">Password</label>
+                <div class="input-group">
+                    <span class="input-group-text bg-white border-end-0"><i class="fas fa-lock text-muted"></i></span>
+                    <input type="password" name="password" class="form-control border-start-0 ps-0" id="password"
+                        minlength="8" autocomplete="new-password" placeholder="Min. 8 characters" required>
                 </div>
-                <div class="row mb-3">
-                    <div class="col-md-6">
-                        <label for="first_name" class="form-label">First Name</label>
-                        <input type="text" name="first_name" class="form-control" id="first_name" required>
-                    </div>
-                    <div class="col-md-6">
-                        <label for="surname" class="form-label">Surname</label>
-                        <input type="text" name="surname" class="form-control" id="surname" required>
-                    </div>
+            </div>
+            <div class="col-md-6">
+                <label for="confirm_password" class="form-label">Confirm Password</label>
+                <div class="input-group">
+                    <span class="input-group-text bg-white border-end-0"><i class="fas fa-lock text-muted"></i></span>
+                    <input type="password" name="confirm_password" class="form-control border-start-0 ps-0"
+                        id="confirm_password" minlength="8" autocomplete="new-password" placeholder="Re-enter password"
+                        required>
                 </div>
-                <div class="row mb-3">
-                    <div class="col-md-6">
-                        <label for="lastname" class="form-label">Last Name</label>
-                        <input type="text" name="lastname" class="form-control" id="lastname" required>
-                    </div>
-                    <div class="col-md-6">
-                        <label for="email" class="form-label">Email (Optional)</label>
-                        <input type="email" name="email" class="form-control" id="email">
-                    </div>
+            </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary w-100 py-2 fw-bold rounded-3">
+            <i class="fas <?php echo $adminExists ? 'fa-user-plus' : 'fa-rocket'; ?> me-2"></i>
+            <?php echo $adminExists ? 'Register Admin' : 'Create Admin & Get Started'; ?>
+        </button>
+    </form>
+<?php };
+
+$extraStyle = '<style>
+    .reg-section-label {
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        font-weight: 700;
+        color: #94a3b8;
+        margin: 1.25rem 0 0.75rem;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .reg-section-label:first-of-type { margin-top: 0; }
+    .reg-section-label i { font-size: 0.8rem; color: #0d6efd; }
+    .reg-badge {
+        width: 56px;
+        height: 56px;
+        border-radius: 16px;
+        background: linear-gradient(135deg, #0d6efd 0%, #0a58ca 100%);
+        color: #fff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.4rem;
+        margin: 0 auto 1rem;
+        box-shadow: 0 8px 16px -4px rgba(13, 110, 253, 0.35);
+    }
+</style>';
+
+if ($adminExists) {
+    page_header('Register New Admin', $extraStyle);
+    ?>
+    <div class="container-fluid px-0 d-flex justify-content-center">
+        <div class="card table-card" style="max-width: 760px; width: 100%;">
+            <div class="card-body p-4 p-md-5">
+                <div class="text-center mb-4">
+                    <div class="reg-badge"><i class="fas fa-user-shield"></i></div>
+                    <h4 class="fw-bold mb-1" style="color:#0f172a;">Register New Admin</h4>
+                    <p class="text-muted small mb-0">Add another landlord/manager account with full dashboard access.</p>
                 </div>
-                <div class="mb-3">
-                    <label for="password" class="form-label">Password</label>
-                    <input type="password" name="password" class="form-control" id="password" required>
-                </div>
-                <div class="mb-3">
-                    <label for="confirm_password" class="form-label">Confirm Password</label>
-                    <input type="password" name="confirm_password" class="form-control" id="confirm_password" required>
-                </div>
-                <button type="submit" class="btn btn-primary w-100">Register</button>
-            </form>
-        <?php endif; ?>
+                <?php $form(); ?>
+            </div>
+        </div>
     </div>
-
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-</body>
-
-</html>
+    <?php
+    page_footer();
+} else {
+    auth_header('Create the First Admin', 760);
+    echo $extraStyle;
+    ?>
+    <div class="text-center mb-4">
+        <div class="reg-badge"><i class="fas fa-building-shield"></i></div>
+        <p class="text-muted small mb-0">No administrator exists yet. Create the first account to start managing your
+            properties.</p>
+    </div>
+    <?php
+    $form();
+    auth_footer();
+}
