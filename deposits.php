@@ -67,6 +67,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['process_refund'])) {
         );
 
         log_activity('deposit_refunded', "Deposit #$depId refunded. Deductions: $deductions");
+        $tenantId = db_value("SELECT tenant_id FROM deposits WHERE id = ?", 'i', [$depId]);
+        notify_tenant($tenantId, 'deposit_refunded', 'Your deposit refund of ' . money($refundAmount) . ' has been processed.');
         flash('success', 'Deposit processed and refund recorded.');
     } catch (Throwable $e) {
         flash_exception($e, 'Refund failed: ');
@@ -84,109 +86,157 @@ $deposits = db_all(
      ORDER BY d.created_at DESC"
 );
 
+$highlightId = (int) ($_GET['highlight'] ?? 0);
+
 page_header('');
 ?>
 
-
 <div class="container-fluid px-0">
-    <div class="d-flex justify-content-between align-items-center mb-4">
+    <div class="sticky-page-header">
         <div>
             <h4 class="mb-0 fw-bold" style="color: #0f172a;">Security Deposits</h4>
-            <p class="text-muted small mb-0">Manage tenant deposits. <span class="text-primary fw-bold">Awaiting
-                    Refund</span> indicates a moved-out tenant.</p>
+            <p class="text-muted small mb-0">Manage tenant deposits.</p>
         </div>
     </div>
 
-    <div class="card table-card">
-        <div class="card-header">
-            <h5 class="mb-0"><i class="fas fa-vault me-2 text-primary"></i>Deposit Ledger</h5>
-        </div>
-        <div class="table-responsive">
-            <table class="table table-hover mb-0">
-                <thead>
-                    <tr>
-                        <th>Tenant & Property</th>
-                        <th>Remaining Due</th>
-                        <th>Total Paid</th>
-                        <th>Deductions</th>
-                        <th>Status</th>
-                        <th>Refunded</th>
-                        <th class="text-end">Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php if (empty($deposits)) { ?>
+
+    <?php
+    // Group deposits into categories. $deposits itself is untouched, so the modal loops below still work.
+    $groups = ['refund' => [], 'due' => [], 'clear' => [], 'refunded' => [], 'never_paid' => []];
+    foreach ($deposits as $d) {
+        $movedOut = ($d['lease_status'] === 'Ended');
+        $neverPaid = ($d['status'] === 'Pending' && $movedOut);
+        $d['_moved_out'] = $movedOut;
+        $d['_never_paid'] = $neverPaid;
+
+        if ($d['status'] === 'Awaiting Refund') {
+            $groups['refund'][] = $d;
+        } elseif ($neverPaid) {
+            $groups['never_paid'][] = $d;
+        } elseif ($d['status'] === 'Refunded') {
+            $groups['refunded'][] = $d;
+        } elseif (in_array($d['status'], ['Pending', 'Partial'], true)) {
+            $groups['due'][] = $d;
+        } else {
+            $groups['clear'][] = $d;
+        }
+    }
+
+    function deposit_tenant_cell($d)
+    {
+        $movedOut = $d['_moved_out'];
+        $badgeClass = $movedOut ? 'bg-secondary' : 'badge-occupied';
+        $icon = $movedOut ? 'fa-door-open' : 'fa-house-user';
+        $label = $movedOut ? 'Moved Out' : 'Current Tenant';
+        echo '<div class="fw-bold">' . h($d['tenant_name']) . '</div>';
+        echo '<div class="small text-muted mb-1">' . h($d['property_name'] . ' - ' . $d['unit_name']) . '</div>';
+        echo '<span class="badge ' . $badgeClass . '" style="font-size:0.62rem;"><i class="fas ' . $icon . ' me-1"></i>' . $label . '</span>';
+    }
+
+    $sections = [
+        'refund' => ['title' => 'Awaiting Refund', 'icon' => 'fa-hand-holding-usd', 'badge' => 'bg-warning text-dark', 'note' => 'Tenant moved out - refund needs to be processed.'],
+        'due' => ['title' => 'Deposit Payment Due', 'icon' => 'fa-exclamation-circle', 'badge' => 'bg-danger', 'note' => 'Current tenants who still owe part or all of their deposit.'],
+        'clear' => ['title' => 'Active & Fully Paid', 'icon' => 'fa-circle-check', 'badge' => 'bg-success', 'note' => 'Current tenants with deposit fully settled.'],
+        'refunded' => ['title' => 'Refunded', 'icon' => 'fa-box-archive', 'badge' => 'bg-secondary', 'note' => 'Closed - deposit was refunded after move-out.'],
+        'never_paid' => ['title' => 'Moved Out - Never Paid', 'icon' => 'fa-ban', 'badge' => 'bg-light text-muted border', 'note' => 'Tenant moved out without ever paying a deposit. No action needed.'],
+    ];
+
+    $anyData = false;
+    foreach ($sections as $key => $s):
+        $rows = $groups[$key];
+        if (empty($rows))
+            continue;
+        $anyData = true;
+        ?>
+        <div class="card table-card deposit-card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0"><i
+                        class="fas <?php echo $s['icon']; ?> me-2 text-primary"></i><?php echo h($s['title']); ?>
+                </h5>
+                <span class="badge <?php echo $s['badge']; ?> rounded-pill"><?php echo count($rows); ?></span>
+            </div>
+            <div class="px-3 pt-3 small text-muted"><?php echo h($s['note']); ?></div>
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead>
                         <tr>
-                            <td colspan="7" class="text-center py-5 text-muted">No deposit records found.</td>
+                            <th>Tenant & Property</th>
+                            <?php if ($key === 'due'): ?>
+                                <th>Remaining Due</th>
+                                <th>Total Paid</th>
+                            <?php elseif ($key === 'clear' || $key === 'refund'): ?>
+                                <th>Total Paid</th>
+                            <?php elseif ($key === 'refunded'): ?>
+                                <th>Total Paid</th>
+                                <th>Deductions</th>
+                                <th>Refunded</th>
+                            <?php endif; ?>
+                            <?php if ($key !== 'never_paid'): ?>
+                                <th class="text-end">Actions</th><?php endif; ?>
                         </tr>
-                    <?php } else {
-                        foreach ($deposits as $d) {
+                    </thead>
+                    <tbody>
+                        <?php foreach ($rows as $i => $d):
                             $remainingDue = (float) $d['amount_due'] - (float) $d['amount_paid'];
-                            $movedOut = ($d['lease_status'] === 'Ended');
-                            $neverPaid = ($d['status'] === 'Pending' && $movedOut);
-                            $rowClass = ($d['status'] === 'Refunded' || $neverPaid) ? 'table-light text-muted' : '';
+                            $rowClass = ($d['status'] === 'Refunded' || $d['_never_paid']) ? 'table-light text-muted' : '';
+                            $rowClass .= ($highlightId === (int) $d['id']) ? ' table-highlight-row' : '';
+                            $rowClass .= ($i >= 5) ? ' d-none deposit-extra' : '';
                             ?>
-                            <tr class="<?php echo $rowClass; ?>">
-                                <td>
-                                    <div class="fw-bold"><?php echo h($d['tenant_name']); ?></div>
-                                    <div class="small text-muted">
-                                        <?php echo h($d['property_name'] . ' - ' . $d['unit_name']); ?>
-                                        <?php if ($movedOut): ?>
-                                            <span class="badge bg-secondary ms-1" style="font-size:0.6rem;">
-                                                <i class="fas fa-door-open me-1"></i>Moved Out
-                                            </span>
+                            <tr id="deposit-row-<?php echo (int) $d['id']; ?>" class="<?php echo trim($rowClass); ?>">
+                                <td><?php deposit_tenant_cell($d); ?></td>
+
+                                <?php if ($key === 'due'): ?>
+                                    <td class="text-nowrap">
+                                        <?php if ($remainingDue <= 0): ?>
+                                            <span class="text-success fw-bold">Clear</span>
+                                        <?php else: ?>
+                                            <span class="text-danger fw-bold"><?php echo money($remainingDue); ?></span>
                                         <?php endif; ?>
-                                    </div>
-                                </td>
-                                <td>
-                                    <?php if ($neverPaid): ?>
-                                        <span
-                                            class="text-muted small text-decoration-line-through"><?php echo money($remainingDue); ?></span>
-                                    <?php elseif ($remainingDue <= 0): ?>
-                                        <span
-                                            class="<?php echo $d['status'] === 'Refunded' ? 'text-muted' : 'text-success'; ?> fw-bold">Clear</span>
-                                    <?php else: ?>
-                                        <span class="text-danger fw-bold"><?php echo money($remainingDue); ?></span>
-                                    <?php endif; ?>
-                                </td>
-                                <td><?php echo money($d['amount_paid']); ?></td>
-                                <td class="<?php echo $movedOut ? 'text-danger fw-medium' : 'text-muted small'; ?>">
-                                    <?php echo $movedOut ? money($d['deductions']) : 'Not applicable yet'; ?>
-                                </td>
-                                <td>
-                                    <?php if ($neverPaid): ?>
-                                        <span class="badge bg-light text-muted border"><i class="fas fa-ban me-1"></i>Never
-                                            Paid</span>
-                                    <?php else: ?>
-                                        <?php echo status_badge($d['status']); ?>
-                                    <?php endif; ?>
-                                </td>
-                                <td><?php echo money($d['refund_amount']); ?></td>
-                                <td class="text-end">
-                                    <?php if ($d['status'] === 'Pending' && $d['lease_status'] === 'Ended') { ?>
-                                        <span class="text-muted small"><i class="fas fa-circle-info me-1"></i>Tenant moved out -
-                                            deposit was never paid</span>
-                                    <?php } elseif ($d['status'] === 'Pending' || $d['status'] === 'Partial') { ?>
+                                    </td>
+                                    <td class="text-nowrap"><?php echo money($d['amount_paid']); ?></td>
+                                <?php elseif ($key === 'clear' || $key === 'refund'): ?>
+                                    <td class="text-nowrap"><?php echo money($d['amount_paid']); ?></td>
+                                <?php elseif ($key === 'refunded'): ?>
+                                    <td class="text-nowrap"><?php echo money($d['amount_paid']); ?></td>
+                                    <td class="text-nowrap text-danger fw-medium"><?php echo money($d['deductions']); ?></td>
+                                    <td class="text-nowrap"><?php echo money($d['refund_amount']); ?></td>
+                                <?php endif; ?>
+
+                                <?php if ($key === 'due'): ?>
+                                    <td class="text-end">
                                         <button class="btn btn-outline-primary btn-sm rounded-pill px-3" data-bs-toggle="modal"
                                             data-bs-target="#payModal<?php echo $d['id']; ?>">
                                             <i class="fas fa-plus me-1"></i> Record Payment
                                         </button>
-                                    <?php } elseif ($d['status'] === 'Awaiting Refund') { ?>
+                                    </td>
+                                <?php elseif ($key === 'refund'): ?>
+                                    <td class="text-end">
                                         <button class="btn btn-warning btn-sm rounded-pill px-3 fw-bold" data-bs-toggle="modal"
                                             data-bs-target="#refundModal<?php echo $d['id']; ?>">
                                             <i class="fas fa-hand-holding-usd me-1"></i> Process Refund
                                         </button>
-                                    <?php } else { ?>
-                                        <span class="text-muted small">No Action Needed</span>
-                                    <?php } ?>
-                                </td>
+                                    </td>
+                                <?php elseif ($key === 'clear'): ?>
+                                    <td class="text-end"><span class="text-muted small">No Action Needed</span></td>
+                                <?php endif; ?>
                             </tr>
-                        <?php }
-                    } ?>
-                </tbody>
-            </table>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <?php if (count($rows) > 5): ?>
+                <div class="text-center py-3 border-top">
+                    <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-4 deposit-toggle-btn">
+                        Show <?php echo count($rows) - 5; ?> more
+                    </button>
+                </div>
+            <?php endif; ?>
         </div>
-    </div>
+    <?php endforeach; ?>
+
+    <?php if (!$anyData): ?>
+        <div class="card table-card text-center py-5 text-muted">No deposit records found.</div>
+    <?php endif; ?>
 
     <?php foreach ($deposits as $d): ?>
         <?php if (($d['status'] === 'Pending' || $d['status'] === 'Partial') && $d['lease_status'] !== 'Ended'): ?>
@@ -234,7 +284,8 @@ page_header('');
                                 <button type="button" class="btn btn-light rounded-pill px-4"
                                     data-bs-dismiss="modal">Cancel</button>
                                 <button type="submit" name="pay_deposit"
-                                    class="btn btn-primary rounded-pill px-4 fw-bold">Confirm Payment</button>
+                                    class="btn btn-primary rounded-pill px-4 fw-bold">Confirm
+                                    Payment</button>
                             </div>
                         </form>
                     </div>
@@ -295,7 +346,8 @@ page_header('');
                                 <button type="button" class="btn btn-light rounded-pill px-4"
                                     data-bs-dismiss="modal">Cancel</button>
                                 <button type="submit" name="process_refund"
-                                    class="btn btn-success rounded-pill px-4 fw-bold">Settle Deposit</button>
+                                    class="btn btn-success rounded-pill px-4 fw-bold">Settle
+                                    Deposit</button>
                             </div>
                         </form>
                     </div>
@@ -305,4 +357,22 @@ page_header('');
     <?php endforeach; ?>
 </div>
 
-<?php page_footer(); ?>
+<?php
+$toggleJs = "
+document.querySelectorAll('.deposit-toggle-btn').forEach(function (btn) {
+    var moreLabel = btn.textContent;
+    btn.addEventListener('click', function () {
+        var rows = btn.closest('.card').querySelectorAll('.deposit-extra');
+        var willShow = rows.length && rows[0].classList.contains('d-none');
+        rows.forEach(function (el) { el.classList.toggle('d-none', !willShow); });
+        btn.textContent = willShow ? 'Show less' : moreLabel;
+    });
+});
+";
+page_footer(
+    $toggleJs
+    . ($highlightId > 0
+        ? "var hl = document.getElementById('deposit-row-" . (int) $highlightId . "'); if (hl) { var hlExtra = hl.classList.contains('deposit-extra'); if (hlExtra) { hl.classList.remove('d-none'); var btn = hl.closest('.card').querySelector('.deposit-toggle-btn'); if (btn) btn.textContent = 'Show less'; } hl.scrollIntoView({behavior: 'smooth', block: 'center'}); }"
+        : "")
+);
+?>

@@ -31,8 +31,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('login.php');
     }
 
-    $user = db_one("SELECT id_number, first_name, surname, password, role, must_change_password
+    $user = db_one("SELECT id_number, first_name, surname, password, role, must_change_password, is_active
                     FROM users WHERE id_number = ?", 's', [$idNumber]);
+
+    if ($user && (int) $user['is_active'] === 0) {
+        db_exec("INSERT INTO login_attempts (ip, id_number, attempted_at) VALUES (?, ?, ?)", 'sss', [$ip, $idNumber, date('Y-m-d H:i:s')]);
+        flash('danger', 'This account has been deactivated. Please contact your landlord if you believe this is an error.');
+        redirect('login.php');
+    }
 
     if ($user && password_verify($password, $user['password'])) {
         db_exec("DELETE FROM login_attempts WHERE id_number = ?", 's', [$idNumber]);

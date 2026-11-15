@@ -41,6 +41,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['make_payment'])) {
     redirect('tenant_dashboard.php');
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['dismiss_notification'])) {
+    csrf_verify();
+    $nid = (int) ($_POST['notification_id'] ?? 0);
+    db_exec("UPDATE tenant_notifications SET is_read = 1 WHERE id = ? AND tenant_id = ?", 'is', [$nid, $me]);
+    redirect('tenant_dashboard.php');
+}
+
 $property = db_one(
     "SELECT p.id, p.property_name, p.unit_name, p.rent, p.deposit, p.rent_due_date, p.move_in_date,
             l.id AS lease_id, l.start_date, l.end_date, l.monthly_rent, l.status,
@@ -49,6 +56,19 @@ $property = db_one(
      JOIN leases l ON l.property_id = p.id AND l.status = 'Active'
      JOIN users u ON u.id_number = p.tenant_id
      WHERE u.id_number = ?",
+    's',
+    [$me]
+);
+
+$maintCount = (int) db_value(
+    "SELECT COUNT(*) FROM maintenance_requests WHERE tenant_id = ? AND status IN ('Open', 'In Progress')",
+    's',
+    [$me]
+);
+
+$notifications = db_all(
+    "SELECT id, type, message, link, created_at FROM tenant_notifications
+     WHERE tenant_id = ? AND is_read = 0 ORDER BY created_at DESC",
     's',
     [$me]
 );
@@ -75,25 +95,56 @@ if ($property) {
     $arrears = null;
 }
 
-$maintCount = (int) db_value(
-    "SELECT COUNT(*) FROM maintenance_requests WHERE tenant_id = ? AND status IN ('Open', 'In Progress')",
-    's',
-    [$me]
-);
 
-page_header('My Portal');
+
+
+
+page_header('');
 ?>
 
 <div class="container-fluid px-0">
 
-    <div class="row mb-4 align-items-center">
-        <div class="col">
-            <h3 class="fw-bold mb-1" style="color: #0f172a;">Hello,
+    <div class="sticky-page-header">
+        <div>
+            <h4 class="mb-0 fw-bold" style="color: #0f172a;">Hello,
                 <?php echo h($property['first_name'] ?? 'Tenant'); ?>! 👋
-            </h3>
-            <p class="text-muted mb-0">Welcome back to your rental portal.</p>
+            </h4>
+            <p class="text-muted small mb-0">Welcome back to your rental portal.</p>
         </div>
     </div>
+
+    <?php
+    $notifIcons = [
+        'payment_approved' => ['fa-check-circle', 'success'],
+        'payment_declined' => ['fa-times-circle', 'danger'],
+        'deposit_pending' => ['fa-hourglass-half', 'info'],
+        'deposit_refunded' => ['fa-hand-holding-usd', 'info'],
+        'maintenance_update' => ['fa-tools', 'info'],
+    ];
+    foreach ($notifications as $n):
+        [$icon, $color] = $notifIcons[$n['type']] ?? ['fa-bell', 'secondary'];
+        ?>
+        <div class="alert alert-<?php echo $color; ?> rounded-4 shadow-sm border-0 p-3 mb-3 d-flex align-items-center"
+            role="alert">
+            <i class="fas <?php echo $icon; ?> fa-lg me-3"></i>
+            <div class="flex-grow-1">
+                <?php echo h($n['message']); ?>
+                <div class="small text-muted">
+                    <?php echo date('d M Y, H:i', strtotime($n['created_at'])); ?>
+                </div>
+            </div>
+            <?php if (!empty($n['link'])): ?>
+                <a href="<?php echo h($n['link']); ?>"
+                    class="btn btn-sm btn-outline-<?php echo $color; ?> rounded-pill px-3 me-2">View</a>
+            <?php endif; ?>
+            <form method="POST" action="tenant_dashboard.php" class="d-inline">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="notification_id" value="<?php echo (int) $n['id']; ?>">
+                <button type="submit" name="dismiss_notification" class="btn-close" aria-label="Dismiss"></button>
+            </form>
+        </div>
+    <?php endforeach; ?>
+
 
     <?php if (!$property): ?>
         <div class="card detail-card text-center py-5">
@@ -148,6 +199,8 @@ page_header('My Portal');
                 endif; ?>
             </div>
         </div>
+
+
 
         <div class="row g-4 mb-5">
             <div class="col-md-4">

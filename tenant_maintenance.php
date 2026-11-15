@@ -178,5 +178,6 @@ try {
 
 <?php
 db_exec("UPDATE maintenance_requests SET tenant_seen = 1 WHERE tenant_id = ?", 's', [$me]);
+db_exec("UPDATE tenant_notifications SET is_read = 1 WHERE tenant_id = ? AND type = 'maintenance_update'", 's', [$me]);
 page_footer();
 ?>
