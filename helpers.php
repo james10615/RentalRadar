@@ -401,6 +401,43 @@ function log_activity($action, $details = '')
     }
 }
 
+function notify_tenant($tenantId, $type, $message, $link = null)
+{
+    try {
+        db_insert(
+            "INSERT INTO tenant_notifications (tenant_id, type, message, link) VALUES (?, ?, ?, ?)",
+            'ssss',
+            [$tenantId, $type, $message, $link]
+        );
+    } catch (Throwable $e) {
+        error_log('RentalRadar notify_tenant failed: ' . $e->getMessage());
+    }
+}
+
+function cleanup_old_notifications()
+{
+    try {
+        $lastRun = db_value("SELECT setting_value FROM app_settings WHERE setting_key = 'notif_cleanup_last_run'");
+
+        if ($lastRun !== null && (strtotime($lastRun) > strtotime('-1 day'))) {
+            return; // already ran within the last 24 hours
+        }
+
+        db_exec(
+            "DELETE FROM tenant_notifications WHERE is_read = 1 AND created_at < DATE_SUB(NOW(), INTERVAL 90 DAY)"
+        );
+
+        db_exec(
+            "INSERT INTO app_settings (setting_key, setting_value) VALUES ('notif_cleanup_last_run', ?)
+             ON DUPLICATE KEY UPDATE setting_value = ?",
+            'ss',
+            [date('Y-m-d H:i:s'), date('Y-m-d H:i:s')]
+        );
+    } catch (Throwable $e) {
+        error_log('RentalRadar cleanup_old_notifications failed: ' . $e->getMessage());
+    }
+}
+
 function paginate($total, $perPage = PER_PAGE)
 {
     $pages = max(1, (int) ceil($total / $perPage));

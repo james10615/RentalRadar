@@ -2,6 +2,10 @@
 require_once __DIR__ . '/helpers.php';
 require_admin();
 
+if (random_int(1, 50) === 1) {
+    cleanup_old_notifications();
+}
+
 $totalProperties = 0;
 $occupiedProperties = 0;
 $totalRent = 0.0;
@@ -27,8 +31,22 @@ try {
         "SELECT COUNT(*) FROM deposits WHERE status = 'Awaiting Refund'",
         ''
     );
+    $oldestRefundRow = db_one(
+        "SELECT id FROM deposits WHERE status = 'Awaiting Refund' ORDER BY created_at ASC LIMIT 1"
+    );
 } catch (Throwable $e) {
     $pendingRefundsCount = 0;
+    $oldestRefundRow = null;
+}
+
+try {
+    $openMaintRow = db_one(
+        "SELECT id FROM maintenance_requests WHERE status = 'Open' ORDER BY created_at ASC LIMIT 1"
+    );
+    $openMaintCount = (int) db_value("SELECT COUNT(*) FROM maintenance_requests WHERE status = 'Open'");
+} catch (Throwable $e) {
+    $openMaintRow = null;
+    $openMaintCount = 0;
 }
 
 try {
@@ -121,7 +139,23 @@ page_header('Admin Dashboard');
                 <strong>Reminder:</strong> There are <strong><?php echo $pendingRefundsCount; ?></strong> deposit(s)
                 awaiting refund for moved-out tenants.
             </div>
-            <a href="deposits.php" class="btn btn-info btn-sm rounded-pill px-3 fw-bold text-white">Review Now</a>
+            <a href="deposits.php<?php echo $oldestRefundRow ? '?highlight=' . (int) $oldestRefundRow['id'] : ''; ?>"
+                class="btn btn-info btn-sm rounded-pill px-3 fw-bold text-white">Review Now</a>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($openMaintCount > 0): ?>
+        <div class="alert alert-danger rounded-4 shadow-sm border-0 p-3 mb-4 d-flex justify-content-between align-items-center"
+            role="alert">
+            <div>
+                <i class="fas fa-tools me-2"></i>
+                <strong>Attention:</strong> There are <strong>
+                    <?php echo $openMaintCount; ?>
+                </strong> open maintenance
+                request(s) needing action.
+            </div>
+            <a href="maintenance.php<?php echo $openMaintRow ? '?highlight=' . (int) $openMaintRow['id'] : ''; ?>"
+                class="btn btn-danger btn-sm rounded-pill px-3 fw-bold">Review Now</a>
         </div>
     <?php endif; ?>
 

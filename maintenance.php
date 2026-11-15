@@ -21,6 +21,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_request'])) {
             [$status, $notes, $id]
         );
         log_activity('maintenance_updated', "Request #$id updated to $status");
+
+        $req = db_one("SELECT tenant_id, title FROM maintenance_requests WHERE id = ?", 'i', [$id]);
+        if ($req) {
+            notify_tenant($req['tenant_id'], 'maintenance_update', 'Your request "' . $req['title'] . '" was updated to ' . $status . '.', 'tenant_maintenance.php');
+        }
+
         flash('success', 'Maintenance request updated successfully.');
     } catch (Throwable $e) {
         flash_exception($e);
@@ -36,6 +42,8 @@ $all_requests = db_all(
      JOIN users u ON r.tenant_id = u.id_number
      ORDER BY r.created_at DESC"
 );
+
+$highlightId = (int) ($_GET['highlight'] ?? 0);
 
 $grouped = [
     'Open' => [],
@@ -63,7 +71,7 @@ page_header('');
         </div>
     </div>
 
-    <div class="card table-card mb-4" style="border-top: 5px solid #ef4444;">
+    <div class="card table-card maint-group-card mb-4">
         <div class="card-header d-flex justify-content-between align-items-center">
             <h5 class="mb-0 text-danger"><i class="fas fa-exclamation-circle me-2"></i> Open Requests</h5>
             <span class="badge bg-danger rounded-pill"><?php echo count($grouped['Open']); ?></span>
@@ -74,8 +82,10 @@ page_header('');
                     <div class="col-12 text-center py-3 text-muted small">No pending requests. All caught up!</div>
                 <?php else: ?>
                     <?php foreach ($grouped['Open'] as $i => $r): ?>
-                        <div class="col-md-6 col-xl-4<?php echo $i >= 6 ? ' d-none maint-extra' : ''; ?>">
-                            <div class="p-3 border rounded-3 bg-white shadow-sm h-100"
+                        <div
+                            class="col-md-6 col-xl-4<?php echo ($i >= 6) ? (((int) $r['id'] === $highlightId) ? ' maint-extra' : ' d-none maint-extra') : ''; ?>">
+                            <div id="maint-card-<?php echo (int) $r['id']; ?>"
+                                class="maint-req-card p-3 border rounded-3 bg-white shadow-sm h-100<?php echo ((int) $r['id'] === $highlightId) ? ' highlight-maint-card' : ''; ?>"
                                 style="border-left: 4px solid #ef4444 !important;">
                                 <div class="small text-muted mb-2" style="font-size: 0.7rem;">
                                     <i class="fas fa-building"></i>
@@ -105,7 +115,7 @@ page_header('');
         </div>
     </div>
 
-    <div class="card table-card mb-4" style="border-top: 5px solid #f59e0b;">
+    <div class="card table-card maint-group-card mb-4">
         <div class="card-header d-flex justify-content-between align-items-center">
             <h5 class="mb-0 text-warning"><i class="fas fa-tools me-2"></i> In Progress</h5>
             <span class="badge bg-warning text-dark rounded-pill"><?php echo count($grouped['In Progress']); ?></span>
@@ -116,8 +126,10 @@ page_header('');
                     <div class="col-12 text-center py-3 text-muted small">No active repairs currently.</div>
                 <?php else: ?>
                     <?php foreach ($grouped['In Progress'] as $i => $r): ?>
-                        <div class="col-md-6 col-xl-4<?php echo $i >= 6 ? ' d-none maint-extra' : ''; ?>">
-                            <div class="p-3 border rounded-3 bg-white shadow-sm h-100"
+                        <div
+                            class="col-md-6 col-xl-4<?php echo ($i >= 6) ? (((int) $r['id'] === $highlightId) ? ' maint-extra' : ' d-none maint-extra') : ''; ?>">
+                            <div id="maint-card-<?php echo (int) $r['id']; ?>"
+                                class="maint-req-card p-3 border rounded-3 bg-white shadow-sm h-100<?php echo ((int) $r['id'] === $highlightId) ? ' highlight-maint-card' : ''; ?>"
                                 style="border-left: 4px solid #f59e0b !important;">
                                 <div class="small text-muted mb-2" style="font-size: 0.7rem;">
                                     <i class="fas fa-building"></i>
@@ -147,7 +159,7 @@ page_header('');
         </div>
     </div>
 
-    <div class="card table-card mb-4" style="border-top: 5px solid #10b981;">
+    <div class="card table-card maint-group-card mb-4">
         <div class="card-header d-flex justify-content-between align-items-center">
             <h5 class="mb-0 text-success"><i class="fas fa-check-circle me-2"></i> Resolved History</h5>
             <span class="badge bg-success rounded-pill"><?php echo count($grouped['Resolved']); ?></span>
@@ -158,8 +170,10 @@ page_header('');
                     <div class="col-12 text-center py-3 text-muted small">No resolved requests yet.</div>
                 <?php else: ?>
                     <?php foreach ($grouped['Resolved'] as $i => $r): ?>
-                        <div class="col-md-6 col-xl-4<?php echo $i >= 6 ? ' d-none maint-extra' : ''; ?>">
-                            <div class="p-3 border rounded-3 bg-light shadow-sm h-100 opacity-75"
+                        <div
+                            class="col-md-6 col-xl-4<?php echo ($i >= 6) ? (((int) $r['id'] === $highlightId) ? ' maint-extra' : ' d-none maint-extra') : ''; ?>">
+                            <div id="maint-card-<?php echo (int) $r['id']; ?>"
+                                class="maint-req-card p-3 border rounded-3 bg-light shadow-sm h-100 opacity-75<?php echo ((int) $r['id'] === $highlightId) ? ' highlight-maint-card' : ''; ?>"
                                 style="border-left: 4px solid #10b981 !important;">
                                 <div class="small text-muted mb-2" style="font-size: 0.7rem;">
                                     <i class="fas fa-building"></i>
@@ -276,7 +290,8 @@ page_header('');
     </div>
 <?php endforeach; ?>
 
-<?php page_footer("
+<?php
+$maintJs = "
 document.querySelectorAll('.maint-toggle-btn').forEach(function (btn) {
     var moreLabel = btn.textContent;
     btn.addEventListener('click', function () {
@@ -286,4 +301,12 @@ document.querySelectorAll('.maint-toggle-btn').forEach(function (btn) {
         btn.textContent = willShow ? 'Show less' : moreLabel;
     });
 });
-"); ?>
+";
+if ($highlightId > 0) {
+    $maintJs .= "
+var hlCard = document.getElementById('maint-card-" . (int) $highlightId . "');
+if (hlCard) { hlCard.scrollIntoView({behavior: 'smooth', block: 'center'}); }
+";
+}
+page_footer($maintJs);
+?>

@@ -76,8 +76,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['reset_tenant_password
     redirect('tenant_registration.php');
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['activate_tenant'])) {
+    csrf_verify();
+    $id = clean($_POST['id_number'] ?? '');
+    $tenant = db_one("SELECT first_name, surname FROM users WHERE id_number = ? AND role = 'tenant'", 's', [$id]);
+    if (!$tenant) {
+        flash('warning', 'Tenant not found.');
+    } else {
+        try {
+            db_exec("UPDATE users SET is_active = 1 WHERE id_number = ? AND role = 'tenant'", 's', [$id]);
+            db_exec("DELETE FROM login_attempts WHERE id_number = ?", 's', [$id]);
+            log_activity('tenant_activated', $id . ' ' . $tenant['first_name'] . ' ' . $tenant['surname']);
+            flash('success', 'Tenant account reactivated. They can log in again.');
+        } catch (Throwable $e) {
+            flash_exception($e);
+        }
+    }
+    redirect('tenant_registration.php?tab=inactive');
+}
+
+$tab = ($_GET['tab'] ?? 'active') === 'inactive' ? 'inactive' : 'active';
 $search = trim((string) ($_GET['search'] ?? ''));
-$where = "u.role = 'tenant' AND u.is_active = 1";
+$where = "u.role = 'tenant' AND u.is_active = " . ($tab === 'inactive' ? '0' : '1');
 $params = [];
 $types = "";
 
@@ -96,6 +116,8 @@ $tenants = db_all(
     $params
 );
 
+$inactiveCount = (int) db_value("SELECT COUNT(*) FROM users WHERE role = 'tenant' AND is_active = 0");
+
 page_header('');
 ?>
 
@@ -111,8 +133,22 @@ page_header('');
         </button>
     </div>
 
+    <ul class="nav nav-tabs mb-4" id="tenantTabs">
+        <li class="nav-item">
+            <a class="nav-link <?php echo $tab === 'active' ? 'active' : ''; ?>"
+                href="tenant_registration.php?tab=active">Active Tenants</a>
+        </li>
+        <li class="nav-item">
+            <a class="nav-link <?php echo $tab === 'inactive' ? 'active' : ''; ?>"
+                href="tenant_registration.php?tab=inactive">
+                Deactivated<?php echo $inactiveCount > 0 ? ' (' . $inactiveCount . ')' : ''; ?>
+            </a>
+        </li>
+    </ul>
+
     <div class="filter-card mb-4">
         <form method="GET" action="tenant_registration.php" class="row g-3 align-items-end">
+            <input type="hidden" name="tab" value="<?php echo h($tab); ?>">
             <div class="col-md-9">
                 <label class="form-label small fw-bold">Search Name, ID, Phone or Email</label>
                 <input type="text" name="search" class="form-control" placeholder="Search..." style="padding: 7px 12px;"
@@ -120,7 +156,8 @@ page_header('');
             </div>
             <div class="col-md-3 d-flex gap-2">
                 <button type="submit" class="btn btn-primary w-100">Search</button>
-                <a href="tenant_registration.php" class="btn btn-outline-secondary w-100">Reset</a>
+                <a href="tenant_registration.php?tab=<?php echo h($tab); ?>"
+                    class="btn btn-outline-secondary w-100">Reset</a>
             </div>
         </form>
     </div>
@@ -145,7 +182,15 @@ page_header('');
                     <?php if (empty($tenants)): ?>
                         <tr>
                             <td colspan="5" class="text-center py-5 text-muted">
-                                <?php echo $search !== '' ? 'No tenants match your search.' : 'No tenants found.'; ?>
+                                <?php
+                                if ($search !== '') {
+                                    echo 'No tenants match your search.';
+                                } elseif ($tab === 'inactive') {
+                                    echo 'No deactivated tenants.';
+                                } else {
+                                    echo 'No active tenants found.';
+                                }
+                                ?>
                             </td>
                         </tr>
                     <?php else: ?>
@@ -164,23 +209,35 @@ page_header('');
                                 </td>
                                 <td class="text-end">
                                     <div class="d-flex justify-content-end gap-2">
-                                        <form action="tenant_registration.php" method="POST" class="d-inline">
-                                            <?php echo csrf_field(); ?>
-                                            <input type="hidden" name="id_number" value="<?php echo h($t['id_number']); ?>">
-                                            <button type="submit" name="reset_tenant_password"
-                                                class="btn btn-outline-secondary btn-action"
-                                                onclick="return confirm('Reset password for this tenant?');">
-                                                <i class="fas fa-key me-1"></i> Reset Password
-                                            </button>
-                                        </form>
-                                        <form action="delete_tenant.php" method="POST" class="d-inline">
-                                            <?php echo csrf_field(); ?>
-                                            <input type="hidden" name="id_number" value="<?php echo h($t['id_number']); ?>">
-                                            <button type="submit" class="btn btn-outline-danger btn-action"
-                                                onclick="return confirm('Deactivate this tenant?');">
-                                                <i class="fas fa-trash-alt me-1"></i> Delete
-                                            </button>
-                                        </form>
+                                        <?php if ($tab === 'inactive'): ?>
+                                            <form action="tenant_registration.php" method="POST" class="d-inline">
+                                                <?php echo csrf_field(); ?>
+                                                <input type="hidden" name="id_number" value="<?php echo h($t['id_number']); ?>">
+                                                <button type="submit" name="activate_tenant"
+                                                    class="btn btn-outline-success btn-action"
+                                                    onclick="return confirm('Reactivate this tenant? They will be able to log in again.');">
+                                                    <i class="fas fa-user-check me-1"></i> Activate
+                                                </button>
+                                            </form>
+                                        <?php else: ?>
+                                            <form action="tenant_registration.php" method="POST" class="d-inline">
+                                                <?php echo csrf_field(); ?>
+                                                <input type="hidden" name="id_number" value="<?php echo h($t['id_number']); ?>">
+                                                <button type="submit" name="reset_tenant_password"
+                                                    class="btn btn-outline-secondary btn-action"
+                                                    onclick="return confirm('Reset password for this tenant?');">
+                                                    <i class="fas fa-key me-1"></i> Reset Password
+                                                </button>
+                                            </form>
+                                            <form action="delete_tenant.php" method="POST" class="d-inline">
+                                                <?php echo csrf_field(); ?>
+                                                <input type="hidden" name="id_number" value="<?php echo h($t['id_number']); ?>">
+                                                <button type="submit" class="btn btn-outline-danger btn-action"
+                                                    onclick="return confirm('Deactivate this tenant?');">
+                                                    <i class="fas fa-trash-alt me-1"></i> Delete
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
                                     </div>
                                 </td>
                             </tr>

@@ -69,9 +69,12 @@ page_header('');
 
 <div class="container-fluid px-0">
     <div class="sticky-page-header">
-        <div>
-            <h4 class="mb-0 fw-bold" style="color: #0f172a;">Arrears</h4>
-            <p class="text-muted small mb-0">Tenants with an outstanding balance, ranked by what they owe.</p>
+        <div class="page-header-title-group">
+
+            <div>
+                <h4 class="mb-0 fw-bold" style="color: #0f172a;">Arrears</h4>
+                <p class="text-muted small mb-0">Tenants with an outstanding balance, ranked by what they owe.</p>
+            </div>
         </div>
         <a href="?<?php echo h(http_build_query(array_merge($_GET, ['export' => 'csv']))); ?>"
             class="btn btn-outline-success px-4 py-2 rounded-3 fw-semibold">

@@ -13,6 +13,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['approve_payment'])) {
         db_exec("UPDATE payments SET payment_status = 'Paid' WHERE receipt_id = ?", 'i', [$receiptId]);
 
         log_activity('payment_approved', "Receipt #$receiptId approved by admin $admin_id");
+        $tenantId = db_value("SELECT tenant_id FROM receipts WHERE id = ?", 'i', [$receiptId]);
+        $amt = db_value("SELECT SUM(amount_paid) FROM payments WHERE receipt_id = ?", 'i', [$receiptId]);
+        notify_tenant($tenantId, 'payment_approved', 'Your payment of ' . money($amt) . ' was approved.', 'receipt.php?id=' . $receiptId);
         flash('success', 'Payment approved. Receipt is now available for the tenant.');
     } catch (Throwable $e) {
         flash_exception($e);
@@ -28,6 +31,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['decline_payment'])) {
     try {
         db_exec("UPDATE receipts SET status = 'Declined', remarks = ? WHERE id = ?", 'si', [$reason, $receiptId]);
         log_activity('payment_declined', "Receipt #$receiptId declined. Reason: $reason");
+        $tenantId = db_value("SELECT tenant_id FROM receipts WHERE id = ?", 'i', [$receiptId]);
+        notify_tenant($tenantId, 'payment_declined', 'Your payment was declined: ' . $reason);
         flash('warning', 'Payment declined. The tenant has been notified.');
     } catch (Throwable $e) {
         flash_exception($e);
@@ -75,6 +80,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['make_payment'])) {
             db_exec("UPDATE receipts SET received_by = ? WHERE id = ?", 'si', [current_user_id(), $res['receipt_id']]);
             return $res;
         });
+
+        $tenantId = db_value("SELECT tenant_id FROM receipts WHERE id = ?", 'i', [$result['receipt_id']]);
+        notify_tenant($tenantId, 'payment_approved', 'A payment of ' . money($amount) . ' was recorded on your account.', 'receipt.php?id=' . $result['receipt_id']);
 
         flash('success', 'Payment recorded and approved - receipt ' . receipt_no($result['receipt_id']));
     } catch (Throwable $e) {

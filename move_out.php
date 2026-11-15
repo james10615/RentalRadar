@@ -89,14 +89,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
 
         log_activity('move_out', 'Property ' . $propertyId . ', moved out ' . $moveOutDate);
 
-        $depositOwed = (float) db_value(
-            "SELECT amount_paid FROM deposits WHERE lease_id = (SELECT id FROM leases WHERE property_id = ? AND status = 'Ended' ORDER BY id DESC LIMIT 1) AND status = 'Awaiting Refund'",
+        $depositRow = db_one(
+            "SELECT id, amount_paid FROM deposits WHERE lease_id = (SELECT id FROM leases WHERE property_id = ? AND status = 'Ended' ORDER BY id DESC LIMIT 1) AND status = 'Awaiting Refund'",
             'i',
             [$propertyId]
         );
 
-        if ($depositOwed > 0.004) {
-            flash('warning', 'Move-out recorded. A deposit of ' . money($depositOwed) . ' is awaiting refund - <a href="deposits.php" class="alert-link">process it in Deposits</a>.', 'general', true);
+        if ($depositRow && (float) $depositRow['amount_paid'] > 0.004) {
+            notify_tenant($prop['tenant_id'], 'deposit_pending', 'Your deposit of ' . money($depositRow['amount_paid']) . ' is being processed for refund.');
+
+            flash('warning', 'Move-out recorded. A deposit of ' . money($depositRow['amount_paid']) . ' is awaiting refund - <a href="deposits.php?highlight=' . (int) $depositRow['id'] . '" class="alert-link">process it in Deposits</a>.', 'general', true);
         } else {
             flash('success', 'Move-out recorded. The property is now available.');
         }
