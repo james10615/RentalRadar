@@ -10,6 +10,26 @@ $old = ['id_number' => '', 'first_name' => '', 'surname' => '', 'lastname' => ''
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
+
+    if (!$adminExists) {
+        $ip = $_SERVER['REMOTE_ADDR'] ?? 'cli';
+        $since = date('Y-m-d H:i:s', time() - LOGIN_LOCK_MINUTES * 60);
+        $recentReg = (int) db_value(
+            "SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND id_number = 'register:first_admin' AND attempted_at >= ?",
+            'ss',
+            [$ip, $since]
+        );
+        if ($recentReg >= MAX_LOGIN_ATTEMPTS * 2) {
+            flash('danger', 'Too many attempts. Please wait ' . LOGIN_LOCK_MINUTES . ' minutes and try again.');
+            redirect('admin_registration.php');
+        }
+        db_exec(
+            "INSERT INTO login_attempts (ip, id_number, attempted_at) VALUES (?, 'register:first_admin', ?)",
+            'ss',
+            [$ip, date('Y-m-d H:i:s')]
+        );
+    }
+
     foreach ($old as $k => $_) {
         $old[$k] = clean($_POST[$k] ?? '');
     }

@@ -71,16 +71,14 @@ page_header('');
         </div>
     </div>
 
-    <div class="card table-card maint-group-card mb-4">
-        <div class="card-header d-flex justify-content-between align-items-center">
-            <h5 class="mb-0 text-danger"><i class="fas fa-exclamation-circle me-2"></i> Open Requests</h5>
-            <span class="badge bg-danger rounded-pill"><?php echo count($grouped['Open']); ?></span>
-        </div>
-        <div class="card-body">
-            <div class="row g-3">
-                <?php if (empty($grouped['Open'])): ?>
-                    <div class="col-12 text-center py-3 text-muted small">No pending requests. All caught up!</div>
-                <?php else: ?>
+    <?php if (!empty($grouped['Open'])): ?>
+        <div class="card table-card maint-group-card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0 text-danger"><i class="fas fa-exclamation-circle me-2"></i> Open Requests</h5>
+                <span class="badge bg-danger rounded-pill"><?php echo count($grouped['Open']); ?></span>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
                     <?php foreach ($grouped['Open'] as $i => $r): ?>
                         <div
                             class="col-md-6 col-xl-4<?php echo ($i >= 6) ? (((int) $r['id'] === $highlightId) ? ' maint-extra' : ' d-none maint-extra') : ''; ?>">
@@ -102,29 +100,29 @@ page_header('');
                             </div>
                         </div>
                     <?php endforeach; ?>
+                </div>
+                <?php if (count($grouped['Open']) > 6): ?>
+                    <div class="text-center mt-3">
+                        <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-4 maint-toggle-btn">
+                            Show
+                            <?php echo count($grouped['Open']) - 6; ?> more
+                        </button>
+                    </div>
                 <?php endif; ?>
             </div>
-            <?php if (count($grouped['Open']) > 6): ?>
-                <div class="text-center mt-3">
-                    <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-4 maint-toggle-btn">
-                        Show
-                        <?php echo count($grouped['Open']) - 6; ?> more
-                    </button>
-                </div>
-            <?php endif; ?>
         </div>
-    </div>
+    <?php else: ?>
+        <div class="small text-muted mb-4 ps-1"><i class="fas fa-circle-check text-success me-2"></i>No open requests.</div>
+    <?php endif; ?>
 
-    <div class="card table-card maint-group-card mb-4">
-        <div class="card-header d-flex justify-content-between align-items-center">
-            <h5 class="mb-0 text-warning"><i class="fas fa-tools me-2"></i> In Progress</h5>
-            <span class="badge bg-warning text-dark rounded-pill"><?php echo count($grouped['In Progress']); ?></span>
-        </div>
-        <div class="card-body">
-            <div class="row g-3">
-                <?php if (empty($grouped['In Progress'])): ?>
-                    <div class="col-12 text-center py-3 text-muted small">No active repairs currently.</div>
-                <?php else: ?>
+    <?php if (!empty($grouped['In Progress'])): ?>
+        <div class="card table-card maint-group-card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0 text-warning"><i class="fas fa-tools me-2"></i> In Progress</h5>
+                <span class="badge bg-warning text-dark rounded-pill"><?php echo count($grouped['In Progress']); ?></span>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
                     <?php foreach ($grouped['In Progress'] as $i => $r): ?>
                         <div
                             class="col-md-6 col-xl-4<?php echo ($i >= 6) ? (((int) $r['id'] === $highlightId) ? ' maint-extra' : ' d-none maint-extra') : ''; ?>">
@@ -146,29 +144,30 @@ page_header('');
                             </div>
                         </div>
                     <?php endforeach; ?>
+                </div>
+                <?php if (count($grouped['In Progress']) > 6): ?>
+                    <div class="text-center mt-3">
+                        <button type="button" class="btn btn-outline-warning btn-sm rounded-pill px-4 maint-toggle-btn">
+                            Show
+                            <?php echo count($grouped['In Progress']) - 6; ?> more
+                        </button>
+                    </div>
                 <?php endif; ?>
             </div>
-            <?php if (count($grouped['In Progress']) > 6): ?>
-                <div class="text-center mt-3">
-                    <button type="button" class="btn btn-outline-warning btn-sm rounded-pill px-4 maint-toggle-btn">
-                        Show
-                        <?php echo count($grouped['In Progress']) - 6; ?> more
-                    </button>
-                </div>
-            <?php endif; ?>
         </div>
-    </div>
+    <?php else: ?>
+        <div class="small text-muted mb-4 ps-1"><i class="fas fa-circle-check text-success me-2"></i>No requests currently
+            in progress.</div>
+    <?php endif; ?>
 
-    <div class="card table-card maint-group-card mb-4">
-        <div class="card-header d-flex justify-content-between align-items-center">
-            <h5 class="mb-0 text-success"><i class="fas fa-check-circle me-2"></i> Resolved History</h5>
-            <span class="badge bg-success rounded-pill"><?php echo count($grouped['Resolved']); ?></span>
-        </div>
-        <div class="card-body">
-            <div class="row g-3">
-                <?php if (empty($grouped['Resolved'])): ?>
-                    <div class="col-12 text-center py-3 text-muted small">No resolved requests yet.</div>
-                <?php else: ?>
+    <?php if (!empty($grouped['Resolved'])): ?>
+        <div class="card table-card maint-group-card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5 class="mb-0 text-success"><i class="fas fa-check-circle me-2"></i> Resolved History</h5>
+                <span class="badge bg-success rounded-pill"><?php echo count($grouped['Resolved']); ?></span>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
                     <?php foreach ($grouped['Resolved'] as $i => $r): ?>
                         <div
                             class="col-md-6 col-xl-4<?php echo ($i >= 6) ? (((int) $r['id'] === $highlightId) ? ' maint-extra' : ' d-none maint-extra') : ''; ?>">
@@ -190,20 +189,22 @@ page_header('');
                             </div>
                         </div>
                     <?php endforeach; ?>
+                </div>
+                <?php if (count($grouped['Resolved']) > 6): ?>
+                    <div class="text-center mt-3">
+                        <button type="button" class="btn btn-outline-success btn-sm rounded-pill px-4 maint-toggle-btn">
+                            Show
+                            <?php echo count($grouped['Resolved']) - 6; ?> more
+                        </button>
+                    </div>
                 <?php endif; ?>
             </div>
-            <?php if (count($grouped['Resolved']) > 6): ?>
-                <div class="text-center mt-3">
-                    <button type="button" class="btn btn-outline-success btn-sm rounded-pill px-4 maint-toggle-btn">
-                        Show
-                        <?php echo count($grouped['Resolved']) - 6; ?> more
-                    </button>
-                </div>
-            <?php endif; ?>
         </div>
-    </div>
+    <?php else: ?>
+        <div class="small text-muted mb-4 ps-1"><i class="fas fa-circle-check text-success me-2"></i>No resolved requests
+            yet.</div>
+    <?php endif; ?>
 </div>
-
 <?php foreach ($all_requests as $r):
     $isResolved = ($r['status'] === 'Resolved');
     ?>

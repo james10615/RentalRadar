@@ -11,13 +11,6 @@ if ((int) db_value("SELECT COUNT(*) FROM users WHERE role = 'admin'") === 0) {
 
 $ip = $_SERVER['REMOTE_ADDR'] ?? 'cli';
 
-function too_many_attempts($ip, $idNumber)
-{
-    $since = date('Y-m-d H:i:s', time() - LOGIN_LOCK_MINUTES * 60);
-    $byIp = (int) db_value("SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND attempted_at >= ?", 'ss', [$ip, $since]);
-    $byId = (int) db_value("SELECT COUNT(*) FROM login_attempts WHERE id_number = ? AND attempted_at >= ?", 'ss', [$idNumber, $since]);
-    return $byIp >= MAX_LOGIN_ATTEMPTS * 2 || $byId >= MAX_LOGIN_ATTEMPTS;
-}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
@@ -61,7 +54,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('login.php');
 }
 
-auth_header('Welcome Back');
+auth_header('Welcome Back', 420, true);
 ?>
 
 <form method="POST" action="login.php">

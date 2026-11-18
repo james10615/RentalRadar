@@ -224,7 +224,23 @@ if (($_GET['export'] ?? '') === 'history') {
     );
 }
 
-page_header('');
+$extraStyle = '<style>
+    .reg-section-label {
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        font-weight: 700;
+        color: #94a3b8;
+        margin: 1.25rem 0 0.75rem;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .reg-section-label:first-of-type { margin-top: 0; }
+    .reg-section-label i { font-size: 0.8rem; color: #0d6efd; }
+</style>';
+
+page_header('', $extraStyle);
 ?>
 
 <div class="sticky-page-header">
@@ -429,51 +445,70 @@ page_header('');
             <div class="modal-dialog modal-lg">
                 <div class="modal-content">
                     <div class="modal-header">
-                        <h5 class="modal-title fw-bold"><?php echo h($r['property_name'] . ' - ' . $r['unit_name']); ?></h5>
+                        <h5 class="modal-title fw-bold"><i
+                                class="fas fa-receipt me-2 text-primary"></i><?php echo h($r['property_name'] . ' - ' . $r['unit_name']); ?>
+                        </h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                     </div>
                     <div class="modal-body">
+                        <?php echo render_modal_flash('paymentModal' . $pid); ?>
+                        <div class="alert alert-info small mb-4 border-0 rounded-3">
+                            <i class="fas fa-circle-info me-2"></i>Tenant:
+                            <strong><?php echo h($r['tenant_name']); ?></strong>
+                            &bull; Current balance:
+                            <strong class="<?php echo $a['current_balance'] > 0.004 ? 'text-danger' : 'text-success'; ?>">
+                                <?php echo money($a['current_balance']); ?>
+                            </strong>
+                        </div>
                         <form method="POST" action="payments.php">
                             <?php echo csrf_field(); ?>
                             <input type="hidden" name="property_id" value="<?php echo $pid; ?>">
-                            <div class="row g-3 mb-4">
+
+                            <div class="reg-section-label"><i class="fas fa-money-bill-wave"></i> Payment Details</div>
+                            <div class="row g-3 mb-2">
                                 <div class="col-md-6">
-                                    <label class="form-label">Amount to Pay</label>
+                                    <label for="pay_amount_<?php echo $pid; ?>" class="form-label">Amount to Pay</label>
                                     <div class="input-group">
                                         <span class="input-group-text">Kshs</span>
-                                        <input type="number" class="form-control" name="payment_amount" step="0.01"
-                                            required>
+                                        <input type="number" id="pay_amount_<?php echo $pid; ?>" class="form-control"
+                                            name="payment_amount" step="0.01" min="0.01" required placeholder="0.00">
                                     </div>
                                 </div>
                                 <div class="col-md-6">
-                                    <label class="form-label">Payment Date</label>
-                                    <input type="date" class="form-control" name="payment_date"
-                                        value="<?php echo $today; ?>" required>
+                                    <label for="pay_date_<?php echo $pid; ?>" class="form-label">Payment Date</label>
+                                    <input type="date" id="pay_date_<?php echo $pid; ?>" class="form-control"
+                                        name="payment_date" value="<?php echo $today; ?>" max="<?php echo $today; ?>"
+                                        required>
                                 </div>
                                 <div class="col-md-4">
-                                    <label class="form-label">Method</label>
-                                    <select class="form-select" name="payment_method">
+                                    <label for="pay_method_<?php echo $pid; ?>" class="form-label">Method</label>
+                                    <select id="pay_method_<?php echo $pid; ?>" class="form-select" name="payment_method">
                                         <?php foreach (payment_methods() as $m): ?>
                                             <option value="<?php echo h($m); ?>"><?php echo h($m); ?></option>
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
                                 <div class="col-md-4">
-                                    <label class="form-label">Trans. Code</label>
-                                    <input type="text" class="form-control" name="reference_code" placeholder="SJK...">
+                                    <label for="pay_ref_<?php echo $pid; ?>" class="form-label">Trans. Code</label>
+                                    <input type="text" id="pay_ref_<?php echo $pid; ?>" class="form-control"
+                                        name="reference_code" placeholder="SJK...">
                                 </div>
                                 <div class="col-md-4">
-                                    <label class="form-label">Tax Rate (%)</label>
-                                    <input type="number" class="form-control" name="tax_rate"
-                                        value="<?php echo h(DEFAULT_TAX_RATE); ?>" required>
+                                    <label for="pay_tax_<?php echo $pid; ?>" class="form-label">Tax Rate (%)</label>
+                                    <input type="number" id="pay_tax_<?php echo $pid; ?>" class="form-control"
+                                        name="tax_rate" value="<?php echo h(DEFAULT_TAX_RATE); ?>" min="0" max="100"
+                                        step="0.01" required>
                                 </div>
                                 <div class="col-12">
-                                    <label class="form-label">Remarks</label>
-                                    <input type="text" class="form-control" name="remarks">
+                                    <label for="pay_remarks_<?php echo $pid; ?>" class="form-label">Remarks</label>
+                                    <input type="text" id="pay_remarks_<?php echo $pid; ?>" class="form-control"
+                                        name="remarks" placeholder="Optional">
                                 </div>
                             </div>
-                            <button type="submit" name="make_payment" class="btn btn-primary w-100 py-2 fw-bold">Submit
-                                Payment</button>
+
+                            <button type="submit" name="make_payment" class="btn btn-primary w-100 py-2 fw-bold mt-3">
+                                <i class="fas fa-check-circle me-2"></i>Submit Payment
+                            </button>
                         </form>
                     </div>
                 </div>

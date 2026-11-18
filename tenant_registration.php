@@ -118,7 +118,23 @@ $tenants = db_all(
 
 $inactiveCount = (int) db_value("SELECT COUNT(*) FROM users WHERE role = 'tenant' AND is_active = 0");
 
-page_header('');
+$extraStyle = '<style>
+    .reg-section-label {
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        font-weight: 700;
+        color: #94a3b8;
+        margin: 1.25rem 0 0.75rem;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .reg-section-label:first-of-type { margin-top: 0; }
+    .reg-section-label i { font-size: 0.8rem; color: #0d6efd; }
+</style>';
+
+page_header('', $extraStyle);
 ?>
 
 <div class="container-fluid px-0">
@@ -252,62 +268,116 @@ page_header('');
         <div class="modal-dialog modal-lg">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title fw-bold">Register New Tenant</h5>
+                    <h5 class="modal-title fw-bold"><i class="fas fa-user-plus me-2 text-primary"></i>Register New
+                        Tenant</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
+                    <?php echo render_modal_flash('registerTenantModal'); ?>
                     <form method="POST" action="tenant_registration.php">
                         <?php echo csrf_field(); ?>
-                        <div class="row g-3">
+
+                        <div class="reg-section-label"><i class="fas fa-id-card"></i> Identity</div>
+                        <div class="row g-3 mb-2">
                             <div class="col-md-6">
-                                <label class="form-label">ID Number</label>
-                                <input type="text" class="form-control" name="id_number" maxlength="8" minlength="8"
-                                    pattern="\d{8}" placeholder="12345678" value="<?php echo h($old['id_number']); ?>"
-                                    required>
+                                <label for="t_id_number" class="form-label">ID Number</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white border-end-0"><i
+                                            class="fas fa-hashtag text-muted"></i></span>
+                                    <input type="text" id="t_id_number" class="form-control border-start-0 ps-0"
+                                        name="id_number" maxlength="8" minlength="8" pattern="\d{8}"
+                                        placeholder="12345678" value="<?php echo h($old['id_number']); ?>" required>
+                                </div>
+                                <div class="form-text">Exactly 8 digits.</div>
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label">Phone Number</label>
-                                <input type="tel" class="form-control" name="phone_no" maxlength="13"
-                                    pattern="\+254[0-9]{9}" placeholder="+254712345678"
-                                    value="<?php echo ($old['phone_no'] !== '') ? h($old['phone_no']) : '+254'; ?>"
-                                    required>
+                                <label for="t_phone_no" class="form-label">Phone Number</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white border-end-0"><i
+                                            class="fas fa-phone text-muted"></i></span>
+                                    <input type="tel" id="t_phone_no" class="form-control border-start-0 ps-0"
+                                        name="phone_no" maxlength="13" pattern="\+254[0-9]{9}"
+                                        placeholder="+254712345678"
+                                        value="<?php echo ($old['phone_no'] !== '') ? h($old['phone_no']) : '+254'; ?>"
+                                        required>
+                                </div>
+                                <div class="form-text">Format: +254 followed by 9 digits.</div>
                             </div>
+                        </div>
+
+                        <div class="reg-section-label"><i class="fas fa-user"></i> Personal Details</div>
+                        <div class="row g-3 mb-2">
                             <div class="col-md-4">
-                                <label class="form-label">First Name</label>
-                                <input type="text" class="form-control" name="first_name"
+                                <label for="t_first_name" class="form-label">First Name</label>
+                                <input type="text" id="t_first_name" class="form-control" name="first_name"
                                     value="<?php echo h($old['first_name']); ?>" required>
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label">Surname</label>
-                                <input type="text" class="form-control" name="surname"
+                                <label for="t_surname" class="form-label">Surname</label>
+                                <input type="text" id="t_surname" class="form-control" name="surname"
                                     value="<?php echo h($old['surname']); ?>" required>
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label">Last Name (Optional)</label>
-                                <input type="text" class="form-control" name="lastname"
-                                    value="<?php echo h($old['lastname']); ?>">
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label">Email Address (Optional)</label>
-                                <input type="email" class="form-control" name="email"
-                                    value="<?php echo h($old['email']); ?>">
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label">Create Password</label>
-                                <input type="password" class="form-control" name="password" minlength="8"
-                                    autocomplete="new-password" required>
+                                <label for="t_lastname" class="form-label">Last Name</label>
+                                <input type="text" id="t_lastname" class="form-control" name="lastname"
+                                    value="<?php echo h($old['lastname']); ?>" placeholder="Optional">
                             </div>
                         </div>
+
+                        <div class="mb-4">
+                            <label for="t_email" class="form-label">Email Address</label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-white border-end-0"><i
+                                        class="fas fa-envelope text-muted"></i></span>
+                                <input type="email" id="t_email" class="form-control border-start-0 ps-0" name="email"
+                                    value="<?php echo h($old['email']); ?>" placeholder="Optional">
+                            </div>
+                        </div>
+
+                        <div class="reg-section-label"><i class="fas fa-shield-alt"></i> Account Security</div>
+                        <div class="mb-2">
+                            <label for="t_password" class="form-label">Create Password</label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-white border-end-0"><i
+                                        class="fas fa-lock text-muted"></i></span>
+                                <input type="password" id="t_password" class="form-control border-start-0 ps-0"
+                                    name="password" minlength="8" autocomplete="new-password"
+                                    placeholder="Min. 8 characters" required>
+                                <button class="btn btn-outline-secondary" type="button" id="t_togglePw"
+                                    title="Show / hide password">
+                                    <i class="fas fa-eye" id="t_pwIcon"></i>
+                                </button>
+                            </div>
+                            <div class="form-text">The tenant can change this later from their own profile.</div>
+                        </div>
+
                         <div class="text-end mt-4">
                             <button type="button" class="btn btn-light me-2" data-bs-dismiss="modal">Cancel</button>
-                            <button type="submit" name="register_tenant" class="btn btn-primary px-4">Complete
-                                Registration</button>
+                            <button type="submit" name="register_tenant" class="btn btn-primary px-4 fw-bold">
+                                <i class="fas fa-rocket me-2"></i>Complete Registration
+                            </button>
                         </div>
                     </form>
                 </div>
             </div>
         </div>
     </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const toggleBtn = document.getElementById('t_togglePw');
+            const pwInput = document.getElementById('t_password');
+            const pwIcon = document.getElementById('t_pwIcon');
+            if (toggleBtn && pwInput && pwIcon) {
+                toggleBtn.addEventListener('click', function () {
+                    const show = pwInput.type === 'password';
+                    pwInput.type = show ? 'text' : 'password';
+                    pwIcon.classList.toggle('fa-eye', !show);
+                    pwIcon.classList.toggle('fa-eye-slash', show);
+                });
+            }
+        });
+    </script>
 </div>
 
 <?php
