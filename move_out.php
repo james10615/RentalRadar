@@ -2,6 +2,83 @@
 require_once 'helpers.php';
 require_admin();
 
+if (
+    $_SERVER['REQUEST_METHOD'] === 'POST' &&
+    (isset($_POST['acknowledge_move_out_notice']) || isset($_POST['decline_move_out_notice']))
+) {
+    csrf_verify();
+
+    $noticeId = (int) ($_POST['notice_id'] ?? 0);
+    $acknowledge = isset($_POST['acknowledge_move_out_notice']);
+    $adminNote = substr(clean($_POST['admin_note'] ?? ''), 0, 255);
+    $adminId = current_user_id();
+
+    try {
+        if ($noticeId <= 0) {
+            throw new UserError('Invalid move-out notice.');
+        }
+
+        if (!$acknowledge && $adminNote === '') {
+            throw new UserError('A reason is required when declining a notice.');
+        }
+
+        $notice = db_transaction(function () use ($noticeId, $acknowledge, $adminNote, $adminId) {
+            $notice = db_one(
+                "SELECT id, tenant_id, intended_move_out_date
+                 FROM move_out_notices
+                 WHERE id = ? AND status = 'Pending'
+                 FOR UPDATE",
+                'i',
+                [$noticeId]
+            );
+
+            if (!$notice) {
+                throw new UserError('This move-out notice has already been reviewed or no longer exists.');
+            }
+
+            $status = $acknowledge ? 'Acknowledged' : 'Declined';
+
+            db_exec(
+                "UPDATE move_out_notices
+                 SET status = ?, reviewed_by = ?, reviewed_at = NOW(), admin_note = ?
+                 WHERE id = ?",
+                'sssi',
+                [$status, $adminId, $adminNote ?: null, $noticeId]
+            );
+
+            $notice['status'] = $status;
+            $notice['admin_note'] = $adminNote;
+
+            return $notice;
+        });
+
+        if ($notice['status'] === 'Acknowledged') {
+            notify_tenant(
+                $notice['tenant_id'],
+                'move_out_notice_acknowledged',
+                'Your intended move-out date of ' . fmt_date($notice['intended_move_out_date'])
+                . ' has been acknowledged. Contact the property manager to complete move-out.',
+                'tenant_deposit.php'
+            );
+
+            flash('success', 'Move-out notice acknowledged.');
+        } else {
+            notify_tenant(
+                $notice['tenant_id'],
+                'move_out_notice_declined',
+                'Your move-out notice was declined: ' . $notice['admin_note'],
+                'tenant_deposit.php'
+            );
+
+            flash('warning', 'Move-out notice declined.');
+        }
+    } catch (Throwable $e) {
+        flash_exception($e, 'Notice review failed: ');
+    }
+
+    redirect('move_out.php');
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
     csrf_verify();
 
@@ -60,7 +137,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
     try {
         db_transaction(function () use ($propertyId, $moveOutDate, $notes) {
             db_exec(
-                "UPDATE leases SET status = 'Ended', move_out_date = ?, notes = CONCAT(COALESCE(notes,''), ?) WHERE property_id = ? AND status = 'Active'",
+                "UPDATE leases SET status = 'Ended', move_out_date = ?, move_out_at = NOW(), notes = CONCAT(COALESCE(notes,''), ?) WHERE property_id = ? AND status = 'Active'",
                 'ssi',
                 [$moveOutDate, ($notes ? ' | Move-out note: ' . $notes : ''), $propertyId]
             );
@@ -121,6 +198,17 @@ $occupied = db_all(
      ORDER BY p.property_name, p.unit_name"
 );
 
+$pendingMoveOutNotices = db_all(
+    "SELECT n.id, n.intended_move_out_date, n.message, n.created_at,
+            CONCAT(u.first_name, ' ', u.surname) AS tenant_name,
+            p.property_name, p.unit_name
+     FROM move_out_notices n
+     JOIN users u ON u.id_number = n.tenant_id
+     JOIN properties p ON p.id = n.property_id
+     WHERE n.status = 'Pending'
+     ORDER BY n.intended_move_out_date ASC, n.created_at ASC"
+);
+
 $today = date('Y-m-d');
 
 page_header('');
@@ -133,6 +221,139 @@ page_header('');
             <p class="text-muted small mb-0">End an active lease and mark a property as available for new tenants.</p>
         </div>
     </div>
+
+    <?php if (!empty($pendingMoveOutNotices)): ?>
+        <div class="card border-warning shadow-sm mb-4" id="move-out-notices">
+            <div class="card-header bg-warning d-flex justify-content-between align-items-center">
+                <span class="fw-bold"><i class="fas fa-bell me-2"></i>Tenant Move-Out Notices</span>
+                <span class="badge bg-dark">
+                    <?php echo count($pendingMoveOutNotices); ?> pending
+                </span>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-hover mb-0 align-middle">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Tenant & Property</th>
+                            <th>Intended Date</th>
+                            <th>Message</th>
+                            <th class="text-end">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($pendingMoveOutNotices as $notice): ?>
+                            <tr>
+                                <td>
+                                    <div class="fw-semibold">
+                                        <?php echo h($notice['tenant_name']); ?>
+                                    </div>
+                                    <div class="small text-muted">
+                                        <?php echo h($notice['property_name'] . ' - ' . $notice['unit_name']); ?>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="fw-semibold">
+                                        <?php echo fmt_date($notice['intended_move_out_date']); ?>
+                                    </div>
+                                    <div class="small text-muted">
+                                        Sent
+                                        <?php echo date('d M Y, H:i', strtotime($notice['created_at'])); ?>
+                                    </div>
+                                </td>
+                                <td class="small">
+                                    <?php echo h($notice['message'] ?: 'No message provided.'); ?>
+                                </td>
+                                <td class="text-end">
+                                    <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal"
+                                        data-bs-target="#acknowledgeMoveOut<?php echo (int) $notice['id']; ?>">
+                                        Acknowledge
+                                    </button>
+                                    <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal"
+                                        data-bs-target="#declineMoveOut<?php echo (int) $notice['id']; ?>">
+                                        Decline
+                                    </button>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <?php foreach ($pendingMoveOutNotices as $notice): ?>
+            <div class="modal fade" id="acknowledgeMoveOut<?php echo (int) $notice['id']; ?>" tabindex="-1">
+                <div class="modal-dialog">
+                    <form method="post" action="move_out.php" class="modal-content">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="notice_id" value="<?php echo (int) $notice['id']; ?>">
+
+                        <div class="modal-header bg-success text-white">
+                            <h5 class="modal-title">Acknowledge Move-Out Notice</h5>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                        </div>
+
+                        <div class="modal-body">
+                            <p>Confirm that you acknowledge this tenant’s intended move-out:</p>
+                            <div class="rounded-3 bg-light border p-3">
+                                <div><strong>Tenant:</strong>
+                                    <?php echo h($notice['tenant_name']); ?>
+                                </div>
+                                <div><strong>Property:</strong>
+                                    <?php echo h($notice['property_name'] . ' - ' . $notice['unit_name']); ?>
+                                </div>
+                                <div><strong>Intended date:</strong>
+                                    <?php echo fmt_date($notice['intended_move_out_date']); ?>
+                                </div>
+                                <div><strong>Message:</strong>
+                                    <?php echo h($notice['message'] ?: 'No message provided.'); ?>
+                                </div>
+                            </div>
+                            <div class="form-text mt-3">
+                                This acknowledges the notice only. Use the normal Move Out action once the tenant actually
+                                leaves.
+                            </div>
+                        </div>
+
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" name="acknowledge_move_out_notice" class="btn btn-success">
+                                Confirm Acknowledgement
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <div class="modal fade" id="declineMoveOut<?php echo (int) $notice['id']; ?>" tabindex="-1">
+                <div class="modal-dialog">
+                    <form method="post" action="move_out.php" class="modal-content">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="notice_id" value="<?php echo (int) $notice['id']; ?>">
+
+                        <div class="modal-header bg-danger text-white">
+                            <h5 class="modal-title">Decline Move-Out Notice</h5>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                        </div>
+
+                        <div class="modal-body">
+                            <p class="mb-3">Explain why this notice cannot be accepted:</p>
+                            <textarea name="admin_note" class="form-control" rows="3" maxlength="255"
+                                placeholder="For example: Please contact management to agree on an alternative date."
+                                required></textarea>
+                        </div>
+
+                        <div class="modal-footer">
+                            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" name="decline_move_out_notice" class="btn btn-danger">
+                                Confirm Decline
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        <?php endforeach; ?>
+    <?php endif; ?>
 
     <?php if (count($occupied) === 0): ?>
         <div class="text-center py-5">

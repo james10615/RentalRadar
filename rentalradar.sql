@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: 127.0.0.1
--- Generation Time: Nov 18, 2026 at 02:26 PM
+-- Generation Time: Nov 18, 2026 at 08:37 PM
 -- Server version: 10.4.16-MariaDB
 -- PHP Version: 7.4.12
 
@@ -387,7 +387,78 @@ INSERT INTO `activity_log` (`id`, `user_id`, `action`, `details`, `ip`, `created
 (344, '30432368', 'property_updated', 'Updated property ID: 6', '::1', '2026-11-16 21:21:20'),
 (345, '30432368', 'logout', 'Signed out', '::1', '2026-11-16 21:25:45'),
 (346, '30432370', 'login', 'Signed in', '::1', '2026-11-16 21:25:52'),
-(347, '30432370', 'logout', 'Signed out', '::1', '2026-11-16 21:26:12');
+(347, '30432370', 'logout', 'Signed out', '::1', '2026-11-16 21:26:12'),
+(348, '30432368', 'login', 'Signed in', '::1', '2026-11-18 13:27:11'),
+(349, '30432368', 'logout', 'Signed out', '::1', '2026-11-18 14:59:59'),
+(350, '30432368', 'login', 'Signed in', '::1', '2026-11-18 15:00:04'),
+(351, '30432368', 'logout', 'Signed out', '::1', '2026-11-18 15:23:47'),
+(352, '30432371', 'login', 'Signed in', '::1', '2026-11-18 15:23:51'),
+(353, '30432371', 'logout', 'Signed out', '::1', '2026-11-18 15:25:16'),
+(354, '30432368', 'login', 'Signed in', '::1', '2026-11-18 15:25:19'),
+(355, '30432368', 'deposit_paid', 'Deposit #18 updated. Paid: 1000. Status: Partial', '::1', '2026-11-18 15:25:39'),
+(356, '30432368', 'logout', 'Signed out', '::1', '2026-11-18 15:25:49'),
+(357, '30432371', 'login', 'Signed in', '::1', '2026-11-18 15:25:53'),
+(358, '30432371', 'maintenance_requested', 'Tenant 30432371 requested: LEAKING', '::1', '2026-11-18 15:27:46'),
+(359, '30432371', 'logout', 'Signed out', '::1', '2026-11-18 15:27:51'),
+(360, '30432368', 'login', 'Signed in', '::1', '2026-11-18 15:27:53'),
+(361, '30432368', 'logout', 'Signed out', '::1', '2026-11-18 16:38:13'),
+(362, '30432370', 'login', 'Signed in', '::1', '2026-11-18 16:38:16'),
+(363, '30432370', 'tenant_payment_request', 'Tenant 30432370 requested payment of 5,000.00', '::1', '2026-11-18 16:38:35'),
+(364, '30432370', 'logout', 'Signed out', '::1', '2026-11-18 16:38:45'),
+(365, '30432368', 'login', 'Signed in', '::1', '2026-11-18 16:38:56'),
+(366, '30432368', 'payment_approved', 'Receipt #41 approved by admin 30432368', '::1', '2026-11-18 16:39:32'),
+(367, '30432368', 'logout', 'Signed out', '::1', '2026-11-18 16:39:42'),
+(368, '30432370', 'login', 'Signed in', '::1', '2026-11-18 16:39:45'),
+(369, '30432370', 'tenant_payment_request', 'Tenant 30432370 requested payment of 5,000.00', '::1', '2026-11-18 16:40:16'),
+(370, '30432370', 'logout', 'Signed out', '::1', '2026-11-18 16:41:01'),
+(371, '30432368', 'login', 'Signed in', '::1', '2026-11-18 16:41:04'),
+(372, '30432368', 'payment_declined', 'Receipt #42 declined. Reason: not received', '::1', '2026-11-18 16:41:34'),
+(373, '30432368', 'logout', 'Signed out', '::1', '2026-11-18 16:41:46'),
+(374, '30432370', 'login', 'Signed in', '::1', '2026-11-18 16:41:50'),
+(375, '30432370', 'logout', 'Signed out', '::1', '2026-11-18 16:46:16'),
+(376, '30432368', 'login', 'Signed in', '::1', '2026-11-18 16:46:20'),
+(377, '30432368', 'move_out', 'Property 1, moved out 2026-11-18', '::1', '2026-11-18 16:47:16'),
+(378, '30432368', 'logout', 'Signed out', '::1', '2026-11-18 16:47:38'),
+(379, '30432369', 'login', 'Signed in', '::1', '2026-11-18 16:47:44'),
+(380, '30432369', 'logout', 'Signed out', '::1', '2026-11-18 16:48:34'),
+(381, '30432368', 'login', 'Signed in', '::1', '2026-11-18 16:48:39'),
+(382, '30432368', 'deposit_refunded', 'Deposit #16 refunded. Deductions: 4000', '::1', '2026-11-18 16:49:09'),
+(383, '30432368', 'logout', 'Signed out', '::1', '2026-11-18 16:51:47'),
+(384, '30432369', 'login', 'Signed in', '::1', '2026-11-18 16:51:53'),
+(385, '30432369', 'logout', 'Signed out', '::1', '2026-11-18 16:52:24'),
+(386, '30432368', 'login', 'Signed in', '::1', '2026-11-18 16:52:29'),
+(387, '30432368', 'deposit_paid', 'Deposit #18 updated. Paid: 500. Status: Partial', '::1', '2026-11-18 16:58:09'),
+(388, '30432368', 'deposit_paid', 'Deposit #18 updated. Paid: 500. Status: Partial', '::1', '2026-11-18 17:19:39'),
+(389, '30432368', 'deposit_paid', 'Deposit #18 updated. Paid: 100. Status: Partial', '::1', '2026-11-18 17:52:42'),
+(390, '30432368', 'logout', 'Signed out', '::1', '2026-11-18 18:32:33'),
+(391, '30432371', 'login', 'Signed in', '::1', '2026-11-18 18:32:37'),
+(392, '30432371', 'deposit_payment_requested', 'Tenant requested deposit payment of Kshs 100.00', '::1', '2026-11-18 18:36:48'),
+(393, '30432371', 'logout', 'Signed out', '::1', '2026-11-18 18:37:29'),
+(394, '30432368', 'login', 'Signed in', '::1', '2026-11-18 18:37:39'),
+(395, '30432368', 'deposit_payment_approved', 'Deposit request #1 approved.', '::1', '2026-11-18 18:48:49'),
+(396, '30432368', 'logout', 'Signed out', '::1', '2026-11-18 18:50:15'),
+(397, '30432371', 'login', 'Signed in', '::1', '2026-11-18 18:50:19'),
+(398, '30432371', 'deposit_payment_requested', 'Tenant requested deposit payment of Kshs 100.00', '::1', '2026-11-18 18:50:38'),
+(399, '30432371', 'logout', 'Signed out', '::1', '2026-11-18 18:50:43'),
+(400, '30432368', 'login', 'Signed in', '::1', '2026-11-18 18:50:48'),
+(401, '30432368', 'deposit_payment_declined', 'Deposit request #2 declined.', '::1', '2026-11-18 18:51:14'),
+(402, '30432368', 'logout', 'Signed out', '::1', '2026-11-18 19:04:36'),
+(403, '30432371', 'login', 'Signed in', '::1', '2026-11-18 19:04:40'),
+(404, '30432371', 'deposit_payment_requested', 'Tenant requested deposit payment of Kshs 100.00', '::1', '2026-11-18 19:04:54'),
+(405, '30432371', 'logout', 'Signed out', '::1', '2026-11-18 19:05:06'),
+(406, '30432368', 'login', 'Signed in', '::1', '2026-11-18 19:05:11'),
+(407, '30432368', 'deposit_payment_declined', 'Deposit request #3 declined.', '::1', '2026-11-18 19:06:07'),
+(408, '30432368', 'logout', 'Signed out', '::1', '2026-11-18 19:06:51'),
+(409, '30432371', 'login', 'Signed in', '::1', '2026-11-18 19:06:55'),
+(410, '30432371', 'move_out_notice_submitted', 'Tenant submitted intended move-out date: 2027-01-15', '::1', '2026-11-18 19:08:16'),
+(411, '30432371', 'logout', 'Signed out', '::1', '2026-11-18 19:08:28'),
+(412, '30432368', 'login', 'Signed in', '::1', '2026-11-18 19:08:32'),
+(413, '30432368', 'logout', 'Signed out', '::1', '2026-11-18 19:29:53'),
+(414, '30432371', 'login', 'Signed in', '::1', '2026-11-18 19:29:57'),
+(415, '30432371', 'deposit_payment_requested', 'Tenant requested deposit payment of Kshs 100.00', '::1', '2026-11-18 19:30:13'),
+(416, '30432371', 'move_out_notice_submitted', 'Tenant submitted intended move-out date: 2027-01-15', '::1', '2026-11-18 19:30:35'),
+(417, '30432371', 'logout', 'Signed out', '::1', '2026-11-18 19:30:39'),
+(418, '30432368', 'login', 'Signed in', '::1', '2026-11-18 19:30:43');
 
 -- --------------------------------------------------------
 
@@ -405,7 +476,7 @@ CREATE TABLE `app_settings` (
 --
 
 INSERT INTO `app_settings` (`setting_key`, `setting_value`) VALUES
-('notif_cleanup_last_run', '2026-11-15 01:39:14');
+('notif_cleanup_last_run', '2026-11-18 19:02:37');
 
 -- --------------------------------------------------------
 
@@ -421,6 +492,7 @@ CREATE TABLE `deposits` (
   `amount_due` decimal(10,2) NOT NULL,
   `amount_paid` decimal(10,2) NOT NULL DEFAULT 0.00,
   `paid_date` date DEFAULT NULL,
+  `paid_at` datetime DEFAULT NULL,
   `payment_method` enum('Cash','M-Pesa','Bank','Other') DEFAULT NULL,
   `reference_code` varchar(30) DEFAULT NULL,
   `status` enum('Pending','Paid','Partial','Awaiting Refund','Refunded') DEFAULT NULL,
@@ -428,6 +500,7 @@ CREATE TABLE `deposits` (
   `deduction_reason` varchar(255) DEFAULT NULL,
   `refund_amount` decimal(10,2) NOT NULL DEFAULT 0.00,
   `refund_date` date DEFAULT NULL,
+  `refunded_at` datetime DEFAULT NULL,
   `refund_method` enum('Cash','M-Pesa','Bank','Other') DEFAULT NULL,
   `refund_reference` varchar(30) DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp()
@@ -437,29 +510,61 @@ CREATE TABLE `deposits` (
 -- Dumping data for table `deposits`
 --
 
-INSERT INTO `deposits` (`id`, `lease_id`, `property_id`, `tenant_id`, `amount_due`, `amount_paid`, `paid_date`, `payment_method`, `reference_code`, `status`, `deductions`, `deduction_reason`, `refund_amount`, `refund_date`, `refund_method`, `refund_reference`, `created_at`) VALUES
-(1, 1, 1, '30432369', '14000.00', '14000.00', '2026-11-10', 'Cash', NULL, 'Refunded', '0.00', '', '14000.00', '2026-11-14', 'Cash', NULL, '2026-11-10 19:00:04'),
-(2, 2, 2, '30432370', '14000.00', '14000.00', '2026-11-10', 'Cash', NULL, 'Refunded', '4350.00', 'broken tiles', '9650.00', '2026-11-11', 'Cash', NULL, '2026-11-10 19:21:59'),
-(3, 3, 3, '30432371', '15000.00', '6000.00', '2026-11-11', 'Cash', NULL, 'Refunded', '2000.00', '', '4000.00', '2026-11-14', 'M-Pesa', NULL, '2026-11-10 22:13:55'),
-(4, 4, 4, '30432370', '8000.00', '8000.00', '2026-11-12', 'Cash', NULL, 'Refunded', '0.00', '', '8000.00', '2026-11-14', 'Cash', NULL, '2026-11-12 19:15:32'),
-(5, 5, 4, '30432370', '8000.00', '0.00', '2026-11-13', 'Cash', NULL, 'Pending', '0.00', NULL, '0.00', NULL, NULL, NULL, '2026-11-12 22:47:45'),
-(6, 6, 4, '30432370', '8000.00', '0.00', '2026-11-13', 'Cash', NULL, 'Pending', '0.00', NULL, '0.00', NULL, NULL, NULL, '2026-11-12 23:00:41'),
-(7, 7, 2, '30432370', '14000.00', '14000.00', '2026-11-13', 'Cash', NULL, 'Refunded', '0.00', '', '14000.00', '2026-11-13', 'Cash', NULL, '2026-11-12 23:15:46'),
-(8, 8, 4, '30432372', '8000.00', '1000.00', '2026-11-13', 'Cash', NULL, 'Refunded', '1000.00', '', '0.00', '2026-11-13', 'Cash', NULL, '2026-11-12 23:40:48'),
-(9, 9, 4, '30432370', '8000.00', '4000.00', '2026-11-15', 'Cash', NULL, 'Refunded', '1000.00', 'broken tiles', '3000.00', '2026-11-15', 'Cash', NULL, '2026-11-13 00:10:03'),
-(10, 10, 1, '30432369', '14000.00', '14000.00', '2026-11-14', 'Cash', NULL, 'Refunded', '0.00', '', '14000.00', '2026-11-14', 'Cash', NULL, '2026-11-14 18:42:47'),
-(11, 11, 1, '30432369', '14000.00', '0.00', '2026-11-14', 'Cash', NULL, 'Pending', '0.00', NULL, '0.00', NULL, NULL, NULL, '2026-11-14 18:50:11'),
-(12, 12, 1, '30432369', '14000.00', '14000.00', '2026-11-14', 'Cash', NULL, 'Refunded', '0.00', '', '14000.00', '2026-11-14', 'Cash', NULL, '2026-11-14 18:50:58'),
-(13, 13, 1, '30432369', '14000.00', '14000.00', '2026-11-14', 'Cash', NULL, 'Refunded', '0.00', '', '14000.00', '2026-11-14', 'Cash', NULL, '2026-11-14 18:52:56'),
-(14, 14, 1, '30432369', '14000.00', '14000.00', '2026-11-14', 'Cash', NULL, 'Refunded', '0.00', '', '14000.00', '2026-11-15', 'Cash', NULL, '2026-11-14 18:55:59'),
-(15, 15, 3, '30432373', '15000.00', '15000.00', '2026-11-14', 'Cash', NULL, 'Refunded', '5000.00', '', '10000.00', '2026-11-15', 'Cash', NULL, '2026-11-14 19:52:49'),
-(16, 16, 1, '30432369', '14000.00', '14000.00', '2026-11-15', 'Cash', NULL, 'Paid', '0.00', NULL, '0.00', NULL, NULL, NULL, '2026-11-14 21:04:35'),
-(17, 17, 2, '30432371', '14000.00', '14000.00', '2026-11-15', 'Cash', NULL, 'Refunded', '0.00', '', '14000.00', '2026-11-15', 'Cash', NULL, '2026-11-14 21:05:26'),
-(18, 18, 2, '30432371', '14000.00', '11000.00', '2026-11-16', 'Cash', NULL, 'Partial', '0.00', NULL, '0.00', NULL, NULL, NULL, '2026-11-14 21:09:11'),
-(19, 19, 4, '30432372', '8000.00', '8000.00', '2026-11-15', 'Cash', NULL, 'Refunded', '0.00', '', '8000.00', '2026-11-15', 'Cash', NULL, '2026-11-14 23:11:29'),
-(20, 20, 4, '30432372', '8000.00', '8000.00', '2026-11-15', 'Cash', NULL, 'Refunded', '2000.00', '', '6000.00', '2026-11-15', 'Cash', NULL, '2026-11-14 23:18:53'),
-(21, 21, 4, '30432372', '8000.00', '8000.00', '2026-11-15', 'Cash', NULL, 'Paid', '0.00', NULL, '0.00', NULL, NULL, NULL, '2026-11-14 23:59:13'),
-(22, 22, 3, '30432370', '15000.00', '15000.00', '2026-11-15', 'Cash', NULL, 'Paid', '0.00', NULL, '0.00', NULL, NULL, NULL, '2026-11-15 00:21:33');
+INSERT INTO `deposits` (`id`, `lease_id`, `property_id`, `tenant_id`, `amount_due`, `amount_paid`, `paid_date`, `paid_at`, `payment_method`, `reference_code`, `status`, `deductions`, `deduction_reason`, `refund_amount`, `refund_date`, `refunded_at`, `refund_method`, `refund_reference`, `created_at`) VALUES
+(1, 1, 1, '30432369', '14000.00', '14000.00', '2026-11-10', NULL, 'Cash', NULL, 'Refunded', '0.00', '', '14000.00', '2026-11-14', NULL, 'Cash', NULL, '2026-11-10 19:00:04'),
+(2, 2, 2, '30432370', '14000.00', '14000.00', '2026-11-10', NULL, 'Cash', NULL, 'Refunded', '4350.00', 'broken tiles', '9650.00', '2026-11-11', NULL, 'Cash', NULL, '2026-11-10 19:21:59'),
+(3, 3, 3, '30432371', '15000.00', '6000.00', '2026-11-11', NULL, 'Cash', NULL, 'Refunded', '2000.00', '', '4000.00', '2026-11-14', NULL, 'M-Pesa', NULL, '2026-11-10 22:13:55'),
+(4, 4, 4, '30432370', '8000.00', '8000.00', '2026-11-12', NULL, 'Cash', NULL, 'Refunded', '0.00', '', '8000.00', '2026-11-14', NULL, 'Cash', NULL, '2026-11-12 19:15:32'),
+(5, 5, 4, '30432370', '8000.00', '0.00', '2026-11-13', NULL, 'Cash', NULL, 'Pending', '0.00', NULL, '0.00', NULL, NULL, NULL, NULL, '2026-11-12 22:47:45'),
+(6, 6, 4, '30432370', '8000.00', '0.00', '2026-11-13', NULL, 'Cash', NULL, 'Pending', '0.00', NULL, '0.00', NULL, NULL, NULL, NULL, '2026-11-12 23:00:41'),
+(7, 7, 2, '30432370', '14000.00', '14000.00', '2026-11-13', NULL, 'Cash', NULL, 'Refunded', '0.00', '', '14000.00', '2026-11-13', NULL, 'Cash', NULL, '2026-11-12 23:15:46'),
+(8, 8, 4, '30432372', '8000.00', '1000.00', '2026-11-13', NULL, 'Cash', NULL, 'Refunded', '1000.00', '', '0.00', '2026-11-13', NULL, 'Cash', NULL, '2026-11-12 23:40:48'),
+(9, 9, 4, '30432370', '8000.00', '4000.00', '2026-11-15', NULL, 'Cash', NULL, 'Refunded', '1000.00', 'broken tiles', '3000.00', '2026-11-15', NULL, 'Cash', NULL, '2026-11-13 00:10:03'),
+(10, 10, 1, '30432369', '14000.00', '14000.00', '2026-11-14', NULL, 'Cash', NULL, 'Refunded', '0.00', '', '14000.00', '2026-11-14', NULL, 'Cash', NULL, '2026-11-14 18:42:47'),
+(11, 11, 1, '30432369', '14000.00', '0.00', '2026-11-14', NULL, 'Cash', NULL, 'Pending', '0.00', NULL, '0.00', NULL, NULL, NULL, NULL, '2026-11-14 18:50:11'),
+(12, 12, 1, '30432369', '14000.00', '14000.00', '2026-11-14', NULL, 'Cash', NULL, 'Refunded', '0.00', '', '14000.00', '2026-11-14', NULL, 'Cash', NULL, '2026-11-14 18:50:58'),
+(13, 13, 1, '30432369', '14000.00', '14000.00', '2026-11-14', NULL, 'Cash', NULL, 'Refunded', '0.00', '', '14000.00', '2026-11-14', NULL, 'Cash', NULL, '2026-11-14 18:52:56'),
+(14, 14, 1, '30432369', '14000.00', '14000.00', '2026-11-14', NULL, 'Cash', NULL, 'Refunded', '0.00', '', '14000.00', '2026-11-15', NULL, 'Cash', NULL, '2026-11-14 18:55:59'),
+(15, 15, 3, '30432373', '15000.00', '15000.00', '2026-11-14', NULL, 'Cash', NULL, 'Refunded', '5000.00', '', '10000.00', '2026-11-15', NULL, 'Cash', NULL, '2026-11-14 19:52:49'),
+(16, 16, 1, '30432369', '14000.00', '14000.00', '2026-11-15', NULL, 'Cash', NULL, 'Refunded', '4000.00', 'for repainting', '10000.00', '2026-11-18', NULL, 'Cash', NULL, '2026-11-14 21:04:35'),
+(17, 17, 2, '30432371', '14000.00', '14000.00', '2026-11-15', NULL, 'Cash', NULL, 'Refunded', '0.00', '', '14000.00', '2026-11-15', NULL, 'Cash', NULL, '2026-11-14 21:05:26'),
+(18, 18, 2, '30432371', '14000.00', '13200.00', '2026-11-18', '2026-11-18 21:48:49', 'Cash', NULL, 'Partial', '0.00', NULL, '0.00', NULL, NULL, NULL, NULL, '2026-11-14 21:09:11'),
+(19, 19, 4, '30432372', '8000.00', '8000.00', '2026-11-15', NULL, 'Cash', NULL, 'Refunded', '0.00', '', '8000.00', '2026-11-15', NULL, 'Cash', NULL, '2026-11-14 23:11:29'),
+(20, 20, 4, '30432372', '8000.00', '8000.00', '2026-11-15', NULL, 'Cash', NULL, 'Refunded', '2000.00', '', '6000.00', '2026-11-15', NULL, 'Cash', NULL, '2026-11-14 23:18:53'),
+(21, 21, 4, '30432372', '8000.00', '8000.00', '2026-11-15', NULL, 'Cash', NULL, 'Paid', '0.00', NULL, '0.00', NULL, NULL, NULL, NULL, '2026-11-14 23:59:13'),
+(22, 22, 3, '30432370', '15000.00', '15000.00', '2026-11-15', NULL, 'Cash', NULL, 'Paid', '0.00', NULL, '0.00', NULL, NULL, NULL, NULL, '2026-11-15 00:21:33');
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `deposit_payment_requests`
+--
+
+CREATE TABLE `deposit_payment_requests` (
+  `id` int(11) NOT NULL,
+  `deposit_id` int(11) NOT NULL,
+  `tenant_id` varchar(8) NOT NULL,
+  `amount` decimal(10,2) NOT NULL,
+  `payment_date` date NOT NULL,
+  `payment_method` enum('Cash','M-Pesa','Bank','Other') NOT NULL,
+  `reference_code` varchar(30) DEFAULT NULL,
+  `notes` varchar(255) DEFAULT NULL,
+  `status` enum('Pending','Approved','Declined') NOT NULL DEFAULT 'Pending',
+  `reviewed_by` varchar(8) DEFAULT NULL,
+  `reviewed_at` datetime DEFAULT NULL,
+  `decline_reason` varchar(255) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+--
+-- Dumping data for table `deposit_payment_requests`
+--
+
+INSERT INTO `deposit_payment_requests` (`id`, `deposit_id`, `tenant_id`, `amount`, `payment_date`, `payment_method`, `reference_code`, `notes`, `status`, `reviewed_by`, `reviewed_at`, `decline_reason`, `created_at`) VALUES
+(1, 18, '30432371', '100.00', '2026-11-18', 'Cash', NULL, NULL, 'Approved', '30432368', '2026-11-18 21:48:49', NULL, '2026-11-18 18:36:48'),
+(2, 18, '30432371', '100.00', '2026-11-18', 'Cash', NULL, NULL, 'Declined', '30432368', '2026-11-18 21:51:14', 'not received', '2026-11-18 18:50:38'),
+(3, 18, '30432371', '100.00', '2026-11-18', 'Cash', NULL, NULL, 'Declined', '30432368', '2026-11-18 22:06:07', 'not received the payment', '2026-11-18 19:04:54'),
+(4, 18, '30432371', '100.00', '2026-11-18', 'Cash', NULL, NULL, 'Pending', NULL, NULL, NULL, '2026-11-18 19:30:13');
 
 -- --------------------------------------------------------
 
@@ -520,6 +625,7 @@ CREATE TABLE `leases` (
   `start_date` date NOT NULL,
   `end_date` date DEFAULT NULL,
   `move_out_date` date DEFAULT NULL,
+  `move_out_at` datetime DEFAULT NULL,
   `monthly_rent` decimal(10,2) NOT NULL,
   `status` enum('Active','Ended') NOT NULL DEFAULT 'Active',
   `notes` varchar(255) DEFAULT NULL,
@@ -530,29 +636,29 @@ CREATE TABLE `leases` (
 -- Dumping data for table `leases`
 --
 
-INSERT INTO `leases` (`id`, `property_id`, `tenant_id`, `start_date`, `end_date`, `move_out_date`, `monthly_rent`, `status`, `notes`, `created_at`) VALUES
-(1, 1, '30432369', '2026-11-10', NULL, '2026-11-14', '14000.00', 'Ended', '', '2026-11-10 19:00:04'),
-(2, 2, '30432370', '2026-09-09', NULL, '2026-11-11', '14000.00', 'Ended', '', '2026-11-10 19:21:59'),
-(3, 3, '30432371', '2026-09-11', NULL, '2026-11-14', '15000.00', 'Ended', '', '2026-11-10 22:13:55'),
-(4, 4, '30432370', '2026-10-11', NULL, '2026-11-13', '8000.00', 'Ended', '', '2026-11-12 19:15:32'),
-(5, 4, '30432370', '2026-11-13', NULL, '2026-11-13', '8000.00', 'Ended', '', '2026-11-12 22:47:45'),
-(6, 4, '30432370', '2026-11-13', NULL, '2026-11-13', '8000.00', 'Ended', '', '2026-11-12 23:00:41'),
-(7, 2, '30432370', '2026-11-13', NULL, '2026-11-13', '14000.00', 'Ended', '', '2026-11-12 23:15:46'),
-(8, 4, '30432372', '2026-11-13', NULL, '2026-11-13', '8000.00', 'Ended', '', '2026-11-12 23:40:48'),
-(9, 4, '30432370', '2026-10-12', NULL, '2026-11-15', '8000.00', 'Ended', '', '2026-11-13 00:10:03'),
-(10, 1, '30432369', '2026-11-13', NULL, '2026-11-14', '14000.00', 'Ended', '', '2026-11-14 18:42:47'),
-(11, 1, '30432369', '2026-11-13', NULL, '2026-11-14', '14000.00', 'Ended', '', '2026-11-14 18:50:11'),
-(12, 1, '30432369', '2026-11-13', NULL, '2026-11-14', '14000.00', 'Ended', '', '2026-11-14 18:50:58'),
-(13, 1, '30432369', '2026-11-14', NULL, '2026-11-14', '14000.00', 'Ended', '', '2026-11-14 18:52:56'),
-(14, 1, '30432369', '2026-11-14', NULL, '2026-11-14', '14000.00', 'Ended', '', '2026-11-14 18:55:59'),
-(15, 3, '30432373', '2026-11-14', NULL, '2026-11-15', '15000.00', 'Ended', '', '2026-11-14 19:52:49'),
-(16, 1, '30432369', '2026-11-15', NULL, NULL, '14000.00', 'Active', NULL, '2026-11-14 21:04:35'),
-(17, 2, '30432371', '2026-10-15', NULL, '2026-11-15', '14000.00', 'Ended', '', '2026-11-14 21:05:26'),
-(18, 2, '30432371', '2026-11-15', NULL, NULL, '14000.00', 'Active', NULL, '2026-11-14 21:09:11'),
-(19, 4, '30432372', '2026-11-15', NULL, '2026-11-15', '8000.00', 'Ended', '', '2026-11-14 23:11:29'),
-(20, 4, '30432372', '2026-11-15', NULL, '2026-11-15', '8000.00', 'Ended', '', '2026-11-14 23:18:53'),
-(21, 4, '30432372', '2026-10-15', NULL, NULL, '8000.00', 'Active', NULL, '2026-11-14 23:59:13'),
-(22, 3, '30432370', '2026-09-14', NULL, NULL, '15000.00', 'Active', NULL, '2026-11-15 00:21:33');
+INSERT INTO `leases` (`id`, `property_id`, `tenant_id`, `start_date`, `end_date`, `move_out_date`, `move_out_at`, `monthly_rent`, `status`, `notes`, `created_at`) VALUES
+(1, 1, '30432369', '2026-11-10', NULL, '2026-11-14', NULL, '14000.00', 'Ended', '', '2026-11-10 19:00:04'),
+(2, 2, '30432370', '2026-09-09', NULL, '2026-11-11', NULL, '14000.00', 'Ended', '', '2026-11-10 19:21:59'),
+(3, 3, '30432371', '2026-09-11', NULL, '2026-11-14', NULL, '15000.00', 'Ended', '', '2026-11-10 22:13:55'),
+(4, 4, '30432370', '2026-10-11', NULL, '2026-11-13', NULL, '8000.00', 'Ended', '', '2026-11-12 19:15:32'),
+(5, 4, '30432370', '2026-11-13', NULL, '2026-11-13', NULL, '8000.00', 'Ended', '', '2026-11-12 22:47:45'),
+(6, 4, '30432370', '2026-11-13', NULL, '2026-11-13', NULL, '8000.00', 'Ended', '', '2026-11-12 23:00:41'),
+(7, 2, '30432370', '2026-11-13', NULL, '2026-11-13', NULL, '14000.00', 'Ended', '', '2026-11-12 23:15:46'),
+(8, 4, '30432372', '2026-11-13', NULL, '2026-11-13', NULL, '8000.00', 'Ended', '', '2026-11-12 23:40:48'),
+(9, 4, '30432370', '2026-10-12', NULL, '2026-11-15', NULL, '8000.00', 'Ended', '', '2026-11-13 00:10:03'),
+(10, 1, '30432369', '2026-11-13', NULL, '2026-11-14', NULL, '14000.00', 'Ended', '', '2026-11-14 18:42:47'),
+(11, 1, '30432369', '2026-11-13', NULL, '2026-11-14', NULL, '14000.00', 'Ended', '', '2026-11-14 18:50:11'),
+(12, 1, '30432369', '2026-11-13', NULL, '2026-11-14', NULL, '14000.00', 'Ended', '', '2026-11-14 18:50:58'),
+(13, 1, '30432369', '2026-11-14', NULL, '2026-11-14', NULL, '14000.00', 'Ended', '', '2026-11-14 18:52:56'),
+(14, 1, '30432369', '2026-11-14', NULL, '2026-11-14', NULL, '14000.00', 'Ended', '', '2026-11-14 18:55:59'),
+(15, 3, '30432373', '2026-11-14', NULL, '2026-11-15', NULL, '15000.00', 'Ended', '', '2026-11-14 19:52:49'),
+(16, 1, '30432369', '2026-11-15', NULL, '2026-11-18', NULL, '14000.00', 'Ended', '', '2026-11-14 21:04:35'),
+(17, 2, '30432371', '2026-10-15', NULL, '2026-11-15', NULL, '14000.00', 'Ended', '', '2026-11-14 21:05:26'),
+(18, 2, '30432371', '2026-11-15', NULL, NULL, NULL, '14000.00', 'Active', NULL, '2026-11-14 21:09:11'),
+(19, 4, '30432372', '2026-11-15', NULL, '2026-11-15', NULL, '8000.00', 'Ended', '', '2026-11-14 23:11:29'),
+(20, 4, '30432372', '2026-11-15', NULL, '2026-11-15', NULL, '8000.00', 'Ended', '', '2026-11-14 23:18:53'),
+(21, 4, '30432372', '2026-10-15', NULL, NULL, NULL, '8000.00', 'Active', NULL, '2026-11-14 23:59:13'),
+(22, 3, '30432370', '2026-09-14', NULL, NULL, NULL, '15000.00', 'Active', NULL, '2026-11-15 00:21:33');
 
 -- --------------------------------------------------------
 
@@ -598,7 +704,36 @@ INSERT INTO `maintenance_requests` (`id`, `property_id`, `tenant_id`, `title`, `
 (4, 4, '30432370', 'TEST', 'Test', 'Medium', 'Resolved', 'Working on it | Tenant moved out on 15 Nov 2026 - request closed automatically.', '2026-11-14 19:38:36', '2026-11-14 22:22:27', 1),
 (5, 3, '30432373', 'TEST', 'Test', 'Medium', 'Resolved', 'Tenant moved out on 15 Nov 2026 - request closed automatically.', '2026-11-14 19:54:09', '2026-11-14 21:50:51', 1),
 (6, 4, '30432370', 'NEW', 'New test', 'Medium', 'Resolved', 'Working on it | Tenant moved out on 15 Nov 2026 - request closed automatically.', '2026-11-14 22:14:12', '2026-11-14 22:22:27', 1),
-(7, 4, '30432372', 'LEAKING PIPES', 'Test', 'Medium', 'Resolved', 'Working on it', '2026-11-15 00:01:24', '2026-11-16 20:13:43', 0);
+(7, 4, '30432372', 'LEAKING PIPES', 'Test', 'Medium', 'Resolved', 'Working on it', '2026-11-15 00:01:24', '2026-11-16 20:13:43', 0),
+(8, 2, '30432371', 'LEAKING', 'Leaking', 'High', 'Open', NULL, '2026-11-18 15:27:46', '2026-11-18 15:27:46', 1);
+
+-- --------------------------------------------------------
+
+--
+-- Table structure for table `move_out_notices`
+--
+
+CREATE TABLE `move_out_notices` (
+  `id` int(11) NOT NULL,
+  `lease_id` int(11) NOT NULL,
+  `property_id` int(11) NOT NULL,
+  `tenant_id` varchar(8) NOT NULL,
+  `intended_move_out_date` date NOT NULL,
+  `message` varchar(500) DEFAULT NULL,
+  `status` enum('Pending','Acknowledged','Declined','Withdrawn') NOT NULL DEFAULT 'Pending',
+  `reviewed_by` varchar(8) DEFAULT NULL,
+  `reviewed_at` datetime DEFAULT NULL,
+  `admin_note` varchar(255) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp()
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+--
+-- Dumping data for table `move_out_notices`
+--
+
+INSERT INTO `move_out_notices` (`id`, `lease_id`, `property_id`, `tenant_id`, `intended_move_out_date`, `message`, `status`, `reviewed_by`, `reviewed_at`, `admin_note`, `created_at`) VALUES
+(1, 18, 2, '30432371', '2027-01-15', 'i would love to move out in this date when my lease ends', 'Acknowledged', '30432368', '2026-11-18 22:14:36', NULL, '2026-11-18 19:08:16'),
+(2, 18, 2, '30432371', '2027-01-15', 'Moving to a new town', 'Pending', NULL, NULL, NULL, '2026-11-18 19:30:35');
 
 -- --------------------------------------------------------
 
@@ -684,7 +819,9 @@ INSERT INTO `payments` (`id`, `property_id`, `lease_id`, `receipt_id`, `tenant_i
 (38, 4, 21, 37, '30432372', '8000.00', '2026-11-15', '2026-10-15', '8000.00', '7.50', '600.00', '0.00', '0.00', 'Paid', 'First month'),
 (39, 4, 21, 38, '30432372', '1000.00', '2026-11-15', '2026-11-15', '8000.00', '7.50', '75.00', '0.00', '7000.00', 'Partial', NULL),
 (40, 4, 21, 39, '30432372', '1000.00', '2026-11-15', '2026-11-15', '8000.00', '7.50', '75.00', '0.00', '6000.00', 'Partial', NULL),
-(41, 3, 22, 40, '30432370', '15000.00', '2026-11-15', '2026-09-14', '15000.00', '7.50', '1125.00', '0.00', '0.00', 'Paid', 'First month');
+(41, 3, 22, 40, '30432370', '15000.00', '2026-11-15', '2026-09-14', '15000.00', '7.50', '1125.00', '0.00', '0.00', 'Paid', 'First month'),
+(42, 3, 22, 41, '30432370', '5000.00', '2026-11-18', '2026-10-14', '15000.00', '7.50', '375.00', '0.00', '10000.00', 'Paid', NULL),
+(43, 3, 22, 42, '30432370', '5000.00', '2026-11-18', '2026-10-14', '15000.00', '7.50', '375.00', '0.00', '5000.00', 'Partial', NULL);
 
 -- --------------------------------------------------------
 
@@ -712,7 +849,7 @@ CREATE TABLE `properties` (
 --
 
 INSERT INTO `properties` (`id`, `property_name`, `unit_name`, `property_type`, `address`, `size`, `rent`, `deposit`, `tenant_id`, `move_in_date`, `rent_due_date`, `is_occupied`) VALUES
-(1, 'Pesa Mingi', 'unit 1', '1 bedroom', 'Kasarani - Mwiki road, garage', '10000.00', '14000.00', '14000.00', '30432369', '2026-11-15', '2026-12-15', 'occupied'),
+(1, 'Pesa Mingi', 'unit 1', '1 bedroom', 'Kasarani - Mwiki road, garage', '10000.00', '14000.00', '14000.00', NULL, NULL, NULL, 'un-occupied'),
 (2, 'Pesa Mingi', 'unit 2', '1 bedroom', 'Kasarani - Mwiki road, garage', '10000.00', '14000.00', '14000.00', '30432371', '2026-11-15', '2026-12-15', 'occupied'),
 (3, 'Pesa Mingi', 'unit 3', '1 bedroom', 'Kasarani - Mwiki road, garage', '13000.00', '15000.00', '15000.00', '30432370', '2026-09-14', '2026-10-14', 'occupied'),
 (4, 'Kisii Town', 'house 1', 'Studio', 'Off Kisii - kilgoris Road', '7000.00', '8000.00', '8000.00', '30432372', '2026-10-15', '2026-11-15', 'occupied'),
@@ -786,7 +923,9 @@ INSERT INTO `receipts` (`id`, `property_id`, `lease_id`, `tenant_id`, `total_amo
 (37, 4, 21, '30432372', '8000.00', 'Cash', NULL, '2026-11-15', '7.50', 'First month', '30432368', NULL, '2026-11-14 23:59:13', 'Pending'),
 (38, 4, 21, '30432372', '1000.00', 'Cash', NULL, '2026-11-15', '7.50', NULL, '30432368', NULL, '2026-11-15 00:10:49', 'Pending'),
 (39, 4, 21, '30432372', '1000.00', 'Cash', NULL, '2026-11-15', '7.50', NULL, '30432368', NULL, '2026-11-15 00:16:40', 'Pending'),
-(40, 3, 22, '30432370', '15000.00', 'Cash', NULL, '2026-11-15', '7.50', 'First month', '30432368', NULL, '2026-11-15 00:21:33', 'Pending');
+(40, 3, 22, '30432370', '15000.00', 'Cash', NULL, '2026-11-15', '7.50', 'First month', '30432368', NULL, '2026-11-15 00:21:33', 'Pending'),
+(41, 3, 22, '30432370', '5000.00', 'Cash', NULL, '2026-11-18', '7.50', NULL, '30432368', NULL, '2026-11-18 16:38:35', 'Pending'),
+(42, 3, 22, '30432370', '5000.00', 'Cash', NULL, '2026-11-18', '7.50', 'not received', NULL, NULL, '2026-11-18 16:40:16', 'Declined');
 
 -- --------------------------------------------------------
 
@@ -849,9 +988,9 @@ CREATE TABLE `tenant_notifications` (
 INSERT INTO `tenant_notifications` (`id`, `tenant_id`, `type`, `message`, `link`, `is_read`, `created_at`) VALUES
 (1, '30432370', 'payment_approved', 'Your payment of Kshs 4,000.00 was approved.', 'receipt.php?id=27', 1, '2026-11-14 20:59:14'),
 (2, '30432370', 'payment_declined', 'Your payment was declined: not received', 'tenant_payments.php', 1, '2026-11-14 21:01:59'),
-(3, '30432369', 'deposit_refunded', 'Your deposit refund of Kshs 14,000.00 has been processed.', NULL, 0, '2026-11-14 21:03:36'),
-(4, '30432371', 'deposit_pending', 'Your deposit of Kshs 14,000.00 is being processed for refund.', 'tenant_dashboard.php', 0, '2026-11-14 21:06:42'),
-(5, '30432371', 'deposit_refunded', 'Your deposit refund of Kshs 14,000.00 has been processed.', NULL, 0, '2026-11-14 21:07:28'),
+(3, '30432369', 'deposit_refunded', 'Your deposit refund of Kshs 14,000.00 has been processed.', NULL, 1, '2026-11-14 21:03:36'),
+(4, '30432371', 'deposit_pending', 'Your deposit of Kshs 14,000.00 is being processed for refund.', 'tenant_dashboard.php', 1, '2026-11-14 21:06:42'),
+(5, '30432371', 'deposit_refunded', 'Your deposit refund of Kshs 14,000.00 has been processed.', NULL, 1, '2026-11-14 21:07:28'),
 (6, '30432370', 'payment_declined', 'Your payment was declined: not received', NULL, 1, '2026-11-14 21:28:45'),
 (7, '30432370', 'maintenance_update', 'Your request \"TEST\" was updated to In Progress.', 'tenant_maintenance.php', 1, '2026-11-14 21:28:59'),
 (8, '30432373', 'deposit_pending', 'Your deposit of Kshs 15,000.00 is being processed for refund.', 'tenant_dashboard.php', 0, '2026-11-14 21:50:51'),
@@ -868,7 +1007,15 @@ INSERT INTO `tenant_notifications` (`id`, `tenant_id`, `type`, `message`, `link`
 (19, '30432372', 'payment_approved', 'A payment of Kshs 1,000.00 was recorded on your account.', 'receipt.php?id=39', 1, '2026-11-15 00:16:40'),
 (20, '30432372', 'maintenance_update', 'Your request \"LEAKING PIPES\" was updated to Open.', 'tenant_maintenance.php', 1, '2026-11-15 00:17:51'),
 (21, '30432372', 'maintenance_update', 'Your request \"LEAKING PIPES\" was updated to In Progress.', 'tenant_maintenance.php', 1, '2026-11-15 00:17:59'),
-(22, '30432372', 'maintenance_update', 'Your request \"LEAKING PIPES\" was updated to Resolved.', 'tenant_maintenance.php', 0, '2026-11-16 20:13:43');
+(22, '30432372', 'maintenance_update', 'Your request \"LEAKING PIPES\" was updated to Resolved.', 'tenant_maintenance.php', 0, '2026-11-16 20:13:43'),
+(23, '30432370', 'payment_approved', 'Your payment of Kshs 5,000.00 was approved.', 'receipt.php?id=41', 1, '2026-11-18 16:39:32'),
+(24, '30432370', 'payment_declined', 'Your payment was declined: not received', NULL, 1, '2026-11-18 16:41:34'),
+(25, '30432369', 'deposit_pending', 'Your deposit of Kshs 14,000.00 is being processed for refund.', NULL, 1, '2026-11-18 16:47:16'),
+(26, '30432369', 'deposit_refunded', 'Your deposit refund of Kshs 10,000.00 has been processed.', NULL, 1, '2026-11-18 16:49:09'),
+(27, '30432371', 'deposit_payment_approved', 'Your deposit payment of Kshs 100.00 was approved. Deposit status: Partial.', 'tenant_deposit.php', 1, '2026-11-18 18:48:49'),
+(28, '30432371', 'deposit_payment_declined', 'Your deposit payment request was declined: not received', 'tenant_deposit.php', 1, '2026-11-18 18:51:14'),
+(29, '30432371', 'deposit_payment_declined', 'Your deposit payment request was declined: not received the payment', 'tenant_deposit.php', 1, '2026-11-18 19:06:07'),
+(30, '30432371', 'move_out_notice_acknowledged', 'Your intended move-out date of 15 Jan 2027 has been acknowledged. Contact the property manager to complete move-out.', 'tenant_deposit.php', 1, '2026-11-18 19:14:36');
 
 -- --------------------------------------------------------
 
@@ -936,6 +1083,14 @@ ALTER TABLE `deposits`
   ADD KEY `tenant_id` (`tenant_id`);
 
 --
+-- Indexes for table `deposit_payment_requests`
+--
+ALTER TABLE `deposit_payment_requests`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_deposit_request_status` (`deposit_id`,`status`),
+  ADD KEY `idx_deposit_request_tenant` (`tenant_id`,`status`);
+
+--
 -- Indexes for table `expenses`
 --
 ALTER TABLE `expenses`
@@ -970,6 +1125,16 @@ ALTER TABLE `maintenance_requests`
   ADD KEY `idx_maint_tenant` (`tenant_id`),
   ADD KEY `property_id` (`property_id`),
   ADD KEY `tenant_id` (`tenant_id`);
+
+--
+-- Indexes for table `move_out_notices`
+--
+ALTER TABLE `move_out_notices`
+  ADD PRIMARY KEY (`id`),
+  ADD KEY `idx_move_out_notice_status` (`status`,`intended_move_out_date`),
+  ADD KEY `idx_move_out_notice_tenant` (`tenant_id`,`status`),
+  ADD KEY `fk_move_out_notice_lease` (`lease_id`),
+  ADD KEY `fk_move_out_notice_property` (`property_id`);
 
 --
 -- Indexes for table `password_resets`
@@ -1050,13 +1215,19 @@ ALTER TABLE `users`
 -- AUTO_INCREMENT for table `activity_log`
 --
 ALTER TABLE `activity_log`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=348;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=419;
 
 --
 -- AUTO_INCREMENT for table `deposits`
 --
 ALTER TABLE `deposits`
   MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=23;
+
+--
+-- AUTO_INCREMENT for table `deposit_payment_requests`
+--
+ALTER TABLE `deposit_payment_requests`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=5;
 
 --
 -- AUTO_INCREMENT for table `expenses`
@@ -1080,7 +1251,13 @@ ALTER TABLE `login_attempts`
 -- AUTO_INCREMENT for table `maintenance_requests`
 --
 ALTER TABLE `maintenance_requests`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=8;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=9;
+
+--
+-- AUTO_INCREMENT for table `move_out_notices`
+--
+ALTER TABLE `move_out_notices`
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=3;
 
 --
 -- AUTO_INCREMENT for table `password_resets`
@@ -1092,7 +1269,7 @@ ALTER TABLE `password_resets`
 -- AUTO_INCREMENT for table `payments`
 --
 ALTER TABLE `payments`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=42;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=44;
 
 --
 -- AUTO_INCREMENT for table `properties`
@@ -1104,7 +1281,7 @@ ALTER TABLE `properties`
 -- AUTO_INCREMENT for table `receipts`
 --
 ALTER TABLE `receipts`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=41;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=43;
 
 --
 -- AUTO_INCREMENT for table `reminder_log`
@@ -1122,7 +1299,7 @@ ALTER TABLE `rent_changes`
 -- AUTO_INCREMENT for table `tenant_notifications`
 --
 ALTER TABLE `tenant_notifications`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=23;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=31;
 
 --
 -- Constraints for dumped tables
@@ -1135,6 +1312,13 @@ ALTER TABLE `deposits`
   ADD CONSTRAINT `fk_deposits_lease` FOREIGN KEY (`lease_id`) REFERENCES `leases` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
   ADD CONSTRAINT `fk_deposits_property` FOREIGN KEY (`property_id`) REFERENCES `properties` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
   ADD CONSTRAINT `fk_deposits_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `users` (`id_number`) ON UPDATE CASCADE;
+
+--
+-- Constraints for table `deposit_payment_requests`
+--
+ALTER TABLE `deposit_payment_requests`
+  ADD CONSTRAINT `fk_deposit_request_deposit` FOREIGN KEY (`deposit_id`) REFERENCES `deposits` (`id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `fk_deposit_request_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `users` (`id_number`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `expenses`
@@ -1155,6 +1339,14 @@ ALTER TABLE `leases`
 ALTER TABLE `maintenance_requests`
   ADD CONSTRAINT `fk_maint_property` FOREIGN KEY (`property_id`) REFERENCES `properties` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
   ADD CONSTRAINT `fk_maint_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `users` (`id_number`) ON DELETE CASCADE ON UPDATE CASCADE;
+
+--
+-- Constraints for table `move_out_notices`
+--
+ALTER TABLE `move_out_notices`
+  ADD CONSTRAINT `fk_move_out_notice_lease` FOREIGN KEY (`lease_id`) REFERENCES `leases` (`id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `fk_move_out_notice_property` FOREIGN KEY (`property_id`) REFERENCES `properties` (`id`) ON DELETE CASCADE,
+  ADD CONSTRAINT `fk_move_out_notice_tenant` FOREIGN KEY (`tenant_id`) REFERENCES `users` (`id_number`) ON DELETE CASCADE;
 
 --
 -- Constraints for table `password_resets`

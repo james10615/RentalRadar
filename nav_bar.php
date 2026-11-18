@@ -1,6 +1,9 @@
 <?php
 $navRole = current_role();
 $navPage = basename($_SERVER['PHP_SELF']);
+$navHome = $navRole === 'admin'
+    ? 'admin_dashboard.php'
+    : 'tenant_dashboard.php';
 
 $icons = [
     'Dashboard' => 'fa-th-large',
@@ -23,6 +26,7 @@ $icons = [
     'Logout' => 'fa-sign-out-alt',
     'Dashboard' => 'fa-home',
     'My Payments' => 'fa-wallet',
+    'My Deposit' => 'fa-vault',
 ];
 
 $adminMenu = [
@@ -45,7 +49,8 @@ $tenantMenu = [
     'My Home' => [
         'tenant_dashboard.php' => 'Dashboard',
         'tenant_payments.php' => 'My Payments',
-        'tenant_maintenance.php' => 'Maintenance'
+        'tenant_maintenance.php' => 'Maintenance',
+        'tenant_deposit.php' => 'My Deposit'
     ],
     'Account' => ['profile.php' => 'Profile'],
 ];
@@ -60,31 +65,27 @@ $navParent = [
 $navActive = isset($navParent[$navPage]) ? $navParent[$navPage] : $navPage;
 
 $navBadges = [];
+
 if ($navRole === 'admin') {
     try {
-        $openMaint = (int) db_value("SELECT COUNT(*) FROM maintenance_requests WHERE status = 'Open'");
-        if ($openMaint > 0) {
-            $navBadges['maintenance.php'] = $openMaint;
-        }
-
-        $pendingPayments = (int) db_value(
-            "SELECT COUNT(*) FROM receipts WHERE received_by IS NULL AND status = 'Pending'",
-            ''
+        $counts = db_one(
+            "SELECT
+                (SELECT COUNT(*) FROM maintenance_requests WHERE status = 'Open') AS maintenance,
+                (SELECT COUNT(*) FROM receipts WHERE received_by IS NULL AND status = 'Pending') AS payments,
+                (SELECT COUNT(*) FROM deposits WHERE status = 'Awaiting Refund') AS deposits,
+                (SELECT COUNT(*) FROM deposit_payment_requests WHERE status = 'Pending') AS deposit_requests,
+                (SELECT COUNT(*) FROM move_out_notices WHERE status = 'Pending') AS move_out_notices"
         );
-        if ($pendingPayments > 0) {
-            $navBadges['payments.php'] = $pendingPayments;
-        }
 
-        $pendingRefunds = (int) db_value(
-            "SELECT COUNT(*) FROM deposits WHERE status = 'Awaiting Refund'",
-            ''
-        );
-        if ($pendingRefunds > 0) {
-            $navBadges['deposits.php'] = $pendingRefunds;
-        }
+        $navBadges = array_filter([
+            'maintenance.php' => (int) ($counts['maintenance'] ?? 0),
+            'payments.php' => (int) ($counts['payments'] ?? 0),
+            'deposits.php' => (int) ($counts['deposits'] ?? 0) + (int) ($counts['deposit_requests'] ?? 0),
+            'move_out.php' => (int) ($counts['move_out_notices'] ?? 0),
+        ], fn($c) => $c > 0);
 
     } catch (Throwable $e) {
-        // Silent fail
+        error_log('RentalRadar navbar badges failed: ' . $e->getMessage());
     }
 }
 
@@ -107,10 +108,11 @@ if ($navRole === 'tenant') {
 
 
 <div class="mobile-topbar">
-    <a href="admin_dashboard.php" class="brand-logo text-decoration-none">
+    <a href="<?php echo h($navHome); ?>" class="brand-logo text-decoration-none">
         <?php echo h(APP_NAME); ?>
     </a>
-    <button type="button" class="menu-toggle" id="sidebarToggle" aria-label="Open menu">
+    <button type="button" class="menu-toggle" id="sidebarToggle" aria-label="Open menu" aria-controls="sidebarNav"
+        aria-expanded="false">
         <i class="fas fa-bars"></i>
     </button>
 </div>
@@ -118,9 +120,14 @@ if ($navRole === 'tenant') {
 
 <div class="sidebar" id="sidebarNav">
     <div class="sidebar-header">
-        <a href="admin_dashboard.php" class="brand-logo">
-            <i class="fas fa-building text-primary me-2"></i><?php echo h(APP_NAME); ?>
+        <a href="<?php echo h($navHome); ?>" class="brand-logo">
+            <i class="fas fa-building text-primary me-2"></i>
+            <span class="brand-name"><?php echo h(APP_NAME); ?></span>
         </a>
+        <button type="button" class="sidebar-collapse" id="sidebarCollapse" aria-label="Collapse sidebar"
+            aria-expanded="true">
+            <i class="fas fa-chevron-left"></i>
+        </button>
     </div>
 
     <div class="nav-container">
@@ -131,12 +138,18 @@ if ($navRole === 'tenant') {
                     $icon = $icons[$label] ?? 'fa-circle';
                     ?>
                     <li class="nav-item">
-                        <a class="nav-link<?php echo $navActive === $file ? ' active' : ''; ?>" href="<?php echo h($file); ?>">
+                        <a class="nav-link<?php echo $navActive === $file ? ' active' : ''; ?>" href="<?php echo h($file); ?>"
+                            <?php echo $navActive === $file ? 'aria-current="page"' : ''; ?>>
                             <i class="fas <?php echo $icon; ?>"></i>
                             <span><?php echo h($label); ?></span>
                             <?php if (isset($navBadges[$file])): ?>
-                                <span class="badge bg-danger ms-auto rounded-pill" style="font-size: 0.65rem;">
-                                    <?php echo (int) $navBadges[$file]; ?>
+                                <?php
+                                $badgeCount = (int) $navBadges[$file];
+                                $badgeDisplay = $badgeCount > 99 ? '99+' : (string) $badgeCount;
+                                ?>
+                                <span class="badge bg-danger ms-auto rounded-pill" style="font-size: 0.65rem;"
+                                    aria-label="<?php echo h($badgeCount . ' notifications for ' . $label); ?>">
+                                    <?php echo $badgeDisplay; ?>
                                 </span>
                             <?php endif; ?>
                         </a>
@@ -155,19 +168,25 @@ if ($navRole === 'tenant') {
                 <span class="user-name"><?php echo h($_SESSION['name'] ?? 'User'); ?></span>
                 <span class="user-role"><?php echo h(ucfirst($navRole)); ?> Account</span>
             </div>
-            <a href="logout.php" class="logout-icon" data-bs-toggle="tooltip" data-bs-placement="top" title="Log Out">
-                <i class="fas fa-sign-out-alt"></i>
-            </a>
+
+            <form action="logout.php" method="post" class="m-0">
+                <?php echo csrf_field(); ?>
+                <button type="submit" class="logout-icon border-0 bg-transparent" data-bs-toggle="tooltip"
+                    data-bs-placement="top" title="Log Out" aria-label="Log Out">
+                    <i class="fas fa-sign-out-alt"></i>
+                </button>
+            </form>
         </div>
     </div>
 </div>
 
 <script>
     document.addEventListener('DOMContentLoaded', function () {
-        var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'))
-        var tooltipList = tooltipTriggerList.map(function (tooltipTriggerEl) {
-            return new bootstrap.Tooltip(tooltipTriggerEl)
-        });
+        if (window.bootstrap && bootstrap.Tooltip) {
+            document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (element) {
+                new bootstrap.Tooltip(element);
+            });
+        }
 
         var activeLink = document.querySelector('.sidebar .nav-link.active');
         if (activeLink) {
@@ -177,19 +196,78 @@ if ($navRole === 'tenant') {
         var sidebar = document.getElementById('sidebarNav');
         var toggle = document.getElementById('sidebarToggle');
         var backdrop = document.getElementById('sidebarBackdrop');
+        var collapseButton = document.getElementById('sidebarCollapse');
 
-        function closeSidebar() {
-            sidebar.classList.remove('sidebar-open');
-            backdrop.classList.remove('show');
+        function setCollapsed(collapsed) {
+            document.body.classList.toggle('sidebar-collapsed', collapsed);
+            collapseButton.setAttribute('aria-expanded', String(!collapsed));
+            collapseButton.setAttribute(
+                'aria-label',
+                collapsed ? 'Expand sidebar' : 'Collapse sidebar'
+            );
+            collapseButton.querySelector('i').className =
+                collapsed ? 'fas fa-chevron-right' : 'fas fa-chevron-left';
+            localStorage.setItem('sidebarCollapsed', collapsed ? '1' : '0');
         }
-        if (toggle) {
-            toggle.addEventListener('click', function () {
-                sidebar.classList.add('sidebar-open');
-                backdrop.classList.add('show');
+
+        if (collapseButton) {
+            setCollapsed(localStorage.getItem('sidebarCollapsed') === '1');
+
+            collapseButton.addEventListener('click', function () {
+                setCollapsed(!document.body.classList.contains('sidebar-collapsed'));
             });
         }
-        if (backdrop) {
-            backdrop.addEventListener('click', closeSidebar);
+
+        function setSidebar(open) {
+            sidebar.classList.toggle('sidebar-open', open);
+            backdrop.classList.toggle('show', open);
+            document.body.classList.toggle('sidebar-is-open', open);
+            toggle.setAttribute('aria-expanded', String(open));
+            toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+
+            if (open) {
+                var firstLink = sidebar.querySelector('a, button');
+                if (firstLink) firstLink.focus();
+            }
         }
+
+        function closeSidebar() {
+            setSidebar(false);
+            toggle.focus();
+        }
+
+        toggle.addEventListener('click', function () {
+            setSidebar(!sidebar.classList.contains('sidebar-open'));
+        });
+
+        backdrop.addEventListener('click', closeSidebar);
+
+        document.addEventListener('keydown', function (event) {
+            if (!sidebar.classList.contains('sidebar-open')) return;
+
+            if (event.key === 'Escape') {
+                closeSidebar();
+                return;
+            }
+
+            if (event.key === 'Tab') {
+                var focusable = sidebar.querySelectorAll(
+                    'a[href], button:not([disabled]), input:not([disabled])'
+                );
+
+                if (!focusable.length) return;
+
+                var first = focusable[0];
+                var last = focusable[focusable.length - 1];
+
+                if (event.shiftKey && document.activeElement === first) {
+                    event.preventDefault();
+                    last.focus();
+                } else if (!event.shiftKey && document.activeElement === last) {
+                    event.preventDefault();
+                    first.focus();
+                }
+            }
+        });
     });
 </script>
