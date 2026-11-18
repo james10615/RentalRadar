@@ -1,10 +1,6 @@
 <?php
 require_once 'helpers.php';
-require_login();
-
-if (current_role() !== 'tenant') {
-    redirect('admin_dashboard.php');
-}
+require_tenant();
 
 $me = current_user_id();
 $today = date('Y-m-d');

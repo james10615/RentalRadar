@@ -316,11 +316,26 @@ function current_role()
     return isset($_SESSION['role']) ? $_SESSION['role'] : null;
 }
 
+function require_valid_role()
+{
+    if (!in_array(current_role(), ['admin', 'tenant'], true)) {
+        $_SESSION = [];
+        session_destroy();
+        session_start();
+
+        flash('danger', 'Your session is invalid. Please sign in again.');
+        redirect('login.php');
+    }
+}
+
 function require_login()
 {
     if (empty($_SESSION['id_number'])) {
         redirect('login.php');
     }
+
+    require_valid_role();
+
     if (isset($_SESSION['last_active']) && time() - $_SESSION['last_active'] > SESSION_IDLE_MINUTES * 60) {
         session_unset();
         session_destroy();

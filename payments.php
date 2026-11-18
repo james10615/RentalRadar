@@ -4,41 +4,112 @@ require_admin();
 
 $admin_id = current_user_id();
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['approve_payment'])) {
+if (
+    $_SERVER['REQUEST_METHOD'] === 'POST' &&
+    (isset($_POST['approve_payment']) || isset($_POST['decline_payment']))
+) {
     csrf_verify();
+
     $receiptId = (int) ($_POST['receipt_id'] ?? 0);
+    $isApproval = isset($_POST['approve_payment']);
+    $reason = substr(clean($_POST['decline_reason'] ?? ''), 0, 255);
 
     try {
-        db_exec("UPDATE receipts SET received_by = ? WHERE id = ?", 'si', [$admin_id, $receiptId]);
-        db_exec("UPDATE payments SET payment_status = 'Paid' WHERE receipt_id = ?", 'i', [$receiptId]);
+        if ($receiptId <= 0) {
+            throw new UserError('Invalid receipt.');
+        }
 
-        log_activity('payment_approved', "Receipt #$receiptId approved by admin $admin_id");
-        $tenantId = db_value("SELECT tenant_id FROM receipts WHERE id = ?", 'i', [$receiptId]);
-        $amt = db_value("SELECT SUM(amount_paid) FROM payments WHERE receipt_id = ?", 'i', [$receiptId]);
-        notify_tenant($tenantId, 'payment_approved', 'Your payment of ' . money($amt) . ' was approved.', 'receipt.php?id=' . $receiptId);
-        flash('success', 'Payment approved. Receipt is now available for the tenant.');
+        if (!$isApproval && $reason === '') {
+            throw new UserError('A decline reason is required.');
+        }
+
+        $result = db_transaction(function () use ($receiptId, $isApproval, $reason, $admin_id) {
+            $receipt = db_one(
+                "SELECT id, tenant_id
+                 FROM receipts
+                 WHERE id = ? AND status = 'Pending' AND received_by IS NULL
+                 FOR UPDATE",
+                'i',
+                [$receiptId]
+            );
+
+            if (!$receipt) {
+                throw new UserError('This payment has already been processed or does not exist.');
+            }
+
+            if ($isApproval) {
+                $paymentCount = (int) db_value(
+                    "SELECT COUNT(*) FROM payments WHERE receipt_id = ?",
+                    'i',
+                    [$receiptId]
+                );
+
+                if ($paymentCount === 0) {
+                    throw new UserError('This receipt has no payment records.');
+                }
+
+                db_exec(
+                    "UPDATE receipts SET received_by = ? WHERE id = ?",
+                    'si',
+                    [$admin_id, $receiptId]
+                );
+
+                db_exec(
+                    "UPDATE payments SET payment_status = 'Paid' WHERE receipt_id = ?",
+                    'i',
+                    [$receiptId]
+                );
+
+                $amount = (float) db_value(
+                    "SELECT COALESCE(SUM(amount_paid), 0) FROM payments WHERE receipt_id = ?",
+                    'i',
+                    [$receiptId]
+                );
+
+                return [
+                    'tenant_id' => $receipt['tenant_id'],
+                    'amount' => $amount,
+                ];
+            }
+
+            db_exec(
+                "UPDATE receipts SET status = 'Declined', remarks = ? WHERE id = ?",
+                'si',
+                [$reason, $receiptId]
+            );
+
+            return ['tenant_id' => $receipt['tenant_id']];
+        });
+
+        if ($isApproval) {
+            log_activity('payment_approved', "Receipt #$receiptId approved by admin $admin_id");
+
+            notify_tenant(
+                $result['tenant_id'],
+                'payment_approved',
+                'Your payment of ' . money($result['amount']) . ' was approved.',
+                'receipt.php?id=' . $receiptId
+            );
+
+            flash('success', 'Payment approved. Receipt is now available for the tenant.');
+        } else {
+            log_activity('payment_declined', "Receipt #$receiptId declined. Reason: $reason");
+
+            notify_tenant(
+                $result['tenant_id'],
+                'payment_declined',
+                'Your payment was declined because: ' . $reason
+            );
+
+            flash('warning', 'Payment declined. The tenant has been notified.');
+        }
     } catch (Throwable $e) {
         flash_exception($e);
     }
+
     redirect('payments.php');
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['decline_payment'])) {
-    csrf_verify();
-    $receiptId = (int) ($_POST['receipt_id'] ?? 0);
-    $reason = clean($_POST['decline_reason'] ?? 'No reason provided.');
-
-    try {
-        db_exec("UPDATE receipts SET status = 'Declined', remarks = ? WHERE id = ?", 'si', [$reason, $receiptId]);
-        log_activity('payment_declined', "Receipt #$receiptId declined. Reason: $reason");
-        $tenantId = db_value("SELECT tenant_id FROM receipts WHERE id = ?", 'i', [$receiptId]);
-        notify_tenant($tenantId, 'payment_declined', 'Your payment was declined: ' . $reason);
-        flash('warning', 'Payment declined. The tenant has been notified.');
-    } catch (Throwable $e) {
-        flash_exception($e);
-    }
-    redirect('payments.php');
-}
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['make_payment'])) {
     csrf_verify();
 
