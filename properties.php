@@ -123,7 +123,23 @@ $properties = db_all(
     $params
 );
 
-page_header('');
+$extraStyle = '<style>
+    .reg-section-label {
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        font-weight: 700;
+        color: #94a3b8;
+        margin: 1.25rem 0 0.75rem;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .reg-section-label:first-of-type { margin-top: 0; }
+    .reg-section-label i { font-size: 0.8rem; color: #0d6efd; }
+</style>';
+
+page_header('', $extraStyle);
 ?>
 
 <div class="container-fluid px-0">
@@ -238,51 +254,57 @@ page_header('');
                                 </td>
                             </tr>
 
-                            <div class="modal fade" id="editPropertyModal<?php echo $p['id']; ?>" tabindex="-1" aria-hidden="true">
+                                                        <div class="modal fade" id="editPropertyModal<?php echo $p['id']; ?>" tabindex="-1" aria-hidden="true">
                                 <div class="modal-dialog modal-lg">
                                     <div class="modal-content">
                                         <div class="modal-header">
-                                            <h5 class="modal-title fw-bold">Edit Property #<?php echo $p['id']; ?></h5>
+                                            <h5 class="modal-title fw-bold"><i class="fas fa-building me-2 text-primary"></i>Edit Property #<?php echo $p['id']; ?></h5>
                                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                                         </div>
                                         <div class="modal-body">
-                                                                                       
+                                            <?php echo render_modal_flash('editPropertyModal' . $p['id']); ?>
                                             <form action="properties.php" method="POST">
                                                 <?php echo csrf_field(); ?>
                                                 <input type="hidden" name="property_id" value="<?php echo (int) $p['id']; ?>">
-                                                <div class="row g-3">
+
+                                                <div class="reg-section-label"><i class="fas fa-building"></i> Property Identity</div>
+                                                <div class="row g-3 mb-2">
                                                     <div class="col-md-6">
-                                                        <label class="form-label">Property Name</label>
-                                                        <input type="text" class="form-control" name="property_name" value="<?php echo h($p['property_name']); ?>" required>
+                                                        <label for="e_property_name_<?php echo $p['id']; ?>" class="form-label">Property Name</label>
+                                                        <input type="text" id="e_property_name_<?php echo $p['id']; ?>" class="form-control" name="property_name" value="<?php echo h($p['property_name']); ?>" required>
                                                     </div>
                                                     <div class="col-md-6">
-                                                        <label class="form-label">Unit Name</label>
-                                                        <input type="text" class="form-control" name="unit_name" value="<?php echo h($p['unit_name']); ?>" required>
+                                                        <label for="e_unit_name_<?php echo $p['id']; ?>" class="form-label">Unit Name</label>
+                                                        <input type="text" id="e_unit_name_<?php echo $p['id']; ?>" class="form-control" name="unit_name" value="<?php echo h($p['unit_name']); ?>" required>
                                                     </div>
                                                     <div class="col-md-6">
-                                                        <label class="form-label">Property Type</label>
-                                                        <input type="text" class="form-control" name="property_type" value="<?php echo h($p['property_type']); ?>" required>
+                                                        <label for="e_property_type_<?php echo $p['id']; ?>" class="form-label">Property Type</label>
+                                                        <input type="text" id="e_property_type_<?php echo $p['id']; ?>" class="form-control" name="property_type" value="<?php echo h($p['property_type']); ?>" required>
                                                     </div>
                                                     <div class="col-md-6">
-                                                        <label class="form-label">Address</label>
-                                                        <input type="text" class="form-control" name="address" value="<?php echo h($p['address']); ?>" required>
+                                                        <label for="e_address_<?php echo $p['id']; ?>" class="form-label">Address</label>
+                                                        <input type="text" id="e_address_<?php echo $p['id']; ?>" class="form-control" name="address" value="<?php echo h($p['address']); ?>" required>
+                                                    </div>
+                                                </div>
+
+                                                <div class="reg-section-label"><i class="fas fa-sack-dollar"></i> Size &amp; Pricing</div>
+                                                <div class="row g-3 mb-2">
+                                                    <div class="col-md-4">
+                                                        <label for="e_size_<?php echo $p['id']; ?>" class="form-label">Size (sqft)</label>
+                                                        <input type="number" id="e_size_<?php echo $p['id']; ?>" class="form-control" name="size" step="0.01" min="0" value="<?php echo h($p['size']); ?>" required>
                                                     </div>
                                                     <div class="col-md-4">
-                                                        <label class="form-label">Size (sqft)</label>
-                                                        <input type="number" class="form-control" name="size" step="0.01" value="<?php echo h($p['size']); ?>" required>
-                                                    </div>
-                                                    <div class="col-md-4">
-                                                        <label class="form-label">Rent</label>
+                                                        <label for="e_rent_<?php echo $p['id']; ?>" class="form-label">Rent</label>
                                                         <div class="input-group">
                                                             <span class="input-group-text">Kshs</span>
-                                                            <input type="number" class="form-control" name="rent" step="0.01" value="<?php echo h($p['rent']); ?>" required>
+                                                            <input type="number" id="e_rent_<?php echo $p['id']; ?>" class="form-control" name="rent" step="0.01" min="0.01" value="<?php echo h($p['rent']); ?>" required>
                                                         </div>
                                                     </div>
                                                     <div class="col-md-4">
-                                                        <label class="form-label">Deposit</label>
+                                                        <label for="e_deposit_<?php echo $p['id']; ?>" class="form-label">Deposit</label>
                                                         <div class="input-group">
                                                             <span class="input-group-text">Kshs</span>
-                                                            <input type="number" class="form-control" name="deposit" step="0.01" value="<?php echo h($p['deposit']); ?>" required>
+                                                            <input type="number" id="e_deposit_<?php echo $p['id']; ?>" class="form-control" name="deposit" step="0.01" min="0" value="<?php echo h($p['deposit']); ?>" required>
                                                         </div>
                                                     </div>
                                                 </div>
@@ -345,56 +367,81 @@ page_header('');
     </div>
 <?php endif; ?>
 
-    <div class="modal fade" id="addPropertyModal" tabindex="-1" aria-hidden="true">
+        <div class="modal fade" id="addPropertyModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title fw-bold">Add New Property</h5>
+                    <h5 class="modal-title fw-bold"><i class="fas fa-building-circle-check me-2 text-primary"></i>Add New Property</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
-                    
+                    <?php echo render_modal_flash('addPropertyModal'); ?>
                     <form action="properties.php" method="POST">
                         <?php echo csrf_field(); ?>
-                        <div class="row g-3">
+
+                        <div class="reg-section-label"><i class="fas fa-building"></i> Property Identity</div>
+                        <div class="row g-3 mb-2">
                             <div class="col-md-6">
-                                <label class="form-label">Property Name</label>
-                                <input type="text" class="form-control" name="property_name" maxlength="255" required placeholder="e.g. Sunrise Apartments">
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label">Unit Name/Number</label>
-                                <input type="text" class="form-control" name="unit_name" maxlength="255" required placeholder="e.g. Unit A1">
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label">Property Type</label>
-                                <input type="text" class="form-control" name="property_type" maxlength="255" placeholder="e.g. 2 Bedroom" required>
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label">Physical Address</label>
-                                <input type="text" class="form-control" name="address" required placeholder="e.g. 123 Main St, Nairobi">
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label">Size (sqft)</label>
-                                <input type="number" class="form-control" name="size" step="0.01" min="0" required>
-                            </div>
-                            <div class="col-md-4">
-                                <label class="form-label">Monthly Rent</label>
+                                <label for="p_property_name" class="form-label">Property Name</label>
                                 <div class="input-group">
-                                    <span class="input-group-text">Kshs</span>
-                                    <input type="number" class="form-control" name="rent" step="0.01" min="0.01" required>
+                                    <span class="input-group-text bg-white border-end-0"><i class="fas fa-signature text-muted"></i></span>
+                                    <input type="text" id="p_property_name" class="form-control border-start-0 ps-0" name="property_name"
+                                        maxlength="255" required placeholder="e.g. Sunrise Apartments">
                                 </div>
                             </div>
-                            <div class="col-md-4">
-                                <label class="form-label">Security Deposit</label>
+                            <div class="col-md-6">
+                                <label for="p_unit_name" class="form-label">Unit Name/Number</label>
                                 <div class="input-group">
-                                    <span class="input-group-text">Kshs</span>
-                                    <input type="number" class="form-control" name="deposit" step="0.01" min="0" required>
+                                    <span class="input-group-text bg-white border-end-0"><i class="fas fa-door-closed text-muted"></i></span>
+                                    <input type="text" id="p_unit_name" class="form-control border-start-0 ps-0" name="unit_name"
+                                        maxlength="255" required placeholder="e.g. Unit A1">
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="p_property_type" class="form-label">Property Type</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white border-end-0"><i class="fas fa-house text-muted"></i></span>
+                                    <input type="text" id="p_property_type" class="form-control border-start-0 ps-0" name="property_type"
+                                        maxlength="255" placeholder="e.g. 2 Bedroom" required>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <label for="p_address" class="form-label">Physical Address</label>
+                                <div class="input-group">
+                                    <span class="input-group-text bg-white border-end-0"><i class="fas fa-map-marker-alt text-muted"></i></span>
+                                    <input type="text" id="p_address" class="form-control border-start-0 ps-0" name="address"
+                                        required placeholder="e.g. 123 Main St, Nairobi">
                                 </div>
                             </div>
                         </div>
+
+                        <div class="reg-section-label"><i class="fas fa-sack-dollar"></i> Size &amp; Pricing</div>
+                        <div class="row g-3 mb-2">
+                            <div class="col-md-4">
+                                <label for="p_size" class="form-label">Size (sqft)</label>
+                                <input type="number" id="p_size" class="form-control" name="size" step="0.01" min="0" required>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="p_rent" class="form-label">Monthly Rent</label>
+                                <div class="input-group">
+                                    <span class="input-group-text">Kshs</span>
+                                    <input type="number" id="p_rent" class="form-control" name="rent" step="0.01" min="0.01" required>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <label for="p_deposit" class="form-label">Security Deposit</label>
+                                <div class="input-group">
+                                    <span class="input-group-text">Kshs</span>
+                                    <input type="number" id="p_deposit" class="form-control" name="deposit" step="0.01" min="0" required>
+                                </div>
+                            </div>
+                        </div>
+
                         <div class="text-end mt-4">
                             <button type="button" class="btn btn-light me-2" data-bs-dismiss="modal">Cancel</button>
-                            <button type="submit" class="btn btn-primary px-4" name="add_property">Save Property</button>
+                            <button type="submit" class="btn btn-primary px-4 fw-bold" name="add_property">
+                                <i class="fas fa-plus me-2"></i>Save Property
+                            </button>
                         </div>
                     </form>
                 </div>

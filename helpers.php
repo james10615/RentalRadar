@@ -353,6 +353,14 @@ function require_tenant()
     }
 }
 
+function too_many_attempts($ip, $idNumber)
+{
+    $since = date('Y-m-d H:i:s', time() - LOGIN_LOCK_MINUTES * 60);
+    $byIp = (int) db_value("SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND attempted_at >= ?", 'ss', [$ip, $since]);
+    $byId = (int) db_value("SELECT COUNT(*) FROM login_attempts WHERE id_number = ? AND attempted_at >= ?", 'ss', [$idNumber, $since]);
+    return $byIp >= MAX_LOGIN_ATTEMPTS * 2 || $byId >= MAX_LOGIN_ATTEMPTS;
+}
+
 function is_local_request()
 {
     $ip = $_SERVER['REMOTE_ADDR'] ?? '';
@@ -504,7 +512,25 @@ function page_footer($extraJs = '')
 }
 
 
-function auth_header($title, $width = 420)
+function render_flash_inline()
+{
+    if (empty($_SESSION['flash']))
+        return;
+
+    $textColors = [
+        'success' => 'text-success',
+        'danger' => 'text-danger',
+        'warning' => 'text-warning',
+        'info' => 'text-info',
+    ];
+    foreach ($_SESSION['flash'] as $f) {
+        $class = $textColors[$f['type']] ?? 'text-info';
+        echo '<div class="' . $class . ' fw-semibold small mb-3 text-center">' . $f['msg'] . '</div>';
+    }
+    unset($_SESSION['flash']);
+}
+
+function auth_header($title, $width = 420, $inlineFlash = false)
 {
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">'
         . '<meta name="viewport" content="width=device-width, initial-scale=1.0">'
@@ -520,7 +546,11 @@ function auth_header($title, $width = 420)
     echo '<div class="auth-brand">' . h(APP_NAME) . '</div>';
     echo '<div class="auth-subtitle">' . h($title) . '</div>';
     echo '</div>';
-    render_flash();
+    if ($inlineFlash) {
+        render_flash_inline();
+    } else {
+        render_flash();
+    }
 }
 
 

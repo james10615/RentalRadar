@@ -18,6 +18,7 @@ $icons = [
     'Maintenance' => 'fa-tools',
     'Reminders' => 'fa-bell',
     'Activity Log' => 'fa-history',
+    'Login Security' => 'fa-user-shield',
     'Profile' => 'fa-user-cog',
     'Logout' => 'fa-sign-out-alt',
     'Dashboard' => 'fa-home',
@@ -36,7 +37,7 @@ $adminMenu = [
         'taxes.php' => 'Taxes',
         'reports.php' => 'Reports'
     ],
-    'Operations' => ['maintenance.php' => 'Maintenance', 'reminders.php' => 'Reminders', 'activity_log.php' => 'Activity Log'],
+    'Operations' => ['maintenance.php' => 'Maintenance', 'reminders.php' => 'Reminders', 'activity_log.php' => 'Activity Log', 'security_log.php' => 'Login Security'],
     'Account' => ['profile.php' => 'Profile'],
 ];
 

@@ -129,7 +129,23 @@ $byProperty = db_all(
 
 $allProperties = db_all("SELECT id, property_name, unit_name FROM properties ORDER BY property_name, unit_name");
 
-page_header('');
+$extraStyle = '<style>
+    .reg-section-label {
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        font-weight: 700;
+        color: #94a3b8;
+        margin: 1.25rem 0 0.75rem;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .reg-section-label:first-of-type { margin-top: 0; }
+    .reg-section-label i { font-size: 0.8rem; color: #0d6efd; }
+</style>';
+
+page_header('', $extraStyle);
 ?>
 
 <div class="container-fluid px-0">
@@ -324,54 +340,69 @@ page_header('');
 </div>
 
 <div class="modal fade" id="addExpenseModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-lg">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title fw-bold">Record Expense</h5>
+                <h5 class="modal-title fw-bold"><i class="fas fa-receipt me-2 text-primary"></i>Record Expense</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
-            <form method="POST" action="expenses.php">
-                <?php echo csrf_field(); ?>
-                <div class="modal-body">
-                    <?php echo render_modal_flash('addExpenseModal'); ?>
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">Property</label>
-                        <select name="property_id" class="form-select" >
-                            <option value="0">General / Portfolio-wide</option>
-                            <?php foreach ($allProperties as $p): ?>
-                                <option value="<?php echo (int) $p['id']; ?>">
-                                    <?php echo h($p['property_name'] . ' - ' . $p['unit_name']); ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
+            <div class="modal-body">
+                <?php echo render_modal_flash('addExpenseModal'); ?>
+                <form method="POST" action="expenses.php">
+                    <?php echo csrf_field(); ?>
+
+                    <div class="reg-section-label"><i class="fas fa-tags"></i> Category &amp; Property</div>
+                    <div class="row g-3 mb-2">
+                        <div class="col-md-6">
+                            <label for="exp_category" class="form-label">Category</label>
+                            <select id="exp_category" name="category" class="form-select" required>
+                                <option value="" disabled selected>Select category...</option>
+                                <?php foreach (expense_categories() as $c): ?>
+                                    <option value="<?php echo h($c); ?>"><?php echo h($c); ?></option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="exp_property" class="form-label">Property</label>
+                            <select id="exp_property" name="property_id" class="form-select">
+                                <option value="0">General / Portfolio-wide</option>
+                                <?php foreach ($allProperties as $p): ?>
+                                    <option value="<?php echo (int) $p['id']; ?>">
+                                        <?php echo h($p['property_name'] . ' - ' . $p['unit_name']); ?>
+                                    </option>
+                                <?php endforeach; ?>
+                            </select>
+                        </div>
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">Category</label>
-                        <select name="category" class="form-select" required>
-                            <option value="" disabled selected>Select category...</option>
-                            <?php foreach (expense_categories() as $c): ?>
-                                <option value="<?php echo h($c); ?>"><?php echo h($c); ?></option>
-                            <?php endforeach; ?>
-                        </select>
+
+                    <div class="reg-section-label"><i class="fas fa-money-bill-wave"></i> Amount &amp; Date</div>
+                    <div class="row g-3 mb-2">
+                        <div class="col-md-6">
+                            <label for="exp_amount" class="form-label">Amount (Kshs)</label>
+                            <div class="input-group">
+                                <span class="input-group-text">Kshs</span>
+                                <input type="number" id="exp_amount" name="amount" class="form-control" step="0.01" min="0.01" required placeholder="0.00">
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="exp_date" class="form-label">Expense Date</label>
+                            <input type="date" id="exp_date" name="expense_date" class="form-control" value="<?php echo date('Y-m-d'); ?>" max="<?php echo date('Y-m-d'); ?>" required>
+                        </div>
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">Amount (Kshs)</label>
-                        <input type="number" name="amount" class="form-control" step="0.01" min="0.01" required placeholder="0.00">
+
+                    <div class="mb-2">
+                        <label for="exp_description" class="form-label">Description</label>
+                        <textarea id="exp_description" name="description" class="form-control" rows="2" maxlength="255" placeholder="Optional - e.g. Plumber callout for unit A1"></textarea>
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label fw-bold">Expense Date</label>
-                        <input type="date" name="expense_date" class="form-control" value="<?php echo date('Y-m-d'); ?>" max="<?php echo date('Y-m-d'); ?>" required>
+
+                    <div class="text-end mt-4">
+                        <button type="button" class="btn btn-light me-2" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" name="add_expense" class="btn btn-primary px-4 fw-bold">
+                            <i class="fas fa-plus me-2"></i>Save Expense
+                        </button>
                     </div>
-                    <div class="mb-3">
-                        <label class="form-label">Description (optional)</label>
-                        <textarea name="description" class="form-control" rows="2" maxlength="255" placeholder="e.g. Plumber callout for unit A1"></textarea>
-                    </div>
-                </div>
-                <div class="modal-footer border-0">
-                    <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Cancel</button>
-                    <button type="submit" name="add_expense" class="btn btn-primary rounded-pill px-4 fw-bold">Save Expense</button>
-                </div>
-            </form>
+                </form>
+            </div>
         </div>
     </div>
 </div>

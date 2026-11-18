@@ -88,7 +88,23 @@ $deposits = db_all(
 
 $highlightId = (int) ($_GET['highlight'] ?? 0);
 
-page_header('');
+$extraStyle = '<style>
+    .reg-section-label {
+        font-size: 0.72rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        font-weight: 700;
+        color: #94a3b8;
+        margin: 1.25rem 0 0.75rem;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .reg-section-label:first-of-type { margin-top: 0; }
+    .reg-section-label i { font-size: 0.8rem; color: #0d6efd; }
+</style>';
+
+page_header('', $extraStyle);
 ?>
 
 <div class="container-fluid px-0">
@@ -244,54 +260,67 @@ page_header('');
                 <div class="modal-dialog">
                     <div class="modal-content">
                         <div class="modal-header">
-                            <h5 class="modal-title fw-bold">Record Deposit Payment</h5>
+                            <h5 class="modal-title fw-bold"><i class="fas fa-vault me-2 text-primary"></i>Record Deposit Payment
+                            </h5>
                             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                         </div>
-                        <form method="POST" action="deposits.php">
-                            <?php echo csrf_field(); ?>
-                            <input type="hidden" name="deposit_id" value="<?php echo $d['id']; ?>">
-                            <div class="modal-body">
-                                <div class="alert alert-info small mb-4">
-                                    Recording payment for <strong><?php echo h($d['tenant_name']); ?></strong>. <br>
-                                    Remaining Balance: <strong
-                                        class="text-danger"><?php echo money((float) $d['amount_due'] - (float) $d['amount_paid']); ?></strong>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label fw-bold">Amount to Pay (Kshs)</label>
-                                    <input type="number" name="amount_paid" class="form-control" step="0.01" min="0.01" required
-                                        placeholder="0.00">
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Payment Method</label>
-                                    <select name="payment_method" class="form-select" required>
-                                        <?php foreach (payment_methods() as $m): ?>
-                                            <option value="<?php echo h($m); ?>"><?php echo h($m); ?></option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Reference Code</label>
-                                    <input type="text" name="reference_code" class="form-control"
-                                        placeholder="M-Pesa or Bank Ref">
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Payment Date</label>
-                                    <input type="date" name="paid_date" class="form-control"
-                                        value="<?php echo date('Y-m-d'); ?>" required>
-                                </div>
+                        <div class="modal-body">
+                            <?php echo render_modal_flash('payModal' . $d['id']); ?>
+                            <div class="alert alert-info small mb-4 border-0 rounded-3">
+                                <i class="fas fa-circle-info me-2"></i>Recording payment for
+                                <strong><?php echo h($d['tenant_name']); ?></strong>. <br>
+                                Remaining Balance: <strong
+                                    class="text-danger"><?php echo money((float) $d['amount_due'] - (float) $d['amount_paid']); ?></strong>
                             </div>
-                            <div class="modal-footer border-0">
-                                <button type="button" class="btn btn-light rounded-pill px-4"
-                                    data-bs-dismiss="modal">Cancel</button>
-                                <button type="submit" name="pay_deposit"
-                                    class="btn btn-primary rounded-pill px-4 fw-bold">Confirm
-                                    Payment</button>
-                            </div>
-                        </form>
+                            <form method="POST" action="deposits.php">
+                                <?php echo csrf_field(); ?>
+                                <input type="hidden" name="deposit_id" value="<?php echo $d['id']; ?>">
+
+                                <div class="reg-section-label"><i class="fas fa-money-bill-wave"></i> Payment Details</div>
+                                <div class="row g-3 mb-2">
+                                    <div class="col-md-6">
+                                        <label for="dep_amount_<?php echo $d['id']; ?>" class="form-label">Amount to Pay
+                                            (Kshs)</label>
+                                        <input type="number" id="dep_amount_<?php echo $d['id']; ?>" name="amount_paid"
+                                            class="form-control" step="0.01" min="0.01" required placeholder="0.00">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label for="dep_date_<?php echo $d['id']; ?>" class="form-label">Payment Date</label>
+                                        <input type="date" id="dep_date_<?php echo $d['id']; ?>" name="paid_date"
+                                            class="form-control" value="<?php echo date('Y-m-d'); ?>"
+                                            max="<?php echo date('Y-m-d'); ?>" required>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label for="dep_method_<?php echo $d['id']; ?>" class="form-label">Payment
+                                            Method</label>
+                                        <select id="dep_method_<?php echo $d['id']; ?>" name="payment_method"
+                                            class="form-select" required>
+                                            <?php foreach (payment_methods() as $m): ?>
+                                                <option value="<?php echo h($m); ?>"><?php echo h($m); ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label for="dep_ref_<?php echo $d['id']; ?>" class="form-label">Reference Code</label>
+                                        <input type="text" id="dep_ref_<?php echo $d['id']; ?>" name="reference_code"
+                                            class="form-control" placeholder="M-Pesa or Bank Ref">
+                                    </div>
+                                </div>
+
+                                <div class="modal-footer border-0 px-0 pb-0">
+                                    <button type="button" class="btn btn-light rounded-pill px-4"
+                                        data-bs-dismiss="modal">Cancel</button>
+                                    <button type="submit" name="pay_deposit" class="btn btn-primary rounded-pill px-4 fw-bold">
+                                        <i class="fas fa-check-circle me-2"></i>Confirm Payment
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
                     </div>
                 </div>
             </div>
         <?php endif; ?>
+
 
 
         <?php if ($d['status'] === 'Awaiting Refund'): ?>
