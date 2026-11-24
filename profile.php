@@ -88,7 +88,7 @@ page_header('My Profile');
                 <div class="card-header">
                     <i class="fas fa-user-circle me-2 text-primary"></i> Account Details
                 </div>
-                <div class="card-body">
+                <div class="card-body d-flex flex-column h-100">
                     <div class="info-grid"
                         style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin-bottom: 24px;">
                         <div class="info-item"
@@ -134,7 +134,7 @@ page_header('My Profile');
 
                     <?php if ($user['role'] === 'admin'): ?>
                         <hr class="my-4 opacity-25">
-                        <div class="d-flex justify-content-between align-items-center">
+                        <div class="d-flex justify-content-between align-items-center mt-auto">
                             <div>
                                 <div class="fw-bold">Administrator Accounts</div>
                                 <div class="small text-muted">Register another landlord/manager account.</div>
@@ -153,9 +153,9 @@ page_header('My Profile');
                 <div class="card-header">
                     <i class="fas fa-shield-alt me-2 text-primary"></i> Security Settings
                 </div>
-                <div class="card-body">
+                <div class="card-body d-flex flex-column h-100">
                     <p class="text-muted small mb-4">Update your password regularly to maintain account security.</p>
-                    <form method="POST" action="profile.php">
+                    <form method="POST" action="profile.php" class="d-flex flex-column flex-grow-1">
                         <?php echo csrf_field(); ?>
                         <div class="mb-3">
                             <label class="form-label">Current Password</label>
@@ -185,7 +185,7 @@ page_header('My Profile');
                             </div>
                         </div>
                         <button type="submit" name="change_password"
-                            class="btn btn-warning w-100 btn-save fw-bold">Update Password</button>
+                            class="btn btn-warning w-100 btn-save fw-bold mt-auto">Update Password</button>
                     </form>
                 </div>
             </div>

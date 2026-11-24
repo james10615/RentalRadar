@@ -3,7 +3,7 @@
 -- https://www.phpmyadmin.net/
 --
 -- Host: 127.0.0.1
--- Generation Time: Nov 18, 2026 at 08:37 PM
+-- Generation Time: Nov 23, 2026 at 04:57 PM
 -- Server version: 10.4.16-MariaDB
 -- PHP Version: 7.4.12
 
@@ -458,7 +458,18 @@ INSERT INTO `activity_log` (`id`, `user_id`, `action`, `details`, `ip`, `created
 (415, '30432371', 'deposit_payment_requested', 'Tenant requested deposit payment of Kshs 100.00', '::1', '2026-11-18 19:30:13'),
 (416, '30432371', 'move_out_notice_submitted', 'Tenant submitted intended move-out date: 2027-01-15', '::1', '2026-11-18 19:30:35'),
 (417, '30432371', 'logout', 'Signed out', '::1', '2026-11-18 19:30:39'),
-(418, '30432368', 'login', 'Signed in', '::1', '2026-11-18 19:30:43');
+(418, '30432368', 'login', 'Signed in', '::1', '2026-11-18 19:30:43'),
+(419, '30432368', 'logout', 'Signed out', '::1', '2026-11-18 19:59:56'),
+(420, '30432371', 'login', 'Signed in', '::1', '2026-11-18 20:00:01'),
+(421, '30432371', 'logout', 'Signed out', '::1', '2026-11-18 20:02:39'),
+(422, '30432368', 'login', 'Signed in', '::1', '2026-11-18 20:02:43'),
+(423, '30432368', 'logout', 'Signed out', '::1', '2026-11-18 20:05:27'),
+(424, '30432371', 'login', 'Signed in', '::1', '2026-11-18 20:05:33'),
+(425, '30432371', 'logout', 'Signed out', '::1', '2026-11-18 20:11:38'),
+(426, '30432368', 'login', 'Signed in', '::1', '2026-11-18 20:11:42'),
+(427, '30432368', 'deposit_payment_declined', 'Deposit request #4 declined.', '::1', '2026-11-18 20:12:17'),
+(428, '30432368', 'logout', 'Signed out', '::1', '2026-11-18 20:12:28'),
+(429, '30432371', 'login', 'Signed in', '::1', '2026-11-18 20:12:32');
 
 -- --------------------------------------------------------
 
@@ -564,7 +575,7 @@ INSERT INTO `deposit_payment_requests` (`id`, `deposit_id`, `tenant_id`, `amount
 (1, 18, '30432371', '100.00', '2026-11-18', 'Cash', NULL, NULL, 'Approved', '30432368', '2026-11-18 21:48:49', NULL, '2026-11-18 18:36:48'),
 (2, 18, '30432371', '100.00', '2026-11-18', 'Cash', NULL, NULL, 'Declined', '30432368', '2026-11-18 21:51:14', 'not received', '2026-11-18 18:50:38'),
 (3, 18, '30432371', '100.00', '2026-11-18', 'Cash', NULL, NULL, 'Declined', '30432368', '2026-11-18 22:06:07', 'not received the payment', '2026-11-18 19:04:54'),
-(4, 18, '30432371', '100.00', '2026-11-18', 'Cash', NULL, NULL, 'Pending', NULL, NULL, NULL, '2026-11-18 19:30:13');
+(4, 18, '30432371', '100.00', '2026-11-18', 'Cash', NULL, NULL, 'Declined', '30432368', '2026-11-18 23:12:17', 'not seen', '2026-11-18 19:30:13');
 
 -- --------------------------------------------------------
 
@@ -733,7 +744,7 @@ CREATE TABLE `move_out_notices` (
 
 INSERT INTO `move_out_notices` (`id`, `lease_id`, `property_id`, `tenant_id`, `intended_move_out_date`, `message`, `status`, `reviewed_by`, `reviewed_at`, `admin_note`, `created_at`) VALUES
 (1, 18, 2, '30432371', '2027-01-15', 'i would love to move out in this date when my lease ends', 'Acknowledged', '30432368', '2026-11-18 22:14:36', NULL, '2026-11-18 19:08:16'),
-(2, 18, 2, '30432371', '2027-01-15', 'Moving to a new town', 'Pending', NULL, NULL, NULL, '2026-11-18 19:30:35');
+(2, 18, 2, '30432371', '2027-01-15', 'Moving to a new town', 'Withdrawn', NULL, NULL, NULL, '2026-11-18 19:30:35');
 
 -- --------------------------------------------------------
 
@@ -1015,7 +1026,8 @@ INSERT INTO `tenant_notifications` (`id`, `tenant_id`, `type`, `message`, `link`
 (27, '30432371', 'deposit_payment_approved', 'Your deposit payment of Kshs 100.00 was approved. Deposit status: Partial.', 'tenant_deposit.php', 1, '2026-11-18 18:48:49'),
 (28, '30432371', 'deposit_payment_declined', 'Your deposit payment request was declined: not received', 'tenant_deposit.php', 1, '2026-11-18 18:51:14'),
 (29, '30432371', 'deposit_payment_declined', 'Your deposit payment request was declined: not received the payment', 'tenant_deposit.php', 1, '2026-11-18 19:06:07'),
-(30, '30432371', 'move_out_notice_acknowledged', 'Your intended move-out date of 15 Jan 2027 has been acknowledged. Contact the property manager to complete move-out.', 'tenant_deposit.php', 1, '2026-11-18 19:14:36');
+(30, '30432371', 'move_out_notice_acknowledged', 'Your intended move-out date of 15 Jan 2027 has been acknowledged. Contact the property manager to complete move-out.', 'tenant_deposit.php', 1, '2026-11-18 19:14:36'),
+(31, '30432371', 'deposit_payment_declined', 'Your deposit payment request was declined: not seen', 'tenant_deposit.php', 0, '2026-11-18 20:12:17');
 
 -- --------------------------------------------------------
 
@@ -1215,7 +1227,7 @@ ALTER TABLE `users`
 -- AUTO_INCREMENT for table `activity_log`
 --
 ALTER TABLE `activity_log`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=419;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=430;
 
 --
 -- AUTO_INCREMENT for table `deposits`
@@ -1299,7 +1311,7 @@ ALTER TABLE `rent_changes`
 -- AUTO_INCREMENT for table `tenant_notifications`
 --
 ALTER TABLE `tenant_notifications`
-  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=31;
+  MODIFY `id` int(11) NOT NULL AUTO_INCREMENT, AUTO_INCREMENT=32;
 
 --
 -- Constraints for dumped tables

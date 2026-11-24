@@ -58,7 +58,7 @@ if (
                 'move_out_notice_acknowledged',
                 'Your intended move-out date of ' . fmt_date($notice['intended_move_out_date'])
                 . ' has been acknowledged. Contact the property manager to complete move-out.',
-                'tenant_deposit.php'
+                'tenant_deposit.php?highlight=notice-' . $noticeId
             );
 
             flash('success', 'Move-out notice acknowledged.');
@@ -67,7 +67,7 @@ if (
                 $notice['tenant_id'],
                 'move_out_notice_declined',
                 'Your move-out notice was declined: ' . $notice['admin_note'],
-                'tenant_deposit.php'
+                'tenant_deposit.php?highlight=notice-' . $noticeId   // was: 'tenant_deposit.php'
             );
 
             flash('warning', 'Move-out notice declined.');
@@ -198,16 +198,25 @@ $occupied = db_all(
      ORDER BY p.property_name, p.unit_name"
 );
 
-$pendingMoveOutNotices = db_all(
-    "SELECT n.id, n.intended_move_out_date, n.message, n.created_at,
+$moveOutNotices = db_all(
+    "SELECT n.id, n.intended_move_out_date, n.message, n.status, n.admin_note,
+            n.reviewed_at, n.created_at, n.admin_seen,
             CONCAT(u.first_name, ' ', u.surname) AS tenant_name,
             p.property_name, p.unit_name
      FROM move_out_notices n
      JOIN users u ON u.id_number = n.tenant_id
      JOIN properties p ON p.id = n.property_id
-     WHERE n.status = 'Pending'
-     ORDER BY n.intended_move_out_date ASC, n.created_at ASC"
+     WHERE n.intended_move_out_date >= CURRENT_DATE() OR n.status = 'Pending'
+     ORDER BY COALESCE(n.reviewed_at, n.created_at) DESC,
+              n.id DESC"
 );
+$pendingNoticeCount = count(array_filter($moveOutNotices, fn($n) => $n['status'] === 'Pending'));
+
+$noticesPerPage = 5;
+$totalNotices = count($moveOutNotices);
+$totalNoticePages = max(1, (int) ceil($totalNotices / $noticesPerPage));
+$noticePage = max(1, min($totalNoticePages, (int) ($_GET['notice_page'] ?? 1)));
+$pagedMoveOutNotices = array_slice($moveOutNotices, ($noticePage - 1) * $noticesPerPage, $noticesPerPage);
 
 $today = date('Y-m-d');
 
@@ -222,12 +231,12 @@ page_header('');
         </div>
     </div>
 
-    <?php if (!empty($pendingMoveOutNotices)): ?>
-        <div class="card border-warning shadow-sm mb-4" id="move-out-notices">
-            <div class="card-header bg-warning d-flex justify-content-between align-items-center">
+    <?php if (!empty($moveOutNotices)): ?>
+        <div class="card border-primary shadow-sm mb-4" id="move-out-notices">
+            <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
                 <span class="fw-bold"><i class="fas fa-bell me-2"></i>Tenant Move-Out Notices</span>
-                <span class="badge bg-dark">
-                    <?php echo count($pendingMoveOutNotices); ?> pending
+                <span class="badge bg-light text-primary">
+                    <?php echo $pendingNoticeCount; ?> awaiting review
                 </span>
             </div>
 
@@ -238,50 +247,104 @@ page_header('');
                             <th>Tenant & Property</th>
                             <th>Intended Date</th>
                             <th>Message</th>
+                            <th>Date & Time</th>
+                            <th>Status</th>
                             <th class="text-end">Action</th>
                         </tr>
                     </thead>
                     <tbody>
-                        <?php foreach ($pendingMoveOutNotices as $notice): ?>
+                        <?php foreach ($pagedMoveOutNotices as $notice): ?>
+                            <?php
+                            $isReviewed = !empty($notice['reviewed_at']);
+                            $displayTs = $isReviewed ? $notice['reviewed_at'] : $notice['created_at'];
+                            ?>
                             <tr>
                                 <td>
                                     <div class="fw-semibold">
                                         <?php echo h($notice['tenant_name']); ?>
+                                        <?php if (!$notice['admin_seen']): ?>
+                                            <span class="badge bg-danger ms-1" style="font-size:0.6rem;">NEW</span>
+                                        <?php endif; ?>
                                     </div>
                                     <div class="small text-muted">
                                         <?php echo h($notice['property_name'] . ' - ' . $notice['unit_name']); ?>
                                     </div>
                                 </td>
-                                <td>
-                                    <div class="fw-semibold">
-                                        <?php echo fmt_date($notice['intended_move_out_date']); ?>
-                                    </div>
-                                    <div class="small text-muted">
-                                        Sent
-                                        <?php echo date('d M Y, H:i', strtotime($notice['created_at'])); ?>
-                                    </div>
+                                <td class="fw-semibold">
+                                    <?php echo fmt_date($notice['intended_move_out_date']); ?>
                                 </td>
                                 <td class="small">
                                     <?php echo h($notice['message'] ?: 'No message provided.'); ?>
                                 </td>
+                                <td class="small">
+                                    <div class="fw-semibold">
+                                        <?php echo $displayTs ? h(date('d M Y, H:i', strtotime($displayTs))) : '—'; ?>
+                                    </div>
+                                    <div class="text-muted" style="font-size:0.75rem;">
+                                        <?php echo $isReviewed ? 'Reviewed' : 'Created'; ?>
+                                    </div>
+                                </td>
+                                <td>
+                                    <?php echo status_badge($notice['status']); ?>
+                                    <?php if ($notice['status'] === 'Withdrawn'): ?>
+                                        <div class="small text-muted mt-1">Withdrawn by tenant.</div>
+                                    <?php elseif ($notice['status'] !== 'Pending' && $notice['admin_note']): ?>
+                                        <div class="small text-muted mt-1"><?php echo h($notice['admin_note']); ?></div>
+                                    <?php endif; ?>
+                                </td>
                                 <td class="text-end">
-                                    <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal"
-                                        data-bs-target="#acknowledgeMoveOut<?php echo (int) $notice['id']; ?>">
-                                        Acknowledge
-                                    </button>
-                                    <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal"
-                                        data-bs-target="#declineMoveOut<?php echo (int) $notice['id']; ?>">
-                                        Decline
-                                    </button>
+                                    <?php if ($notice['status'] === 'Pending'): ?>
+                                        <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal"
+                                            data-bs-target="#acknowledgeMoveOut<?php echo (int) $notice['id']; ?>">
+                                            Acknowledge
+                                        </button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal"
+                                            data-bs-target="#declineMoveOut<?php echo (int) $notice['id']; ?>">
+                                            Decline
+                                        </button>
+                                    <?php else: ?>
+                                        <span class="text-muted small">
+                                            <?php echo $notice['reviewed_at'] ? 'Reviewed ' . date('d M Y', strtotime($notice['reviewed_at'])) : '—'; ?>
+                                        </span>
+                                    <?php endif; ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>
                 </table>
             </div>
+
+            <?php if ($totalNoticePages > 1): ?>
+                <div class="card-footer bg-white d-flex justify-content-between align-items-center py-2">
+                    <span class="small text-muted">
+                        Page <?php echo (int) $noticePage; ?> of <?php echo (int) $totalNoticePages; ?>
+                        (<?php echo (int) $totalNotices; ?> total)
+                    </span>
+                    <nav aria-label="Move-out notices pagination">
+                        <ul class="pagination pagination-sm mb-0">
+                            <li class="page-item <?php echo $noticePage <= 1 ? 'disabled' : ''; ?>">
+                                <a class="page-link"
+                                    href="?notice_page=<?php echo max(1, $noticePage - 1); ?>#move-out-notices">Prev</a>
+                            </li>
+                            <?php for ($p = 1; $p <= $totalNoticePages; $p++): ?>
+                                <li class="page-item <?php echo $p === $noticePage ? 'active' : ''; ?>">
+                                    <a class="page-link"
+                                        href="?notice_page=<?php echo $p; ?>#move-out-notices"><?php echo $p; ?></a>
+                                </li>
+                            <?php endfor; ?>
+                            <li class="page-item <?php echo $noticePage >= $totalNoticePages ? 'disabled' : ''; ?>">
+                                <a class="page-link"
+                                    href="?notice_page=<?php echo min($totalNoticePages, $noticePage + 1); ?>#move-out-notices">Next</a>
+                            </li>
+                        </ul>
+                    </nav>
+                </div>
+            <?php endif; ?>
         </div>
 
-        <?php foreach ($pendingMoveOutNotices as $notice): ?>
+        <?php foreach ($moveOutNotices as $notice):
+            if ($notice['status'] !== 'Pending')
+                continue; ?>
             <div class="modal fade" id="acknowledgeMoveOut<?php echo (int) $notice['id']; ?>" tabindex="-1">
                 <div class="modal-dialog">
                     <form method="post" action="move_out.php" class="modal-content">
@@ -462,4 +525,7 @@ page_header('');
     <?php endforeach; ?>
 </div>
 
-<?php page_footer(); ?>
+<?php
+db_exec("UPDATE move_out_notices SET admin_seen = 1 WHERE admin_seen = 0");
+page_footer();
+?>

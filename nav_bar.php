@@ -74,7 +74,7 @@ if ($navRole === 'admin') {
                 (SELECT COUNT(*) FROM receipts WHERE received_by IS NULL AND status = 'Pending') AS payments,
                 (SELECT COUNT(*) FROM deposits WHERE status = 'Awaiting Refund') AS deposits,
                 (SELECT COUNT(*) FROM deposit_payment_requests WHERE status = 'Pending') AS deposit_requests,
-                (SELECT COUNT(*) FROM move_out_notices WHERE status = 'Pending') AS move_out_notices"
+                (SELECT COUNT(*) FROM move_out_notices WHERE status = 'Pending' OR admin_seen = 0) AS move_out_notices"
         );
 
         $navBadges = array_filter([
@@ -98,6 +98,19 @@ if ($navRole === 'tenant') {
         );
         if ($unreadMaint > 0) {
             $navBadges['tenant_maintenance.php'] = $unreadMaint;
+        }
+
+        $unreadDeposit = (int) db_value(
+            "SELECT COUNT(*) FROM tenant_notifications
+             WHERE tenant_id = ? AND is_read = 0
+             AND type IN ('deposit_payment_approved', 'deposit_payment_declined',
+                          'deposit_pending', 'deposit_refunded',
+                          'move_out_notice_acknowledged', 'move_out_notice_declined')",
+            's',
+            [current_user_id()]
+        );
+        if ($unreadDeposit > 0) {
+            $navBadges['tenant_deposit.php'] = $unreadDeposit;
         }
     } catch (Throwable $e) {
         // Silent fail
@@ -192,6 +205,30 @@ if ($navRole === 'tenant') {
         if (activeLink) {
             activeLink.scrollIntoView({ block: 'center' });
         }
+
+        var navTooltip = document.createElement('div');
+        navTooltip.className = 'nav-hover-tooltip';
+        document.body.appendChild(navTooltip);
+
+        document.querySelectorAll('.sidebar .nav-link').forEach(function (link) {
+            var label = link.querySelector('span:not(.badge)');
+            if (!label) return;
+
+            link.addEventListener('mouseenter', function () {
+                if (!document.body.classList.contains('sidebar-collapsed')) return;
+
+                var rect = link.getBoundingClientRect();
+                navTooltip.textContent = label.textContent;
+                navTooltip.style.top = (rect.top + rect.height / 2) + 'px';
+                navTooltip.style.left = (rect.right + 10) + 'px';
+                navTooltip.style.transform = 'translateY(-50%)';
+                navTooltip.classList.add('show');
+            });
+
+            link.addEventListener('mouseleave', function () {
+                navTooltip.classList.remove('show');
+            });
+        });
 
         var sidebar = document.getElementById('sidebarNav');
         var toggle = document.getElementById('sidebarToggle');
