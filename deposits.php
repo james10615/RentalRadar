@@ -115,7 +115,7 @@ if (
                 'deposit_payment_approved',
                 'Your deposit payment of ' . money($result['amount'])
                 . ' was approved. Deposit status: ' . $result['deposit_status'] . '.',
-                'tenant_deposit.php'
+                'tenant_deposit.php?highlight=req-' . $requestId
             );
 
             flash('success', 'Deposit payment approved and applied.');
@@ -126,7 +126,7 @@ if (
                 $result['tenant_id'],
                 'deposit_payment_declined',
                 'Your deposit payment request was declined: ' . $reason,
-                'tenant_deposit.php'
+                'tenant_deposit.php?highlight=req-' . $requestId
             );
 
             flash('warning', 'Deposit payment request declined.');

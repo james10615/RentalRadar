@@ -26,6 +26,36 @@ try {
     $pendingCount = 0;
 }
 
+$pendingDepositReqCount = 0;
+$pendingMoveOutNoticeCount = 0;
+$recentNoticeAlertCount = 0;
+
+try {
+    $pendingDepositReqCount = (int) db_value(
+        "SELECT COUNT(*) FROM deposit_payment_requests WHERE status = 'Pending'",
+        ''
+    );
+} catch (Throwable $e) {
+    $pendingDepositReqCount = 0;
+}
+
+$pendingMoveOutNoticeCount = 0;
+$withdrawnNoticeAlertCount = 0;
+
+try {
+    $pendingMoveOutNoticeCount = (int) db_value(
+        "SELECT COUNT(*) FROM move_out_notices WHERE status = 'Pending'",
+        ''
+    );
+    $withdrawnNoticeAlertCount = (int) db_value(
+        "SELECT COUNT(*) FROM move_out_notices WHERE status = 'Withdrawn' AND admin_seen = 0",
+        ''
+    );
+} catch (Throwable $e) {
+    $pendingMoveOutNoticeCount = 0;
+    $withdrawnNoticeAlertCount = 0;
+}
+
 try {
     $pendingRefundsCount = (int) db_value(
         "SELECT COUNT(*) FROM deposits WHERE status = 'Awaiting Refund'",
@@ -128,6 +158,45 @@ page_header('Admin Dashboard');
                 awaiting your approval.
             </div>
             <a href="payments.php" class="btn btn-warning btn-sm rounded-pill px-3 fw-bold">Review Now</a>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($pendingDepositReqCount > 0): ?>
+        <div class="alert alert-info rounded-4 shadow-sm border-0 p-3 mb-4 d-flex justify-content-between align-items-center"
+            role="alert">
+            <div>
+                <i class="fas fa-vault me-2"></i>
+                <strong>Attention:</strong> There are <strong>
+                    <?php echo $pendingDepositReqCount; ?>
+                </strong> deposit payment
+                request(s) awaiting your approval.
+            </div>
+            <a href="deposits.php" class="btn btn-info btn-sm rounded-pill px-3 fw-bold text-white">Review Now</a>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($pendingMoveOutNoticeCount > 0): ?>
+        <div class="alert alert-warning rounded-4 shadow-sm border-0 p-3 mb-4 d-flex justify-content-between align-items-center"
+            role="alert">
+            <div>
+                <i class="fas fa-door-open me-2"></i>
+                <strong>Attention:</strong> There are <strong><?php echo $pendingMoveOutNoticeCount; ?></strong> pending
+                move-out notice(s) awaiting review.
+            </div>
+            <a href="move_out.php#move-out-notices" class="btn btn-warning btn-sm rounded-pill px-3 fw-bold">Review Now</a>
+        </div>
+    <?php endif; ?>
+
+    <?php if ($withdrawnNoticeAlertCount > 0): ?>
+        <div class="alert alert-secondary rounded-4 shadow-sm border-0 p-3 mb-4 d-flex justify-content-between align-items-center"
+            role="alert">
+            <div>
+                <i class="fas fa-undo me-2"></i>
+                <strong>Notice Withdrawn:</strong> <strong><?php echo $withdrawnNoticeAlertCount; ?></strong> move-out
+                notice withdrawal(s) occurred.
+            </div>
+            <a href="move_out.php#move-out-notices" class="btn btn-secondary btn-sm rounded-pill px-3 fw-bold">View
+                Notices</a>
         </div>
     <?php endif; ?>
 

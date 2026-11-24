@@ -389,18 +389,48 @@ body {
 
 @media (min-width: 993px) {
   body.sidebar-collapsed .sidebar {
-    width: 80px;
+    width: 96px;
   }
 
   body.sidebar-collapsed .main-content {
-    margin-left: 80px;
+    margin-left: 96px;
   }
 
   body.sidebar-collapsed .brand-name,
   body.sidebar-collapsed .menu-group,
-  body.sidebar-collapsed .nav-link span,
   body.sidebar-collapsed .user-details,
+  body.sidebar-collapsed .user-avatar-sm {
+    display: none;
+  }
+
+  body.sidebar-collapsed .nav-link {
+    position: relative;
+  }
+
   body.sidebar-collapsed .nav-link .badge {
+    display: block;
+    position: absolute;
+    top: 6px;
+    right: 14px;
+    margin: 0 !important;
+    padding: 2px 5px !important;
+    font-size: 0.6rem !important;
+    line-height: 1;
+  }
+
+  body.sidebar-collapsed .nav-link {
+    position: relative;
+  }
+
+  body.sidebar-collapsed .nav-link i {
+    transition: transform 0.15s ease;
+  }
+
+  body.sidebar-collapsed .nav-link:hover i {
+    transform: scale(1.25);
+  }
+
+  body.sidebar-collapsed .nav-link span {
     display: none;
   }
 
@@ -422,15 +452,22 @@ body {
 
   body.sidebar-collapsed .nav-link {
     justify-content: center;
-    padding: 11px;
+    padding: 14px;
   }
 
   body.sidebar-collapsed .nav-link i {
     margin-right: 0;
+    font-size: 1.3rem;
+    width: auto;
   }
 
   body.sidebar-collapsed .user-profile-card {
     justify-content: center;
+    padding: 8px;
+  }
+
+  body.sidebar-collapsed .user-profile-card .logout-icon {
+    background: rgba(255, 255, 255, 0.08) !important;
   }
 }
 
@@ -659,4 +696,37 @@ body:has(.auth-card) {
 .maint-req-card:hover {
   transform: translateY(-3px) scale(1.015);
   box-shadow: 0 10px 18px -6px rgba(0, 0, 0, 0.15) !important;
+}
+
+.nav-hover-tooltip {
+  position: fixed;
+  background: #0f172a;
+  color: #fff;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  white-space: nowrap;
+  z-index: 3000;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.15s ease;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.25);
+}
+
+.nav-hover-tooltip.show {
+  opacity: 1;
+  visibility: visible;
+}
+
+.nav-hover-tooltip::before {
+  content: "";
+  position: absolute;
+  left: -5px;
+  top: 50%;
+  transform: translateY(-50%);
+  border-width: 5px 5px 5px 0;
+  border-style: solid;
+  border-color: transparent #0f172a transparent transparent;
 }
