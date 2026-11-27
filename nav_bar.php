@@ -6,7 +6,6 @@ $navHome = $navRole === 'admin'
     : 'tenant_dashboard.php';
 
 $icons = [
-    'Dashboard' => 'fa-th-large',
     'Tenants' => 'fa-users',
     'Properties' => 'fa-building',
     'Leases' => 'fa-file-contract',
@@ -27,6 +26,13 @@ $icons = [
     'Dashboard' => 'fa-home',
     'My Payments' => 'fa-wallet',
     'My Deposit' => 'fa-vault',
+];
+
+$groupIcons = [
+    'Properties' => 'fa-building',
+    'Money' => 'fa-coins',
+    'Operations' => 'fa-sliders-h',
+    'My Home' => 'fa-home',
 ];
 
 $adminMenu = [
@@ -141,34 +147,92 @@ if ($navRole === 'tenant') {
             aria-expanded="true">
             <i class="fas fa-chevron-left"></i>
         </button>
+        <button type="button" class="sidebar-close d-lg-none" id="sidebarClose" aria-label="Close menu">
+            <i class="fas fa-times"></i>
+        </button>
     </div>
 
     <div class="nav-container">
-        <?php foreach ($menu as $group => $items): ?>
-            <div class="menu-group"><?php echo h($group); ?></div>
-            <ul class="nav-list">
-                <?php foreach ($items as $file => $label):
-                    $icon = $icons[$label] ?? 'fa-circle';
-                    ?>
+        <?php foreach ($menu as $group => $items):
+            $isSingle = count($items) === 1;
+            $hasActive = array_key_exists($navActive, $items);
+            $groupBadge = 0;
+            foreach ($items as $file => $label) {
+                $groupBadge += (int) ($navBadges[$file] ?? 0);
+            }
+            $groupSlug = preg_replace('/[^a-z0-9]+/', '-', strtolower($group));
+        ?>
+            <?php if ($isSingle):
+                $file = array_key_first($items);
+                $label = $items[$file];
+                $icon = $icons[$label] ?? 'fa-circle';
+                $badgeCount = (int) ($navBadges[$file] ?? 0);
+            ?>
+                <div class="menu-group"><?php echo h($group); ?></div>
+                <ul class="nav-list">
                     <li class="nav-item">
-                        <a class="nav-link<?php echo $navActive === $file ? ' active' : ''; ?>" href="<?php echo h($file); ?>"
-                            <?php echo $navActive === $file ? 'aria-current="page"' : ''; ?>>
+                        <a class="nav-link<?php echo $navActive === $file ? ' active' : ''; ?>"
+                           href="<?php echo h($file); ?>"
+                           <?php echo $navActive === $file ? 'aria-current="page"' : ''; ?>>
                             <i class="fas <?php echo $icon; ?>"></i>
                             <span><?php echo h($label); ?></span>
-                            <?php if (isset($navBadges[$file])): ?>
-                                <?php
-                                $badgeCount = (int) $navBadges[$file];
-                                $badgeDisplay = $badgeCount > 99 ? '99+' : (string) $badgeCount;
-                                ?>
+                            <?php if ($badgeCount > 0): ?>
                                 <span class="badge bg-danger ms-auto rounded-pill" style="font-size: 0.65rem;"
-                                    aria-label="<?php echo h($badgeCount . ' notifications for ' . $label); ?>">
-                                    <?php echo $badgeDisplay; ?>
+                                      aria-label="<?php echo h($badgeCount . ' notifications for ' . $label); ?>">
+                                    <?php echo $badgeCount > 99 ? '99+' : $badgeCount; ?>
                                 </span>
                             <?php endif; ?>
                         </a>
                     </li>
-                <?php endforeach; ?>
-            </ul>
+                </ul>
+            <?php else: ?>
+                <div class="nav-dropdown<?php echo $hasActive ? ' is-open' : ''; ?>" data-group="<?php echo h($groupSlug); ?>">
+                    <button type="button"
+                            class="nav-dropdown-toggle<?php echo $hasActive ? ' has-active' : ''; ?>"
+                            aria-expanded="<?php echo $hasActive ? 'true' : 'false'; ?>"
+                            aria-controls="nav-panel-<?php echo h($groupSlug); ?>">
+                        <?php $groupIcon = $groupIcons[$group] ?? 'fa-folder'; ?>
+                        <i class="fas <?php echo h($groupIcon); ?> nav-group-icon"></i>
+                        <span class="nav-dropdown-label"><?php echo h($group); ?></span>
+                        <?php if ($groupBadge > 0): ?>
+                            <span class="badge bg-danger rounded-pill nav-group-badge"
+                                  aria-label="<?php echo h($groupBadge . ' notifications in ' . $group); ?>">
+                                <?php echo $groupBadge > 99 ? '99+' : $groupBadge; ?>
+                            </span>
+                        <?php endif; ?>
+                        <i class="fas fa-chevron-down nav-caret"></i>
+                    </button>
+                    <div class="nav-collapse" id="nav-panel-<?php echo h($groupSlug); ?>" role="menu" aria-hidden="<?php echo $hasActive ? 'false' : 'true'; ?>">
+                    <div class="nav-flyout-header">
+                        <?php echo h($group); ?>
+                        <?php if ($groupBadge > 0): ?>
+                            <span class="badge bg-danger rounded-pill"><?php echo $groupBadge > 99 ? '99+' : $groupBadge; ?></span>
+                        <?php endif; ?>
+                    </div>    
+                    <ul class="nav-list nav-sublist">
+                            <?php foreach ($items as $file => $label):
+                                $icon = $icons[$label] ?? 'fa-circle';
+                                $badgeCount = (int) ($navBadges[$file] ?? 0);
+                            ?>
+                                <li class="nav-item">
+                                    <a class="nav-link<?php echo $navActive === $file ? ' active' : ''; ?>"
+                                       href="<?php echo h($file); ?>"
+                                       <?php echo $navActive === $file ? 'aria-current="page"' : ''; ?>>
+                                        <i class="fas <?php echo $icon; ?>"></i>
+                                        <span><?php echo h($label); ?></span>
+                                        <?php if ($badgeCount > 0): ?>
+                                            <span class="badge bg-danger ms-auto rounded-pill" style="font-size: 0.65rem;"
+                                                  aria-label="<?php echo h($badgeCount . ' notifications for ' . $label); ?>">
+                                                <?php echo $badgeCount > 99 ? '99+' : $badgeCount; ?>
+                                            </span>
+                                        <?php endif; ?>
+                                    </a>
+                                </li>
+                            <?php endforeach; ?>
+                        </ul>
+                    </div>
+                </div>
+            <?php endif; ?>
         <?php endforeach; ?>
     </div>
 
@@ -216,6 +280,7 @@ if ($navRole === 'tenant') {
 
             link.addEventListener('mouseenter', function () {
                 if (!document.body.classList.contains('sidebar-collapsed')) return;
+                if (link.closest('.flyout-open')) return;
 
                 var rect = link.getBoundingClientRect();
                 navTooltip.textContent = label.textContent;
@@ -228,6 +293,108 @@ if ($navRole === 'tenant') {
             link.addEventListener('mouseleave', function () {
                 navTooltip.classList.remove('show');
             });
+        });
+
+        function closeCollapsedFlyouts(exceptGroup) {
+            document.querySelectorAll('.nav-dropdown.flyout-open').forEach(function (openGroup) {
+                if (openGroup !== exceptGroup) {
+                    openGroup.classList.remove('flyout-open');
+                    var t = openGroup.querySelector('.nav-dropdown-toggle');
+                    if (t) t.setAttribute('aria-expanded', 'false');
+                    var p = openGroup.querySelector('.nav-collapse');
+                    if (p) p.setAttribute('aria-hidden', 'true');
+                }
+            });
+        }
+
+        document.querySelectorAll('.nav-dropdown-toggle').forEach(function (btn) {
+            var groupLabel = btn.querySelector('.nav-dropdown-label');
+
+            btn.addEventListener('mouseenter', function () {
+                if (!document.body.classList.contains('sidebar-collapsed') || !groupLabel) return;
+                var group = btn.closest('.nav-dropdown');
+                if (group && group.classList.contains('flyout-open')) return;
+
+                var rect = btn.getBoundingClientRect();
+                navTooltip.textContent = groupLabel.textContent.trim();
+                navTooltip.style.top = (rect.top + rect.height / 2) + 'px';
+                navTooltip.style.left = (rect.right + 10) + 'px';
+                navTooltip.style.transform = 'translateY(-50%)';
+                navTooltip.classList.add('show');
+            });
+
+            btn.addEventListener('mouseleave', function () {
+                navTooltip.classList.remove('show');
+            });
+
+            btn.addEventListener('click', function (e) {
+                e.stopPropagation();
+                var group = btn.closest('.nav-dropdown');
+                if (!group) return;
+
+                if (document.body.classList.contains('sidebar-collapsed')) {
+                    navTooltip.classList.remove('show');
+                    var panel = group.querySelector('.nav-collapse');
+                    var rect = btn.getBoundingClientRect();
+                    var willOpen = !group.classList.contains('flyout-open');
+
+                    closeCollapsedFlyouts(group);
+                    group.classList.toggle('flyout-open', willOpen);
+                    btn.setAttribute('aria-expanded', String(willOpen));
+                    if (panel) panel.setAttribute('aria-hidden', String(!willOpen));
+
+                    if (willOpen && panel) {
+                        var panelHeight = panel.offsetHeight || 240;
+                        var maxTop = window.innerHeight - panelHeight - 12;
+                        var safeTop = Math.max(12, Math.min(rect.top, maxTop));
+                        panel.style.top = safeTop + 'px';
+                    }
+                    return;
+                }
+
+                var isOpen = group.classList.toggle('is-open');
+                btn.setAttribute('aria-expanded', String(isOpen));
+                var panel2 = group.querySelector('.nav-collapse');
+                if (panel2) panel2.setAttribute('aria-hidden', String(!isOpen));
+            });
+        });
+
+                    document.querySelectorAll('.nav-dropdown').forEach(function (group) {
+                        var btn = group.querySelector('.nav-dropdown-toggle');
+                        var panel = group.querySelector('.nav-collapse');
+                        var closeTimer = null;
+
+                        group.addEventListener('mouseenter', function () {
+                            if (!document.body.classList.contains('sidebar-collapsed')) return;
+                            clearTimeout(closeTimer);
+                            navTooltip.classList.remove('show');
+
+                            var rect = btn.getBoundingClientRect();
+                            closeCollapsedFlyouts(group);
+                            group.classList.add('flyout-open');
+                            btn.setAttribute('aria-expanded', 'true');
+                            panel.setAttribute('aria-hidden', 'false');
+
+                            var panelHeight = panel.offsetHeight || 240;
+                            var maxTop = window.innerHeight - panelHeight - 12;
+                            var safeTop = Math.max(12, Math.min(rect.top, maxTop));
+                            panel.style.top = safeTop + 'px';
+                        });
+
+                        group.addEventListener('mouseleave', function () {
+                            if (!document.body.classList.contains('sidebar-collapsed')) return;
+                            closeTimer = setTimeout(function () {
+                                group.classList.remove('flyout-open');
+                                btn.setAttribute('aria-expanded', 'false');
+                                panel.setAttribute('aria-hidden', 'true');
+                            }, 150);
+                        });
+                    });
+
+        document.addEventListener('click', function (e) {
+            if (!e.target.closest('.nav-dropdown')) {
+                closeCollapsedFlyouts(null);
+            }
         });
 
         var sidebar = document.getElementById('sidebarNav');
@@ -279,10 +446,20 @@ if ($navRole === 'tenant') {
 
         backdrop.addEventListener('click', closeSidebar);
 
-        document.addEventListener('keydown', function (event) {
-            if (!sidebar.classList.contains('sidebar-open')) return;
+        var closeButton = document.getElementById('sidebarClose');
+            if (closeButton) {
+                closeButton.addEventListener('click', closeSidebar);
+            }
 
+        document.addEventListener('keydown', function (event) {
             if (event.key === 'Escape') {
+                closeCollapsedFlyouts(null);
+                document.querySelectorAll('.nav-dropdown.is-open').forEach(function (g) {
+                    g.classList.remove('is-open');
+                    var t = g.querySelector('.nav-dropdown-toggle');
+                    if (t) t.setAttribute('aria-expanded', 'false');
+                });
+                if (!sidebar.classList.contains('sidebar-open')) return;
                 closeSidebar();
                 return;
             }
