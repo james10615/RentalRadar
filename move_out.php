@@ -207,7 +207,8 @@ $moveOutNotices = db_all(
      JOIN users u ON u.id_number = n.tenant_id
      JOIN properties p ON p.id = n.property_id
      WHERE n.intended_move_out_date >= CURRENT_DATE() OR n.status = 'Pending'
-     ORDER BY COALESCE(n.reviewed_at, n.created_at) DESC,
+     ORDER BY (n.status = 'Pending') DESC,
+              COALESCE(n.reviewed_at, n.created_at) DESC,
               n.id DESC"
 );
 $pendingNoticeCount = count(array_filter($moveOutNotices, fn($n) => $n['status'] === 'Pending'));
