@@ -154,7 +154,7 @@ if ($navRole === 'tenant') {
 
     <div class="nav-container">
         <?php foreach ($menu as $group => $items):
-            $isSingle = count($items) === 1;
+            $isSingle = count($items) === 1 || $navRole === 'tenant';
             $hasActive = array_key_exists($navActive, $items);
             $groupBadge = 0;
             foreach ($items as $file => $label) {
@@ -162,28 +162,28 @@ if ($navRole === 'tenant') {
             }
             $groupSlug = preg_replace('/[^a-z0-9]+/', '-', strtolower($group));
         ?>
-            <?php if ($isSingle):
-                $file = array_key_first($items);
-                $label = $items[$file];
-                $icon = $icons[$label] ?? 'fa-circle';
-                $badgeCount = (int) ($navBadges[$file] ?? 0);
-            ?>
+                        <?php if ($isSingle): ?>
                 <div class="menu-group"><?php echo h($group); ?></div>
                 <ul class="nav-list">
-                    <li class="nav-item">
-                        <a class="nav-link<?php echo $navActive === $file ? ' active' : ''; ?>"
-                           href="<?php echo h($file); ?>"
-                           <?php echo $navActive === $file ? 'aria-current="page"' : ''; ?>>
-                            <i class="fas <?php echo $icon; ?>"></i>
-                            <span><?php echo h($label); ?></span>
-                            <?php if ($badgeCount > 0): ?>
-                                <span class="badge bg-danger ms-auto rounded-pill" style="font-size: 0.65rem;"
-                                      aria-label="<?php echo h($badgeCount . ' notifications for ' . $label); ?>">
-                                    <?php echo $badgeCount > 99 ? '99+' : $badgeCount; ?>
-                                </span>
-                            <?php endif; ?>
-                        </a>
-                    </li>
+                    <?php foreach ($items as $file => $label):
+                        $icon = $icons[$label] ?? 'fa-circle';
+                        $badgeCount = (int) ($navBadges[$file] ?? 0);
+                    ?>
+                        <li class="nav-item">
+                            <a class="nav-link<?php echo $navActive === $file ? ' active' : ''; ?>"
+                               href="<?php echo h($file); ?>"
+                               <?php echo $navActive === $file ? 'aria-current="page"' : ''; ?>>
+                                <i class="fas <?php echo $icon; ?>"></i>
+                                <span><?php echo h($label); ?></span>
+                                <?php if ($badgeCount > 0): ?>
+                                    <span class="badge bg-danger ms-auto rounded-pill" style="font-size: 0.65rem;"
+                                          aria-label="<?php echo h($badgeCount . ' notifications for ' . $label); ?>">
+                                        <?php echo $badgeCount > 99 ? '99+' : $badgeCount; ?>
+                                    </span>
+                                <?php endif; ?>
+                            </a>
+                        </li>
+                    <?php endforeach; ?>
                 </ul>
             <?php else: ?>
                 <div class="nav-dropdown<?php echo $hasActive ? ' is-open' : ''; ?>" data-group="<?php echo h($groupSlug); ?>">
@@ -246,13 +246,30 @@ if ($navRole === 'tenant') {
                 <span class="user-role"><?php echo h(ucfirst($navRole)); ?> Account</span>
             </div>
 
-            <form action="logout.php" method="post" class="m-0">
+            <form id="logoutForm" action="logout.php" method="post" class="m-0">
                 <?php echo csrf_field(); ?>
-                <button type="submit" class="logout-icon border-0 bg-transparent" data-bs-toggle="tooltip"
+                <button type="button" id="logoutTrigger" class="logout-icon border-0 bg-transparent" data-bs-toggle="tooltip"
                     data-bs-placement="top" title="Log Out" aria-label="Log Out">
                     <i class="fas fa-sign-out-alt"></i>
                 </button>
             </form>
+        </div>
+    </div>
+</div>
+
+<div class="logout-modal-overlay" id="logoutModalOverlay">
+    <div class="logout-modal-card" role="dialog" aria-modal="true" aria-labelledby="logoutModalTitle">
+        <button type="button" class="logout-modal-close" id="logoutModalClose" aria-label="Close">
+            <i class="fas fa-times"></i>
+        </button>
+        <div class="logout-modal-icon">
+            <i class="fas fa-right-from-bracket"></i>
+        </div>
+        <div class="logout-modal-title" id="logoutModalTitle">Log out</div>
+        <div class="logout-modal-subtitle">Are you sure you want to log out?</div>
+        <div class="logout-modal-actions">
+            <button type="button" class="btn logout-modal-cancel" id="logoutModalCancel">Cancel</button>
+            <button type="button" class="btn btn-danger" id="logoutModalConfirm">Log out</button>
         </div>
     </div>
 </div>
@@ -273,6 +290,28 @@ if ($navRole === 'tenant') {
         var navTooltip = document.createElement('div');
         navTooltip.className = 'nav-hover-tooltip';
         document.body.appendChild(navTooltip);
+
+                var logoutTrigger = document.getElementById('logoutTrigger');
+        var logoutOverlay = document.getElementById('logoutModalOverlay');
+        var logoutCancel = document.getElementById('logoutModalCancel');
+        var logoutClose = document.getElementById('logoutModalClose');
+        var logoutConfirm = document.getElementById('logoutModalConfirm');
+        var logoutForm = document.getElementById('logoutForm');
+
+        function openLogoutModal() { logoutOverlay.classList.add('show'); }
+        function closeLogoutModal() { logoutOverlay.classList.remove('show'); }
+
+        if (logoutTrigger) logoutTrigger.addEventListener('click', openLogoutModal);
+        if (logoutCancel) logoutCancel.addEventListener('click', closeLogoutModal);
+        if (logoutClose) logoutClose.addEventListener('click', closeLogoutModal);
+        if (logoutOverlay) {
+            logoutOverlay.addEventListener('click', function (e) {
+                if (e.target === logoutOverlay) closeLogoutModal();
+            });
+        }
+        if (logoutConfirm) {
+            logoutConfirm.addEventListener('click', function () { logoutForm.submit(); });
+        }
 
         document.querySelectorAll('.sidebar .nav-link').forEach(function (link) {
             var label = link.querySelector('span:not(.badge)');

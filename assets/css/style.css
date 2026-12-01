@@ -7,7 +7,7 @@ body {
 }
 
 .main-content {
-  margin-left: 220px;
+  margin-left: 244px;
   padding: 0 30px 30px 30px;
 }
 
@@ -198,7 +198,8 @@ body {
 }
 
 .sidebar {
-  height: 100vh;
+  height: calc(100vh - 24px);
+  margin: 12px;
   background: linear-gradient(180deg, #0f172a 0%, #172554 100%);
   color: #fff;
   position: fixed;
@@ -209,40 +210,55 @@ body {
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 20px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
   box-shadow: 8px 0 24px rgba(15, 23, 42, 0.08);
 }
 
 .sidebar-header {
-  padding: 20px 16px 20px 24px;
+  padding: 18px 12px 18px 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  gap: 8px;
 }
 
 .sidebar-collapse {
-  width: 32px;
-  height: 32px;
-  border: 0;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.08);
-  color: #cbd5e1;
+  width: 28px;
+  height: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.05);
+  color: #e2e8f0;
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.7rem;
 }
 
 .sidebar-collapse:hover {
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(255, 255, 255, 0.12);
   color: #fff;
 }
 
 .brand-logo {
-  font-size: 1.5rem;
+  font-size: 1.25rem;
   font-weight: 800;
   letter-spacing: -0.5px;
   color: #fff;
   text-decoration: none;
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.brand-logo .brand-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sidebar .menu-group {
@@ -291,35 +307,32 @@ body {
 }
 
 .sidebar .nav-link.active i {
-  color: #93c5fd;
+  color: #60a5fa;
 }
 
 .sidebar .nav-link.active {
   color: #fff;
-  background: linear-gradient(
-    90deg,
-    rgba(59, 130, 246, 0.28) 0%,
-    rgba(59, 130, 246, 0.1) 100%
-  );
-  box-shadow: inset 3px 0 0 #60a5fa;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
   font-weight: 600;
 }
 
 .nav-dropdown {
-  margin: 8px 12px 0;
+  margin: 2px 12px 0;
 }
 
 .nav-dropdown-toggle {
   width: 100%;
   background: transparent;
   border: 0;
-  color: #94a3b8;
-  padding: 16px 24px 10px 16px;
+  color: #e2e8f0;
+  padding: 10px 16px 8px 16px;
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 1rem;
-  font-weight: 700;
+  font-size: 0.9rem;
+  font-weight: 500;
   text-transform: none;
   letter-spacing: 0;
   cursor: pointer;
@@ -360,6 +373,10 @@ body {
 .nav-group-badge {
   font-size: 0.62rem;
   padding: 2px 6px;
+}
+
+body:not(.sidebar-collapsed) .nav-dropdown.is-open .nav-group-badge {
+  display: none;
 }
 
 .nav-dropdown-toggle.has-active .nav-group-badge,
@@ -424,7 +441,6 @@ body {
 .sidebar-footer {
   margin-top: auto;
   padding: 15px;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
 }
 
 .user-profile-card {
@@ -468,6 +484,9 @@ body {
   font-size: 0.8rem;
   font-weight: 600;
   color: #f1f5f9;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .user-role {
@@ -503,11 +522,11 @@ body {
 
 @media (min-width: 993px) {
   body.sidebar-collapsed .sidebar {
-    width: 96px;
+    width: 76px;
   }
 
   body.sidebar-collapsed .main-content {
-    margin-left: 96px;
+    margin-left: 100px;
   }
 
   body.sidebar-collapsed .brand-name,
@@ -550,6 +569,9 @@ body {
 
   body.sidebar-collapsed .sidebar-header {
     padding: 20px 12px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 14px;
   }
 
   body.sidebar-collapsed .brand-logo {
@@ -558,10 +580,11 @@ body {
 
   body.sidebar-collapsed .brand-logo i {
     margin: 0 !important;
+    font-size: 1.8rem;
   }
 
   body.sidebar-collapsed .sidebar-collapse {
-    margin-left: auto;
+    margin-left: 0;
   }
 
   body.sidebar-collapsed .nav-link {
@@ -586,13 +609,9 @@ body {
   }
 
   body.sidebar-collapsed .nav-dropdown-toggle.has-active {
-    background: linear-gradient(
-      90deg,
-      rgba(59, 130, 246, 0.28) 0%,
-      rgba(59, 130, 246, 0.1) 100%
-    );
-    box-shadow: inset 3px 0 0 #60a5fa;
-    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.14);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+    border-radius: 999px;
     font-weight: 600;
   }
 
@@ -639,7 +658,7 @@ body {
   body.sidebar-collapsed .nav-dropdown.is-open .nav-collapse {
     display: block;
     position: fixed;
-    left: 96px;
+    left: 88px;
     min-width: 210px;
     max-height: calc(100vh - 24px);
     overflow-y: auto;
@@ -1018,4 +1037,93 @@ body:has(.auth-card) {
   border-width: 5px 5px 5px 0;
   border-style: solid;
   border-color: transparent #0f172a transparent transparent;
+}
+
+.logout-modal-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.5);
+  z-index: 3000;
+  align-items: center;
+  justify-content: center;
+}
+
+.logout-modal-overlay.show {
+  display: flex;
+}
+
+.logout-modal-card {
+  background: linear-gradient(180deg, #0f172a 0%, #172554 100%);
+  color: #fff;
+  width: 100%;
+  max-width: 360px;
+  border-radius: 20px;
+  padding: 32px 28px;
+  text-align: center;
+  position: relative;
+  box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.3);
+}
+
+.logout-modal-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  background: transparent;
+  border: 0;
+  color: #cbd5e1;
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.logout-modal-close:hover {
+  color: #fff;
+}
+
+.logout-modal-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 14px;
+  background: rgba(239, 68, 68, 0.15);
+  color: #ef4444;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.4rem;
+  margin-bottom: 16px;
+}
+
+.logout-modal-title {
+  font-size: 1.3rem;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.logout-modal-subtitle {
+  color: #cbd5e1;
+  font-size: 0.9rem;
+  margin-bottom: 24px;
+}
+
+.logout-modal-actions {
+  display: flex;
+  gap: 12px;
+}
+
+.logout-modal-actions .btn {
+  flex: 1;
+  border-radius: 999px;
+  padding: 10px;
+  font-weight: 600;
+}
+
+.logout-modal-cancel {
+  background: transparent;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: #fff;
+}
+
+.logout-modal-cancel:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
 }
