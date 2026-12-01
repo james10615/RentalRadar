@@ -7,7 +7,7 @@ body {
 }
 
 .main-content {
-  margin-left: 244px;
+  margin-left: 232px;
   padding: 0 30px 30px 30px;
 }
 
@@ -526,7 +526,7 @@ body:not(.sidebar-collapsed) .nav-dropdown.is-open .nav-group-badge {
   }
 
   body.sidebar-collapsed .main-content {
-    margin-left: 100px;
+    margin-left: 92px;
   }
 
   body.sidebar-collapsed .brand-name,
@@ -899,7 +899,7 @@ body:has(.auth-card) {
 
 .auth-card .btn-primary {
   padding: 12px;
-  border-radius: 12px;
+  border-radius: 999px;
   font-weight: 600;
   font-size: 1rem;
   width: 100%;
@@ -1126,4 +1126,193 @@ body:has(.auth-card) {
 .logout-modal-cancel:hover {
   background: rgba(255, 255, 255, 0.08);
   color: #fff;
+}
+
+/* ===== Pill Buttons ===== */
+.btn {
+  border-radius: 999px;
+  font-weight: 600;
+  border: none;
+  padding: 9px 20px;
+  transition: all 0.18s ease;
+  box-shadow: none !important;
+}
+.btn:focus {
+  box-shadow: none !important;
+}
+.btn:active {
+  transform: scale(0.97);
+}
+.btn-sm {
+  padding: 6px 14px;
+}
+
+/* Soft (tint) variants — fill solid + white text on hover, darker on click */
+.btn-primary,
+.btn-add {
+  background: #eff6ff;
+  color: #0d6efd;
+  border: 1.5px solid #0d6efd;
+}
+.btn-primary:hover,
+.btn-add:hover {
+  background: #0d6efd;
+  color: #fff;
+  border-color: #0d6efd;
+}
+.btn-primary:active,
+.btn-add:active {
+  background: #0b5ed7 !important;
+  color: #fff;
+  border-color: #0b5ed7;
+}
+
+.btn-secondary {
+  background: #f1f5f9;
+  color: #475569;
+}
+.btn-secondary:hover {
+  background: #475569;
+  color: #fff;
+}
+.btn-secondary:active {
+  background: #334155 !important;
+  color: #fff;
+}
+
+.btn-success {
+  background: #dcfce7;
+  color: #166534;
+}
+.btn-success:hover {
+  background: #16a34a;
+  color: #fff;
+}
+.btn-success:active {
+  background: #15803d !important;
+  color: #fff;
+}
+
+.btn-danger {
+  background: #fee2e2;
+  color: #991b1b;
+}
+.btn-danger:hover {
+  background: #dc3545;
+  color: #fff;
+}
+.btn-danger:active {
+  background: #b02a37 !important;
+  color: #fff;
+}
+
+.btn-warning {
+  background: #fef9c3;
+  color: #854d0e;
+}
+.btn-warning:hover {
+  background: #d97706;
+  color: #fff;
+}
+.btn-warning:active {
+  background: #b45309 !important;
+  color: #fff;
+}
+
+.btn-light {
+  background: #fff;
+  color: #475569;
+  border: 1px solid #e2e8f0;
+}
+.btn-light:hover {
+  background: #f1f5f9;
+  color: #334155;
+}
+.btn-light:active {
+  background: #e2e8f0 !important;
+}
+
+/* Outline variants — white bg + colored border/text, fill solid on hover */
+.btn-outline-primary,
+.btn-outline-secondary,
+.btn-outline-success,
+.btn-outline-danger,
+.btn-outline-warning {
+  background: #fff;
+  border: 1.5px solid currentColor;
+}
+.btn-outline-primary {
+  color: #0d6efd;
+}
+.btn-outline-secondary {
+  color: #475569;
+}
+.btn-outline-success {
+  color: #166534;
+}
+.btn-outline-danger {
+  color: #991b1b;
+}
+.btn-outline-warning {
+  color: #854d0e;
+}
+
+.btn-outline-primary:hover {
+  background: #0d6efd;
+  color: #fff;
+}
+.btn-outline-secondary:hover {
+  background: #475569;
+  color: #fff;
+}
+.btn-outline-success:hover {
+  background: #16a34a;
+  color: #fff;
+  border-color: #16a34a;
+}
+.btn-outline-danger:hover {
+  background: #dc3545;
+  color: #fff;
+  border-color: #dc3545;
+}
+.btn-outline-warning:hover {
+  background: #d97706;
+  color: #fff;
+  border-color: #d97706;
+}
+
+.btn-outline-primary:active {
+  background: #0b5ed7 !important;
+  color: #fff;
+}
+.btn-outline-secondary:active {
+  background: #334155 !important;
+  color: #fff;
+}
+.btn-outline-success:active {
+  background: #15803d !important;
+  color: #fff;
+}
+.btn-outline-danger:active {
+  background: #b02a37 !important;
+  color: #fff;
+}
+.btn-outline-warning:active {
+  background: #b45309 !important;
+  color: #fff;
+}
+
+/* Keep the password-eye-toggle button square on its attached side */
+.input-group > .btn-outline-secondary {
+  background: #fff !important;
+  color: #475569 !important;
+  border: 1px solid #e2e8f0 !important;
+  border-left: none !important;
+  border-top-right-radius: 12px !important;
+  border-bottom-right-radius: 12px !important;
+}
+.input-group > .btn-outline-secondary:hover,
+.input-group > .btn-outline-secondary:active {
+  background: #f1f5f9 !important;
+  color: #334155 !important;
 }

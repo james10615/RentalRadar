@@ -154,7 +154,7 @@ page_header('', $extraStyle);
             <h4 class="mb-0 fw-bold" style="color: #0f172a;">Expenses</h4>
             <p class="text-muted small mb-0">Track property costs and see your real net income.</p>
         </div>
-        <button type="button" class="btn btn-primary px-4 py-2 rounded-3 fw-semibold" data-bs-toggle="modal" data-bs-target="#addExpenseModal">
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addExpenseModal">
             <i class="fas fa-plus me-2"></i>Add Expense
         </button>
     </div>

@@ -77,7 +77,7 @@ page_header('');
             </div>
         </div>
         <a href="?<?php echo h(http_build_query(array_merge($_GET, ['export' => 'csv']))); ?>"
-            class="btn btn-outline-success px-4 py-2 rounded-3 fw-semibold">
+            class="btn btn-outline-success">
             <i class="fas fa-download me-2"></i>Export CSV
         </a>
     </div>

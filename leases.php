@@ -87,7 +87,7 @@ page_header('');
             <h4 class="mb-0 fw-bold" style="color: #0f172a;">Lease Agreements</h4>
             <p class="text-muted small mb-0">Monitor active tenancies, payment progress, and lease expirations.</p>
         </div>
-        <a href="rent_out.php" class="btn btn-primary px-4 py-2 rounded-3 fw-semibold">
+        <a href="rent_out.php" class="btn btn-primary">
             <i class="fas fa-file-signature me-2"></i>Rent Out Property
         </a>
     </div>
