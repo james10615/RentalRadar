@@ -1209,6 +1209,7 @@ body:has(.auth-card) {
 .btn-warning {
   background: #fef9c3;
   color: #854d0e;
+  border: 1.5px solid #b45309;
 }
 .btn-warning:hover {
   background: #d97706;
