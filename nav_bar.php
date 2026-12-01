@@ -7,7 +7,7 @@ $navHome = $navRole === 'admin'
 
 $icons = [
     'Tenants' => 'fa-users',
-    'Properties' => 'fa-building',
+    'All Properties' => 'fa-list-ul',
     'Leases' => 'fa-file-contract',
     'Rent Out' => 'fa-key',
     'Move Out' => 'fa-door-open',
@@ -38,7 +38,7 @@ $groupIcons = [
 $adminMenu = [
     'Overview' => ['admin_dashboard.php' => 'Dashboard'],
     'People' => ['tenant_registration.php' => 'Tenants'],
-    'Properties' => ['properties.php' => 'Properties', 'leases.php' => 'Leases', 'rent_out.php' => 'Rent Out', 'move_out.php' => 'Move Out'],
+        'Properties' => ['properties.php' => 'All Properties', 'leases.php' => 'Leases', 'rent_out.php' => 'Rent Out', 'move_out.php' => 'Move Out'],
     'Money' => [
         'payments.php' => 'Payments',
         'arrears.php' => 'Arrears',
@@ -162,7 +162,7 @@ if ($navRole === 'tenant') {
             }
             $groupSlug = preg_replace('/[^a-z0-9]+/', '-', strtolower($group));
         ?>
-                        <?php if ($isSingle): ?>
+            <?php if ($isSingle): ?>
                 <div class="menu-group"><?php echo h($group); ?></div>
                 <ul class="nav-list">
                     <?php foreach ($items as $file => $label):

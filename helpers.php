@@ -203,12 +203,6 @@ function flash_exception($e, $prefix = '')
 }
 
 
-/**
- * Queue a message.
- *  - $target 'general'  -> shown as a toast on the next page render.
- *  - $target <modalId>  -> legacy: shown as an inline alert inside that modal (render_modal_flash).
- *  - $sticky = true     -> the toast does not auto-hide (use for anything the user must copy).
- */
 function flash($type, $msg, $target = 'general', $sticky = false)
 {
     if ($target === 'general') {
@@ -219,19 +213,13 @@ function flash($type, $msg, $target = 'general', $sticky = false)
     }
 }
 
-/**
- * Toast that also re-opens a modal, so the form stays open with the user's values after an error.
- */
+
 function flash_reopen($type, $msg, $modalId)
 {
     flash($type, $msg);
     $_SESSION['reopen_modal'] = $modalId;
 }
 
-/**
- * Renders queued messages as Bootstrap toasts (top right, auto-hide).
- * The toasts are shown by toast_init_js(), which the page/auth footers output.
- */
 function render_flash()
 {
     if (empty($_SESSION['flash']))

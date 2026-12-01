@@ -214,7 +214,7 @@ page_header('');
         <?php if (count($candidates) > 0): ?>
             <form method="POST" action="reminders.php" onsubmit="return confirm('Send reminders to all eligible tenants now?');">
                 <?php echo csrf_field(); ?>
-                <button type="submit" name="send_bulk" class="btn btn-primary px-4 py-2 rounded-3 fw-semibold">
+                <button type="submit" name="send_bulk" class="btn btn-primary">
                     <i class="fas fa-paper-plane me-2"></i>Send All Eligible
                 </button>
             </form>
