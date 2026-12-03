@@ -31,7 +31,7 @@ $attempts = db_all(
 function attempt_label($idNumber)
 {
     if (strpos((string) $idNumber, 'reset:') === 0) {
-        return 'Password reset: ' . substr($idNumber, 6);
+        return 'Password reset: ' . h(substr($idNumber, 6));
     }
     if ($idNumber === 'register:first_admin') {
         return 'First-admin registration';

@@ -16,14 +16,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['make_payment'])) {
     $remarks = trim((string) ($_POST['remarks'] ?? ''));
     $remarks = $remarks === '' ? null : substr($remarks, 0, 255);
 
-    if ($paymentDate === '')
+    if ($paymentDate === '') {
         $paymentDate = $today;
+    }
 
     try {
-        if ($propertyId <= 0)
+        if ($propertyId <= 0) {
             throw new UserError('Property not found.');
-        if ($amount <= 0)
+        }
+        if ($amount <= 0) {
             throw new UserError('Amount must be above 0.');
+        }
 
         $result = db_transaction(function () use ($propertyId, $amount, $taxRate, $method, $reference, $paymentDate, $remarks) {
             return record_payment($propertyId, $amount, $taxRate, $method, $reference, $paymentDate, $remarks);
@@ -69,6 +72,13 @@ $notifications = db_all(
     [$me]
 );
 
+$newPaymentIds = [];
+foreach ($notifications as $n) {
+    if ($n['type'] === 'payment_approved' && preg_match('/id=(\d+)/', (string) $n['link'], $m)) {
+        $newPaymentIds[] = (int) $m[1];
+    }
+}
+
 if ($property) {
     $arrears = compute_arrears([
         'rent_due_date' => $property['rent_due_date'],
@@ -78,10 +88,11 @@ if ($property) {
     ], $today);
 
     $recentPayments = db_all(
-        "SELECT p.amount_paid, p.payment_status, r.created_at, r.id as receipt_id, r.received_by
-         FROM payments p 
+        "SELECT p.amount_paid, p.payment_status, r.created_at, r.id AS receipt_id, r.received_by,
+                r.status AS receipt_status, r.remarks AS receipt_remarks
+         FROM payments p
          JOIN receipts r ON p.receipt_id = r.id
-         WHERE p.lease_id = ? 
+         WHERE p.lease_id = ?
          ORDER BY r.created_at DESC LIMIT 4",
         'i',
         [$property['lease_id']]
@@ -91,11 +102,8 @@ if ($property) {
     $arrears = null;
 }
 
-
-
-
-
 page_header('');
+$highlightId = clean($_GET['highlight'] ?? '');
 ?>
 
 <div class="container-fluid px-0">
@@ -129,8 +137,24 @@ page_header('');
                     <?php echo date('d M Y, H:i', strtotime($n['created_at'])); ?>
                 </div>
             </div>
-            <?php if (!empty($n['link'])): ?>
-                <a href="<?php echo h($n['link']); ?>"
+            <?php if (!empty($n['link'])):
+                $viewHref = $n['link'];
+                if (in_array($n['type'], ['payment_approved', 'payment_declined'], true)) {
+                    $rid = 0;
+                    if (preg_match('/id=(\d+)/', (string) $n['link'], $m)) {
+                        $rid = (int) $m[1];
+                    }
+                    $inRecent = $rid > 0 && in_array($rid, array_map('intval', array_column($recentPayments, 'receipt_id')), true);
+                    if ($inRecent) {
+                        $viewHref = 'tenant_dashboard.php?highlight=pay-' . $rid . '#recent-payments-section';
+                    } elseif ($rid > 0) {
+                        $viewHref = 'tenant_payments.php?highlight=pay-' . $rid;
+                    } else {
+                        $viewHref = 'tenant_dashboard.php#recent-payments-section';
+                    }
+                }
+                ?>
+                <a href="<?php echo h($viewHref); ?>"
                     class="btn btn-sm btn-outline-<?php echo $color; ?> rounded-pill px-3 me-2">View</a>
             <?php endif; ?>
             <form method="POST" action="tenant_dashboard.php" class="d-inline">
@@ -140,7 +164,6 @@ page_header('');
             </form>
         </div>
     <?php endforeach; ?>
-
 
     <?php if (!$property): ?>
         <div class="card detail-card text-center py-5">
@@ -154,8 +177,7 @@ page_header('');
 
         <div class="row mb-4">
             <div class="col-12">
-                <?php
-                if ($arrears['owed'] > 0.004): ?>
+                <?php if ($arrears['owed'] > 0.004): ?>
                     <div class="alert alert-danger rounded-4 shadow-sm border-0 p-4 mb-3 d-flex align-items-center"
                         role="alert">
                         <i class="fas fa-exclamation-triangle fa-2x me-3"></i>
@@ -196,11 +218,9 @@ page_header('');
             </div>
         </div>
 
-
-
         <div class="row g-4 mb-5">
             <div class="col-md-4">
-                <div class="card tenant-kpi p-3">
+                <div class="card tenant-kpi p-3 h-100">
                     <div class="card-body">
                         <div class="kpi-icon bg-primary text-white"><i class="fas fa-wallet"></i></div>
                         <div class="kpi-label">Current Balance</div>
@@ -212,16 +232,24 @@ page_header('');
                 </div>
             </div>
             <div class="col-md-4">
-                <div class="card tenant-kpi p-3">
+                <div class="card tenant-kpi p-3 h-100">
                     <div class="card-body">
                         <div class="kpi-icon bg-warning text-dark"><i class="fas fa-calendar-check"></i></div>
                         <div class="kpi-label">Next Payment Due</div>
                         <div class="kpi-value"><?php echo fmt_date($arrears['next_due']); ?></div>
+                        <?php
+                        $monthsUnpaid = $property['monthly_rent'] > 0
+                            ? (int) ceil($arrears['owed'] / $property['monthly_rent'])
+                            : 0;
+                        ?>
+                        <div class="small text-danger fw-bold mt-1" style="min-height:1.2em;">
+                            <?php echo $monthsUnpaid > 1 ? $monthsUnpaid . ' months unpaid' : ''; ?>
+                        </div>
                     </div>
                 </div>
             </div>
             <div class="col-md-4">
-                <div class="card tenant-kpi p-3">
+                <div class="card tenant-kpi p-3 h-100">
                     <div class="card-body">
                         <div class="kpi-icon bg-info text-white"><i class="fas fa-file-contract"></i></div>
                         <div class="kpi-label">Lease Ends</div>
@@ -265,7 +293,7 @@ page_header('');
                 </div>
             </div>
 
-            <div class="col-lg-6">
+            <div class="col-lg-6" id="recent-payments-section">
                 <div class="card detail-card h-100">
                     <div class="card-header d-flex justify-content-between align-items-center">
                         <span><i class="fas fa-receipt me-2 text-primary"></i>Recent Payments</span>
@@ -289,28 +317,28 @@ page_header('');
                                         </tr>
                                     <?php else: ?>
                                         <?php foreach ($recentPayments as $p): ?>
-                                            <tr class="align-middle">
+                                            <tr id="recent-payment-row-<?php echo (int) $p['receipt_id']; ?>"
+                                                class="align-middle <?php echo $highlightId === 'pay-' . $p['receipt_id'] ? 'table-highlight-row' : ''; ?>">
                                                 <td class="ps-4"><?php echo date('d M Y, H:i', strtotime($p['created_at'])); ?></td>
-                                                <td class="fw-bold"><?php echo money($p['amount_paid']); ?></td>
+                                                <td class="fw-bold">
+                                                    <?php echo money($p['amount_paid']); ?>
+                                                    <?php if (in_array((int) $p['receipt_id'], $newPaymentIds, true)): ?>
+                                                        <span class="badge bg-success rounded-pill ms-1">New</span>
+                                                    <?php endif; ?>
+                                                </td>
                                                 <td class="text-end pe-4">
                                                     <?php if ($p['received_by']): ?>
                                                         <a href="receipt.php?id=<?php echo (int) $p['receipt_id']; ?>" target="_blank"
                                                             class="btn btn-sm btn-outline-primary rounded-pill px-3">
                                                             <i class="fas fa-download me-1"></i> Receipt
                                                         </a>
+                                                    <?php elseif (($p['receipt_status'] ?? '') === 'Declined'): ?>
+                                                        <span class="badge bg-danger rounded-pill" data-bs-toggle="tooltip"
+                                                            title="Reason: <?php echo h($p['receipt_remarks'] ?? ''); ?>">Declined</span>
                                                     <?php else: ?>
-                                                        <?php
-                                                        $status = db_value("SELECT status FROM receipts WHERE id = ?", 'i', [$p['receipt_id']]);
-                                                        if ($status === 'Declined') {
-                                                            $reason = db_value("SELECT remarks FROM receipts WHERE id = ?", 'i', [$p['receipt_id']]);
-                                                            echo '<span class="badge bg-danger rounded-pill" data-bs-toggle="tooltip" title="Reason: ' . $reason . '">Declined</span>';
-                                                        } else {
-                                                            echo '<span class="badge bg-warning text-dark rounded-pill">Pending Approval</span>';
-                                                        }
-                                                        ?>
+                                                        <span class="badge bg-warning text-dark rounded-pill">Pending Approval</span>
                                                     <?php endif; ?>
                                                 </td>
-
                                             </tr>
                                         <?php endforeach; ?>
                                     <?php endif; ?>
@@ -353,7 +381,7 @@ page_header('');
                     </div>
                     <form method="POST" action="tenant_dashboard.php">
                         <?php echo csrf_field(); ?>
-                        <input type="hidden" name="property_id" value="<?php echo $property['id']; ?>">
+                        <input type="hidden" name="property_id" value="<?php echo (int) $property['id']; ?>">
                         <div class="modal-body">
                             <div class="alert alert-info small rounded-4 mb-4">
                                 <i class="fas fa-info-circle me-2"></i> Your payment will be reviewed by the admin before
@@ -367,7 +395,7 @@ page_header('');
                             <div class="row g-3 mb-3">
                                 <div class="col-md-6">
                                     <label class="form-label fw-semibold">Payment Method</label>
-                                    <select name="payment_method" class="form-select">
+                                    <select name="payment_method" class="form-select" id="paymentMethodSelect">
                                         <?php foreach (payment_methods() as $m): ?>
                                             <option value="<?php echo h($m); ?>"><?php echo h($m); ?></option>
                                         <?php endforeach; ?>
@@ -379,7 +407,7 @@ page_header('');
                                         value="<?php echo h($today); ?>" max="<?php echo h($today); ?>" required>
                                 </div>
                             </div>
-                            <div class="mb-3">
+                            <div class="mb-3" id="referenceCodeWrap" style="display:none;">
                                 <label class="form-label fw-semibold">Transaction / Reference Code (Optional)</label>
                                 <input type="text" name="reference_code" class="form-control"
                                     placeholder="M-PESA code or Bank Ref">
@@ -404,4 +432,23 @@ page_header('');
     <?php endif; ?>
 </div>
 
-<?php page_footer(); ?>
+
+
+<script>
+    document.getElementById('paymentMethodSelect').addEventListener('change', function () {
+        document.getElementById('referenceCodeWrap').style.display = this.value === 'Cash' ? 'none' : '';
+    });
+</script>
+
+<?php
+$scrollTargetId = '';
+if ($highlightId !== '' && strpos($highlightId, 'pay-') === 0) {
+    $scrollTargetId = 'recent-payment-row-' . (int) substr($highlightId, 4);
+}
+
+$pageJs = $scrollTargetId !== ''
+    ? "var hl = document.getElementById('" . $scrollTargetId . "'); if (hl) { hl.scrollIntoView({behavior: 'smooth', block: 'center'}); }"
+    : "";
+
+page_footer($pageJs);
+?>

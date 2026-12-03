@@ -64,12 +64,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['reset_tenant_password
         $year = date('Y');
         $temp = $surname . $year;
         while (strlen($temp) < 8) {
-            $temp .= rand(0, 9);
+            $temp .= random_int(0, 9);
         }
         db_exec("UPDATE users SET password = ?, must_change_password = 1 WHERE id_number = ?", 'ss', [password_hash($temp, PASSWORD_DEFAULT), $id]);
         db_exec("DELETE FROM login_attempts WHERE id_number = ?", 's', [$id]);
         // Sticky toast: stays until the admin closes it, so the temporary password can be copied.
-        flash('warning', 'Temporary password for ' . $tenant['first_name'] . ' ' . $tenant['surname'] . ': ' . $temp, 'general', true);
+        flash('warning', 'Temporary password for ' . h($tenant['first_name'] . ' ' . $tenant['surname']) . ': ' . h($temp), 'general', true);
     } else {
         flash('warning', 'Tenant not found.');
     }
@@ -236,6 +236,12 @@ page_header('', $extraStyle);
                                                 </button>
                                             </form>
                                         <?php else: ?>
+                                            <?php if ((int) $t['homes'] === 0): ?>
+                                                <a href="rent_out.php?tenant_id=<?php echo urlencode($t['id_number']); ?>"
+                                                    class="btn btn-outline-primary btn-action">
+                                                    <i class="fas fa-home me-1"></i> Rent
+                                                </a>
+                                            <?php endif; ?>
                                             <form action="tenant_registration.php" method="POST" class="d-inline">
                                                 <?php echo csrf_field(); ?>
                                                 <input type="hidden" name="id_number" value="<?php echo h($t['id_number']); ?>">
@@ -343,9 +349,9 @@ page_header('', $extraStyle);
                                 <input type="password" id="t_password" class="form-control border-start-0 ps-0"
                                     name="password" minlength="8" autocomplete="new-password"
                                     placeholder="Min. 8 characters" required>
-                                <button class="btn btn-outline-secondary" type="button" id="t_togglePw"
-                                    title="Show / hide password">
-                                    <i class="fas fa-eye" id="t_pwIcon"></i>
+                                <button class="btn btn-outline-secondary pass-toggle-btn" type="button"
+                                    title="Show / hide password" aria-label="Show or hide password">
+                                    <i class="fas fa-eye"></i>
                                 </button>
                             </div>
                             <div class="form-text">The tenant can change this later from their own profile.</div>
@@ -363,21 +369,7 @@ page_header('', $extraStyle);
         </div>
     </div>
 
-    <script>
-        document.addEventListener('DOMContentLoaded', function () {
-            const toggleBtn = document.getElementById('t_togglePw');
-            const pwInput = document.getElementById('t_password');
-            const pwIcon = document.getElementById('t_pwIcon');
-            if (toggleBtn && pwInput && pwIcon) {
-                toggleBtn.addEventListener('click', function () {
-                    const show = pwInput.type === 'password';
-                    pwInput.type = show ? 'text' : 'password';
-                    pwIcon.classList.toggle('fa-eye', !show);
-                    pwIcon.classList.toggle('fa-eye-slash', show);
-                });
-            }
-        });
-    </script>
+
 </div>
 
 <?php

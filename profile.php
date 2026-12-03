@@ -111,7 +111,7 @@ page_header('My Profile');
 
                     <hr class="my-4 opacity-25">
 
-                    <form method="POST" action="profile.php">
+                    <form method="POST" action="profile.php" class="d-flex flex-column flex-grow-1">
                         <?php echo csrf_field(); ?>
                         <div class="row g-3">
                             <div class="col-md-6 mb-3">
@@ -125,7 +125,7 @@ page_header('My Profile');
                                     value="<?php echo h($user['email'] ?? ''); ?>">
                             </div>
                         </div>
-                        <div class="text-end mt-3">
+                        <div class="text-end mt-auto">
                             <button type="submit" name="update_profile" class="btn btn-primary btn-save">
                                 <i class="fas fa-save me-2"></i>Save Changes
                             </button>
@@ -167,10 +167,10 @@ page_header('My Profile');
                             <div class="input-group">
                                 <input type="password" class="form-control" name="new_password" minlength="8"
                                     autocomplete="new-password" required>
-                                <span class="input-group-text pass-toggle-btn"
-                                    onclick="togglePassword('new_password', this)" style="cursor:pointer">
+                                <button type="button" class="btn btn-outline-secondary pass-toggle-btn"
+                                    title="Show / hide password" aria-label="Show or hide new password">
                                     <i class="fas fa-eye"></i>
-                                </span>
+                                </button>
                             </div>
                         </div>
                         <div class="mb-4">
@@ -178,10 +178,10 @@ page_header('My Profile');
                             <div class="input-group">
                                 <input type="password" class="form-control" name="confirm_password" minlength="8"
                                     autocomplete="new-password" required>
-                                <span class="input-group-text pass-toggle-btn"
-                                    onclick="togglePassword('confirm_password', this)" style="cursor:pointer">
+                                <button type="button" class="btn btn-outline-secondary pass-toggle-btn"
+                                    title="Show / hide password" aria-label="Show or hide confirm password">
                                     <i class="fas fa-eye"></i>
-                                </span>
+                                </button>
                             </div>
                         </div>
                         <button type="submit" name="change_password"
@@ -192,34 +192,5 @@ page_header('My Profile');
         </div>
     </div>
 </div>
-<script>
-    document.addEventListener("DOMContentLoaded", function () {
 
-        const toggleButtons = document.querySelectorAll(".pass-toggle-btn");
-
-        toggleButtons.forEach(function (button) {
-
-            button.addEventListener("click", function () {
-
-                const input = this.parentElement.querySelector("input");
-                const icon = this.querySelector("i");
-
-                if (input.type === "password") {
-                    input.type = "text";
-                    icon.classList.remove("fa-eye");
-                    icon.classList.add("fa-eye-slash");
-                } else {
-                    input.type = "password";
-                    icon.classList.remove("fa-eye-slash");
-                    icon.classList.add("fa-eye");
-                }
-
-            });
-
-        });
-
-    });
-</script>
-<?php
-page_footer();
-?>
+<?php page_footer(); ?>

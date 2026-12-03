@@ -318,8 +318,17 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
                                     Submit for Approval
                                 </button>
                             </form>
-                        <?php else: ?>
-                            <div class="alert alert-success mb-0 mt-auto">No deposit payment is currently required.</div>
+                                                <?php else: ?>
+                            <div class="d-flex flex-column align-items-center justify-content-center text-center flex-grow-1 py-4">
+                                <div class="rounded-circle bg-success bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                                    style="width:72px;height:72px;">
+                                    <i class="fas fa-circle-check text-success fa-2x"></i>
+                                </div>
+                                <h6 class="fw-bold mb-1">Deposit Fully Paid</h6>
+                                <p class="text-muted small mb-0">
+                                    <?php echo !empty($lease['deposit_id']) ? 'No further deposit payment is required.' : 'No deposit payment is currently required.'; ?>
+                                </p>
+                            </div>
                         <?php endif; ?>
                     </div>
                 </div>
@@ -358,7 +367,14 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
                     <div class="card-header"><i class="fas fa-clock me-2 text-primary"></i>Deposit Payment Requests</div>
                     <div class="card-body p-0">
                         <?php if (empty($paymentRequests)): ?>
-                            <p class="text-muted text-center py-4 mb-0">No payment requests yet.</p>
+                            <div class="d-flex flex-column align-items-center justify-content-center text-center h-100 py-5">
+                                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                                    style="width:64px;height:64px;">
+                                    <i class="fas fa-vault text-primary fa-lg"></i>
+                                </div>
+                                <h6 class="fw-bold mb-1">No Payment Requests</h6>
+                                <p class="text-muted small mb-0">Deposit payment requests you submit will appear here.</p>
+                            </div>
                         <?php else: ?>
                             <div class="table-responsive">
                                 <table class="table table-hover mb-0">
@@ -397,7 +413,14 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
                     <div class="card-header"><i class="fas fa-paper-plane me-2 text-warning"></i>Move-Out Notices</div>
                     <div class="card-body p-0">
                         <?php if (empty($moveOutNotices)): ?>
-                            <p class="text-muted text-center py-4 mb-0">No move-out notices submitted.</p>
+                            <div class="d-flex flex-column align-items-center justify-content-center text-center h-100 py-5">
+                                <div class="rounded-circle bg-warning bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                                    style="width:64px;height:64px;">
+                                    <i class="fas fa-door-open text-warning fa-lg"></i>
+                                </div>
+                                <h6 class="fw-bold mb-1">No Move-Out Notices</h6>
+                                <p class="text-muted small mb-0">Notices you send to management will appear here.</p>
+                            </div>
                             <?php else: ?>
                             <div class="table-responsive">
                                 <table class="table table-hover mb-0">

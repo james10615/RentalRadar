@@ -29,6 +29,7 @@ if (ini_get('session.use_cookies')) {
 
 session_destroy();
 session_start();
+session_regenerate_id(true);
 
 flash('success', 'You have been logged out.');
 redirect('login.php');

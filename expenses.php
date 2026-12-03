@@ -32,7 +32,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_expense'])) {
             flash('success', 'Expense recorded successfully.');
         } catch (Throwable $e) {
             flash('danger', 'Could not save expense.', 'addExpenseModal');
-            flash_exception($e);
         }
     }
     redirect('expenses.php');

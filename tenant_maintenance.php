@@ -22,6 +22,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_request'])) {
     $title = strtoupper(clean($_POST['title'] ?? ''));
     $desc = ucfirst(clean($_POST['description'] ?? ''));
     $priority = $_POST['priority'] ?? 'Medium';
+    if (!in_array($priority, ['Low', 'Medium', 'High'], true)) {
+        $priority = 'Medium';
+    }
 
     if ($prop) {
         if ($title === '') {
@@ -129,7 +132,18 @@ try {
                             <tbody>
                                 <?php if (empty($requests)) { ?>
                                     <tr>
-                                        <td colspan="5" class="text-center py-4 text-muted">No requests found.</td>
+                                        <td colspan="5" class="p-0 border-0">
+                                            <div
+                                                class="d-flex flex-column align-items-center justify-content-center text-center py-5">
+                                                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                                                    style="width:64px;height:64px;">
+                                                    <i class="fas fa-tools text-primary fa-lg"></i>
+                                                </div>
+                                                <h6 class="fw-bold mb-1">No Requests Yet</h6>
+                                                <p class="text-muted small mb-0">Repair requests you submit will appear
+                                                    here.</p>
+                                            </div>
+                                        </td>
                                     </tr>
                                 <?php } else {
                                     foreach ($requests as $r) {
