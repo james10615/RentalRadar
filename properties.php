@@ -31,10 +31,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_property'])) {
             flash('success', 'Property added successfully.');
             redirect('properties.php');
         } catch (Throwable $e) {
+            error_log('RentalRadar add property failed: ' . $e->getMessage());
             flash('danger', 'Database error: Could not add property.', 'addPropertyModal');
-            flash_exception($e);
         }
     }
+    redirect('properties.php');
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_property'])) {
@@ -68,10 +69,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_property'])) {
             log_activity('property_updated', "Updated property ID: $propertyId");
             redirect('properties.php');
         } catch (Throwable $e) {
+            error_log('RentalRadar update property failed: ' . $e->getMessage());
             flash('danger', 'Database error: Could not update property.', $modalId);
-            flash_exception($e);
         }
     }
+    redirect('properties.php');
 }
 
 if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['delete_property_id'])) {
@@ -116,8 +118,11 @@ if ($filterStatus === 'occupied' || $filterStatus === 'un-occupied') {
 $whereClause = implode(" AND ", $where);
 
 $properties = db_all(
-    "SELECT p.*, CONCAT(u.first_name, ' ', u.surname) AS tenant_name
-     FROM properties p LEFT JOIN users u ON p.tenant_id = u.id_number
+    "SELECT p.*, CONCAT(u.first_name, ' ', u.surname) AS tenant_name,
+            l.id AS active_lease_id
+     FROM properties p
+     LEFT JOIN users u ON p.tenant_id = u.id_number
+     LEFT JOIN leases l ON l.property_id = p.id AND l.status = 'Active'
      WHERE $whereClause ORDER BY p.id",
     $types,
     $params
@@ -197,20 +202,28 @@ page_header('', $extraStyle);
                         </tr>
                     </thead>
                     <tbody>
-                         <?php foreach ($properties as $p):
-                            $occupied = $p['is_occupied'] === 'occupied'; 
-                            $arrears = null;
-                            $currentRentDisplay = (float) $p['rent'];
-                            if ($occupied) {
-                                $activeLeaseId = (int) db_value("SELECT id FROM leases WHERE property_id = ? AND status = 'Active'", 'i', [$p['id']]);
-                                $arrears = compute_arrears([
+                        <?php
+                        $today = date('Y-m-d');
+                        foreach ($properties as &$p) {
+                            $p['_occupied'] = $p['is_occupied'] === 'occupied';
+                            $p['_arrears'] = null;
+                            $p['_current_rent'] = (float) $p['rent'];
+                            if ($p['_occupied'] && !empty($p['active_lease_id'])) {
+                                $lid = (int) $p['active_lease_id'];
+                                $p['_arrears'] = compute_arrears([
                                     'rent_due_date' => $p['rent_due_date'],
                                     'move_in_date' => $p['move_in_date'],
-                                    'lease_id' => $activeLeaseId,
-                                    'base_rent' => (float)$p['rent'],
-                                ], date('Y-m-d'));
-                                $currentRentDisplay = rent_for_cycle($activeLeaseId, $p['rent_due_date'] ?: date('Y-m-d'), (float) $p['rent']);
+                                    'lease_id' => $lid,
+                                    'base_rent' => (float) $p['rent'],
+                                ], $today);
+                                $p['_current_rent'] = rent_for_cycle($lid, $p['rent_due_date'] ?: $today, (float) $p['rent']);
                             }
+                        }
+                        unset($p);
+                        foreach ($properties as $p):
+                            $occupied = $p['_occupied'];
+                            $arrears = $p['_arrears'];
+                            $currentRentDisplay = $p['_current_rent'];
                             ?>
                             <tr>
                                 <td class="text-muted small"><?php echo (int) $p['id']; ?></td>
@@ -254,7 +267,17 @@ page_header('', $extraStyle);
                                 </td>
                             </tr>
 
-                                                        <div class="modal fade" id="editPropertyModal<?php echo $p['id']; ?>" tabindex="-1" aria-hidden="true">
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <?php foreach ($properties as $p):
+            $occupied = $p['_occupied'];
+            $arrears = $p['_arrears'];
+            $currentRentDisplay = $p['_current_rent'];
+        ?>
+    <div class="modal fade" id="editPropertyModal<?php echo $p['id']; ?>" tabindex="-1" aria-hidden="true">
                                 <div class="modal-dialog modal-lg">
                                     <div class="modal-content">
                                         <div class="modal-header">
@@ -351,12 +374,8 @@ page_header('', $extraStyle);
                                         </div>
                                     </div>
                                 </div>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-        </div>
+                            </div>
+        <?php endforeach; ?>
     <?php else: ?>
     <div class="card table-card text-center py-5 text-muted">
         <?php if ($search !== '' || $filterStatus !== ''): ?>

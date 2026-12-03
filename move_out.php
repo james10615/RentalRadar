@@ -181,7 +181,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
         }
     } catch (Throwable $e) {
         flash('danger', 'A system error occurred. Please try again.', $modalId);
-        flash_exception($e);
     }
 
     redirect('move_out.php');

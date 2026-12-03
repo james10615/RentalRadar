@@ -12,76 +12,89 @@ $prop_report = null;
 
 if ($selected_prop > 0) {
     $prop_info = db_one("SELECT * FROM properties WHERE id = ?", 'i', [$selected_prop]);
-    $current_tenant = null;
-    if ($prop_info['is_occupied'] === 'occupied') {
-        $current_tenant = db_one("SELECT first_name, surname FROM users WHERE id_number = ?", 's', [$prop_info['tenant_id']]);
+    if ($prop_info) {
+        $current_tenant = null;
+        if ($prop_info['is_occupied'] === 'occupied') {
+            $current_tenant = db_one("SELECT first_name, surname FROM users WHERE id_number = ?", 's', [$prop_info['tenant_id']]);
+        }
+
+        $total_revenue = (float) db_value(
+            "SELECT COALESCE(SUM(p.amount_paid), 0) FROM payments p
+             JOIN receipts r ON p.receipt_id = r.id
+             WHERE p.property_id = ? AND r.received_by IS NOT NULL",
+            'i',
+            [$selected_prop]
+        );
+
+        $history = db_all(
+            "SELECT l.start_date, l.end_date, l.move_out_date, l.monthly_rent,
+                    CONCAT(u.first_name, ' ', u.surname) AS tenant_name,
+                    (SELECT COALESCE(SUM(p2.amount_paid), 0)
+                     FROM payments p2
+                     JOIN receipts r2 ON p2.receipt_id = r2.id
+                     WHERE p2.property_id = l.property_id AND p2.lease_id = l.id AND r2.received_by IS NOT NULL) AS total_paid
+             FROM leases l
+             JOIN users u ON l.tenant_id = u.id_number
+             WHERE l.property_id = ?
+             ORDER BY l.start_date DESC",
+            'i',
+            [$selected_prop]
+        );
+
+        $prop_report = [
+            'info' => $prop_info,
+            'current_tenant' => $current_tenant,
+            'revenue' => $total_revenue,
+            'history' => $history
+        ];
     }
-
-    $total_revenue = (float) db_value(
-        "SELECT SUM(p.amount_paid) FROM payments p 
-         JOIN properties pr ON p.property_id = pr.id 
-         WHERE pr.id = ?",
-        'i',
-        [$selected_prop]
-    );
-
-    $history = db_all(
-        "SELECT l.start_date, l.end_date, l.move_out_date, l.monthly_rent, 
-                CONCAT(u.first_name, ' ', u.surname) as tenant_name,
-                (SELECT SUM(amount_paid) FROM payments WHERE property_id = l.property_id AND lease_id = l.id) as total_paid
-         FROM leases l
-         JOIN users u ON l.tenant_id = u.id_number
-         WHERE l.property_id = ?
-         ORDER BY l.start_date DESC",
-        'i',
-        [$selected_prop]
-    );
-
-    $prop_report = [
-        'info' => $prop_info,
-        'current_tenant' => $current_tenant,
-        'revenue' => $total_revenue,
-        'history' => $history
-    ];
 }
 
 $tenant_report = null;
 if ($selected_tenant !== '') {
-    $t_info = db_one("SELECT * FROM users WHERE id_number = ?", 's', [$selected_tenant]);
+    $t_info = db_one("SELECT * FROM users WHERE id_number = ? AND role = 'tenant'", 's', [$selected_tenant]);
+    if ($t_info) {
+        $current_tenancy = db_one(
+            "SELECT p.property_name, p.unit_name
+             FROM leases l
+             JOIN properties p ON l.property_id = p.id
+             WHERE l.tenant_id = ? AND l.status = 'Active'",
+            's',
+            [$selected_tenant]
+        );
 
-    $current_tenancy = db_one(
-        "SELECT p.property_name, p.unit_name 
-         FROM leases l 
-         JOIN properties p ON l.property_id = p.id 
-         WHERE l.tenant_id = ? AND l.status = 'Active'",
-        's',
-        [$selected_tenant]
-    );
+        $payments = db_all(
+            "SELECT r.payment_date, r.payment_method, r.reference_code, p.amount_paid, p.payment_due_date, pr.property_name
+             FROM payments p
+             JOIN receipts r ON p.receipt_id = r.id
+             JOIN properties pr ON p.property_id = pr.id
+             WHERE p.tenant_id = ? AND r.received_by IS NOT NULL
+             ORDER BY r.payment_date DESC",
+            's',
+            [$selected_tenant]
+        );
 
-    $payments = db_all(
-        "SELECT r.payment_date, r.payment_method, r.reference_code, p.amount_paid, p.payment_due_date, pr.property_name
-         FROM payments p
-         JOIN receipts r ON p.receipt_id = r.id
-         JOIN properties pr ON p.property_id = pr.id
-         WHERE p.tenant_id = ?
-         ORDER BY r.payment_date DESC",
-        's',
-        [$selected_tenant]
-    );
+        $deposit = db_one("SELECT amount_due, amount_paid, status, deductions, refund_amount FROM deposits WHERE tenant_id = ? ORDER BY id DESC LIMIT 1", 's', [$selected_tenant]);
 
-    $deposit = db_one("SELECT amount_due, amount_paid, status, deductions, refund_amount FROM deposits WHERE tenant_id = ?", 's', [$selected_tenant]);
-
-    $tenant_report = [
-        'info' => $t_info,
-        'current_tenancy' => $current_tenancy,
-        'payments' => $payments,
-        'deposit' => $deposit
-    ];
+        $tenant_report = [
+            'info' => $t_info,
+            'current_tenancy' => $current_tenancy,
+            'payments' => $payments,
+            'deposit' => $deposit
+        ];
+    }
 }
 
+$portfolioTotals = db_one(
+    "SELECT COALESCE(SUM(p.amount_paid), 0) AS total_revenue,
+            COALESCE(SUM(p.tax_amount), 0) AS total_tax
+     FROM payments p
+     JOIN receipts r ON p.receipt_id = r.id
+     WHERE r.received_by IS NOT NULL"
+);
 $portfolio = [
-    'total_revenue' => (float) db_value("SELECT SUM(amount_paid) FROM payments", ''),
-    'total_tax' => (float) db_value("SELECT SUM(tax_amount) FROM payments", ''),
+    'total_revenue' => (float) ($portfolioTotals['total_revenue'] ?? 0),
+    'total_tax' => (float) ($portfolioTotals['total_tax'] ?? 0),
     'occupancy_rate' => 0,
 ];
 

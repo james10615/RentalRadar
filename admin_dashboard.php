@@ -17,73 +17,49 @@ $properties = [];
 $recentPayments = [];
 $dashboardErrors = [];
 
-try {
-    $pendingCount = (int) db_value(
-        "SELECT COUNT(*) FROM receipts WHERE received_by IS NULL AND status = 'Pending'",
-        ''
-    );
-} catch (Throwable $e) {
-    $pendingCount = 0;
-}
-
+$pendingCount = 0;
 $pendingDepositReqCount = 0;
 $pendingMoveOutNoticeCount = 0;
-$recentNoticeAlertCount = 0;
-
-try {
-    $pendingDepositReqCount = (int) db_value(
-        "SELECT COUNT(*) FROM deposit_payment_requests WHERE status = 'Pending'",
-        ''
-    );
-} catch (Throwable $e) {
-    $pendingDepositReqCount = 0;
-}
-
-$pendingMoveOutNoticeCount = 0;
 $withdrawnNoticeAlertCount = 0;
+$pendingRefundsCount = 0;
+$oldestRefundRow = null;
+$openMaintCount = 0;
+$openMaintRow = null;
 
 try {
-    $pendingMoveOutNoticeCount = (int) db_value(
-        "SELECT COUNT(*) FROM move_out_notices WHERE status = 'Pending'",
-        ''
+    $alerts = db_one(
+        "SELECT
+            (SELECT COUNT(*) FROM receipts WHERE received_by IS NULL AND status = 'Pending') AS pending_payments,
+            (SELECT COUNT(*) FROM deposit_payment_requests WHERE status = 'Pending') AS pending_deposit_reqs,
+            (SELECT COUNT(*) FROM move_out_notices WHERE status = 'Pending') AS pending_move_out,
+            (SELECT COUNT(*) FROM move_out_notices WHERE status = 'Withdrawn' AND admin_seen = 0) AS withdrawn_move_out,
+            (SELECT COUNT(*) FROM deposits WHERE status = 'Awaiting Refund') AS pending_refunds,
+            (SELECT id FROM deposits WHERE status = 'Awaiting Refund' ORDER BY created_at ASC LIMIT 1) AS oldest_refund_id,
+            (SELECT COUNT(*) FROM maintenance_requests WHERE status = 'Open') AS open_maint,
+            (SELECT id FROM maintenance_requests WHERE status = 'Open' ORDER BY created_at ASC LIMIT 1) AS oldest_maint_id"
     );
-    $withdrawnNoticeAlertCount = (int) db_value(
-        "SELECT COUNT(*) FROM move_out_notices WHERE status = 'Withdrawn' AND admin_seen = 0",
-        ''
-    );
+
+    if ($alerts !== null) {
+        $pendingCount = (int) $alerts['pending_payments'];
+        $pendingDepositReqCount = (int) $alerts['pending_deposit_reqs'];
+        $pendingMoveOutNoticeCount = (int) $alerts['pending_move_out'];
+        $withdrawnNoticeAlertCount = (int) $alerts['withdrawn_move_out'];
+        $pendingRefundsCount = (int) $alerts['pending_refunds'];
+        $oldestRefundRow = $alerts['oldest_refund_id'] ? ['id' => $alerts['oldest_refund_id']] : null;
+        $openMaintCount = (int) $alerts['open_maint'];
+        $openMaintRow = $alerts['oldest_maint_id'] ? ['id' => $alerts['oldest_maint_id']] : null;
+    }
 } catch (Throwable $e) {
-    $pendingMoveOutNoticeCount = 0;
-    $withdrawnNoticeAlertCount = 0;
+    error_log('RentalRadar admin dashboard alerts failed: ' . $e->getMessage());
 }
 
 try {
-    $pendingRefundsCount = (int) db_value(
-        "SELECT COUNT(*) FROM deposits WHERE status = 'Awaiting Refund'",
-        ''
+    $counts = db_one(
+        "SELECT
+            COUNT(*) AS total,
+            SUM(CASE WHEN is_occupied = 'occupied' THEN 1 ELSE 0 END) AS occupied
+         FROM properties"
     );
-    $oldestRefundRow = db_one(
-        "SELECT id FROM deposits WHERE status = 'Awaiting Refund' ORDER BY created_at ASC LIMIT 1"
-    );
-} catch (Throwable $e) {
-    $pendingRefundsCount = 0;
-    $oldestRefundRow = null;
-}
-
-try {
-    $openMaintRow = db_one(
-        "SELECT id FROM maintenance_requests WHERE status = 'Open' ORDER BY created_at ASC LIMIT 1"
-    );
-    $openMaintCount = (int) db_value("SELECT COUNT(*) FROM maintenance_requests WHERE status = 'Open'");
-} catch (Throwable $e) {
-    $openMaintRow = null;
-    $openMaintCount = 0;
-}
-
-try {
-    $counts = db_one("SELECT 
-                        COUNT(*) as total, 
-                        SUM(CASE WHEN is_occupied = 'occupied' THEN 1 ELSE 0 END) as occupied 
-                      FROM properties");
 
     $totalProperties = (int) ($counts['total'] ?? 0);
     $occupiedProperties = (int) ($counts['occupied'] ?? 0);
@@ -106,15 +82,14 @@ try {
 
 try {
     $totals = db_one(
-        "SELECT 
+        "SELECT
             COALESCE(SUM(p.amount_paid), 0) AS total_rent,
             COALESCE(SUM(p.tax_amount), 0) AS total_taxes,
             COALESCE(SUM(CASE WHEN MONTH(p.payment_date) = MONTH(CURRENT_DATE()) AND YEAR(p.payment_date) = YEAR(CURRENT_DATE()) THEN p.amount_paid ELSE 0 END), 0) AS monthly_rent,
             COALESCE(SUM(CASE WHEN MONTH(p.payment_date) = MONTH(CURRENT_DATE()) AND YEAR(p.payment_date) = YEAR(CURRENT_DATE()) THEN p.tax_amount ELSE 0 END), 0) AS monthly_taxes
          FROM payments p
          JOIN receipts r ON p.receipt_id = r.id
-         WHERE r.received_by IS NOT NULL",
-        ''
+         WHERE r.received_by IS NOT NULL"
     );
 
     if ($totals !== null) {
@@ -166,9 +141,7 @@ page_header('Admin Dashboard');
             role="alert">
             <div>
                 <i class="fas fa-vault me-2"></i>
-                <strong>Attention:</strong> There are <strong>
-                    <?php echo $pendingDepositReqCount; ?>
-                </strong> deposit payment
+                <strong>Attention:</strong> There are <strong><?php echo $pendingDepositReqCount; ?></strong> deposit payment
                 request(s) awaiting your approval.
             </div>
             <a href="deposits.php" class="btn btn-info btn-sm rounded-pill px-3 fw-bold text-white">Review Now</a>
@@ -218,9 +191,7 @@ page_header('Admin Dashboard');
             role="alert">
             <div>
                 <i class="fas fa-tools me-2"></i>
-                <strong>Attention:</strong> There are <strong>
-                    <?php echo $openMaintCount; ?>
-                </strong> open maintenance
+                <strong>Attention:</strong> There are <strong><?php echo $openMaintCount; ?></strong> open maintenance
                 request(s) needing action.
             </div>
             <a href="maintenance.php<?php echo $openMaintRow ? '?highlight=' . (int) $openMaintRow['id'] : ''; ?>"

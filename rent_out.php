@@ -85,6 +85,7 @@ $tenants = db_all(
      ORDER BY (is_active = 0), first_name, surname"
 );
 $today = date('Y-m-d');
+$preselectedTenant = clean($_GET['tenant_id'] ?? '');
 
 page_header('Rent Out Property');
 ?>
@@ -121,9 +122,10 @@ page_header('Rent Out Property');
                     <div class="col-md-4">
                         <label class="form-label fw-medium">Tenant</label>
                         <select class="form-select" name="tenant_id" required>
-                            <option value="" disabled selected>Select tenant...</option>
+                            <option value="" disabled <?php echo $preselectedTenant === '' ? 'selected' : ''; ?>>Select
+                                tenant...</option>
                             <?php foreach ($tenants as $t): ?>
-                                <option value="<?php echo h($t['id_number']); ?>">
+                                <option value="<?php echo h($t['id_number']); ?>" <?php echo $preselectedTenant === $t['id_number'] ? 'selected' : ''; ?>>
                                     <?php echo h(trim($t['first_name'] . ' ' . $t['surname'] . ' ' . $t['lastname']) . ' (' . $t['phone_no'] . ')'); ?>
                                     <?php echo $t['is_active'] ? '' : ' - Inactive (will be reactivated)'; ?>
                                 </option>

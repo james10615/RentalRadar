@@ -6,12 +6,13 @@ $years = payment_years();
 $year = isset($_GET['year']) ? (int) $_GET['year'] : (isset($years[0]) ? $years[0] : (int) date('Y'));
 
 $months = db_all(
-    "SELECT DATE_FORMAT(payment_date, '%Y-%m') AS month,
+    "SELECT DATE_FORMAT(p.payment_date, '%Y-%m') AS month,
             COUNT(*) AS payment_count,
-            SUM(amount_paid) AS collected,
-            SUM(tax_amount) AS tax
-     FROM payments
-     WHERE YEAR(payment_date) = ?
+            SUM(p.amount_paid) AS collected,
+            SUM(p.tax_amount) AS tax
+     FROM payments p
+     JOIN receipts r ON p.receipt_id = r.id
+     WHERE r.received_by IS NOT NULL AND YEAR(p.payment_date) = ?
      GROUP BY month
      ORDER BY month DESC",
     'i',
@@ -24,8 +25,9 @@ $byProperty = db_all(
             SUM(p.amount_paid) AS collected,
             SUM(p.tax_amount) AS tax
      FROM payments p
+     JOIN receipts r ON p.receipt_id = r.id
      JOIN properties pr ON pr.id = p.property_id
-     WHERE YEAR(p.payment_date) = ?
+     WHERE r.received_by IS NOT NULL AND YEAR(p.payment_date) = ?
      GROUP BY pr.id, pr.property_name, pr.unit_name
      ORDER BY tax DESC",
     'i',
@@ -36,7 +38,10 @@ $yearlyCollected = array_sum(array_column($months, 'collected'));
 $yearlyTax = array_sum(array_column($months, 'tax'));
 
 $overall = db_one(
-    "SELECT SUM(amount_paid) AS total_collected, SUM(tax_amount) AS total_tax FROM payments"
+    "SELECT COALESCE(SUM(p.amount_paid), 0) AS total_collected, COALESCE(SUM(p.tax_amount), 0) AS total_tax
+     FROM payments p
+     JOIN receipts r ON p.receipt_id = r.id
+     WHERE r.received_by IS NOT NULL"
 );
 $allTimeCollected = (float) ($overall['total_collected'] ?? 0);
 $allTimeTax = (float) ($overall['total_tax'] ?? 0);

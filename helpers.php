@@ -29,10 +29,8 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
     }
 }
 
-
 require_once __DIR__ . '/db_connect.php';
 require_once __DIR__ . '/finance.php';
-
 
 function h($v)
 {
@@ -47,11 +45,11 @@ function clean($value)
     return trim((string) $value);
 }
 
-
 function validate_input($value, $type)
 {
-    if ($value === null || $value === '')
+    if ($value === null || $value === '') {
         return false;
+    }
 
     switch ($type) {
         case 'numeric':
@@ -126,7 +124,6 @@ function status_badge($status)
     return '<span class="badge text-bg-' . $c . '">' . h($status) . '</span>';
 }
 
-
 function db_run($sql, $types = '', $params = [])
 {
     global $conn;
@@ -156,8 +153,9 @@ function db_one($sql, $types = '', $params = [])
 function db_value($sql, $types = '', $params = [])
 {
     $row = db_one($sql, $types, $params);
-    if (!$row)
+    if (!$row) {
         return null;
+    }
     $vals = array_values($row);
     return $vals[0];
 }
@@ -202,7 +200,6 @@ function flash_exception($e, $prefix = '')
     }
 }
 
-
 function flash($type, $msg, $target = 'general', $sticky = false)
 {
     if ($target === 'general') {
@@ -213,7 +210,6 @@ function flash($type, $msg, $target = 'general', $sticky = false)
     }
 }
 
-
 function flash_reopen($type, $msg, $modalId)
 {
     flash($type, $msg);
@@ -222,8 +218,9 @@ function flash_reopen($type, $msg, $modalId)
 
 function render_flash()
 {
-    if (empty($_SESSION['flash']))
+    if (empty($_SESSION['flash'])) {
         return;
+    }
 
     $icons = [
         'success' => 'fa-circle-check',
@@ -287,15 +284,15 @@ function csrf_field()
 
 function csrf_verify()
 {
-    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST')
+    if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
         return;
+    }
     $t = $_POST['csrf_token'] ?? '';
     if (!is_string($t) || !hash_equals(csrf_token(), $t)) {
         http_response_code(419);
         die('Security check failed: Form expired or invalid.');
     }
 }
-
 
 function current_user_id()
 {
@@ -305,6 +302,73 @@ function current_user_id()
 function current_role()
 {
     return isset($_SESSION['role']) ? $_SESSION['role'] : null;
+}
+
+function home_page($role = null)
+{
+    $role = $role ?? current_role();
+    return $role === 'admin' ? 'admin_dashboard.php' : 'tenant_dashboard.php';
+}
+
+function get_nav_badges($role = null, $userId = null)
+{
+    $role = $role ?? current_role();
+    $userId = $userId ?? current_user_id();
+
+    if ($role === 'admin') {
+        try {
+            $counts = db_one(
+                "SELECT
+                    (SELECT COUNT(*) FROM maintenance_requests WHERE status = 'Open') AS maintenance,
+                    (SELECT COUNT(*) FROM receipts WHERE received_by IS NULL AND status = 'Pending') AS payments,
+                    (SELECT COUNT(*) FROM deposits WHERE status = 'Awaiting Refund') AS deposits,
+                    (SELECT COUNT(*) FROM deposit_payment_requests WHERE status = 'Pending') AS deposit_requests,
+                    (SELECT COUNT(*) FROM move_out_notices WHERE status = 'Pending' OR admin_seen = 0) AS move_out_notices"
+            );
+
+            return array_filter([
+                'maintenance.php' => (int) ($counts['maintenance'] ?? 0),
+                'payments.php' => (int) ($counts['payments'] ?? 0),
+                'deposits.php' => (int) ($counts['deposits'] ?? 0) + (int) ($counts['deposit_requests'] ?? 0),
+                'move_out.php' => (int) ($counts['move_out_notices'] ?? 0),
+            ], fn($c) => $c > 0);
+        } catch (Throwable $e) {
+            error_log('RentalRadar navbar badges failed: ' . $e->getMessage());
+            return [];
+        }
+    }
+
+    if ($role === 'tenant' && $userId) {
+        $badges = [];
+        try {
+            $unreadMaint = (int) db_value(
+                "SELECT COUNT(*) FROM maintenance_requests WHERE tenant_id = ? AND tenant_seen = 0",
+                's',
+                [$userId]
+            );
+            if ($unreadMaint > 0) {
+                $badges['tenant_maintenance.php'] = $unreadMaint;
+            }
+
+            $unreadDeposit = (int) db_value(
+                "SELECT COUNT(*) FROM tenant_notifications
+                 WHERE tenant_id = ? AND is_read = 0
+                 AND type IN ('deposit_payment_approved', 'deposit_payment_declined',
+                              'deposit_pending', 'deposit_refunded',
+                              'move_out_notice_acknowledged', 'move_out_notice_declined')",
+                's',
+                [$userId]
+            );
+            if ($unreadDeposit > 0) {
+                $badges['tenant_deposit.php'] = $unreadDeposit;
+            }
+        } catch (Throwable $e) {
+            error_log('RentalRadar tenant navbar badges failed: ' . $e->getMessage());
+        }
+        return $badges;
+    }
+
+    return [];
 }
 
 function require_valid_role()
@@ -347,7 +411,7 @@ function require_admin()
 {
     require_login();
     if (current_role() !== 'admin') {
-        redirect('tenant_dashboard.php');
+        redirect(home_page('tenant'));
     }
 }
 
@@ -355,7 +419,7 @@ function require_tenant()
 {
     require_login();
     if (current_role() !== 'tenant') {
-        redirect('admin_dashboard.php');
+        redirect(home_page('admin'));
     }
 }
 
@@ -375,8 +439,9 @@ function is_local_request()
 
 function app_base_url()
 {
-    if (APP_URL !== '')
+    if (APP_URL !== '') {
         return rtrim(APP_URL, '/');
+    }
     $scheme = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
     $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
     $dir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/')), '/');
@@ -385,8 +450,9 @@ function app_base_url()
 
 function password_error($pw)
 {
-    if (strlen($pw) < 8)
+    if (strlen($pw) < 8) {
         return 'Password must be at least 8 characters.';
+    }
     return '';
 }
 
@@ -461,8 +527,9 @@ function paginate($total, $perPage = PER_PAGE)
 
 function pagination_html($pg)
 {
-    if ($pg['pages'] <= 1)
+    if ($pg['pages'] <= 1) {
         return '';
+    }
     $link = function ($n, $label, $active = false, $disabled = false) {
         $q = $_GET;
         $q['page'] = $n;
@@ -480,7 +547,6 @@ function pagination_html($pg)
     $html .= '</ul></nav><div class="small text-muted mb-3">' . $pg['total'] . ' record(s)</div>';
     return $html;
 }
-
 
 function page_header($title, $extraHead = '')
 {
@@ -510,6 +576,7 @@ function page_footer($extraJs = '')
     }
 
     echo '</div><script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>';
+    echo '<script src="assets/js/app.js" defer></script>';
     echo '<script>';
     echo toast_init_js();
     echo $reopen;
@@ -517,11 +584,11 @@ function page_footer($extraJs = '')
     echo '</script></body></html>';
 }
 
-
 function render_flash_inline()
 {
-    if (empty($_SESSION['flash']))
+    if (empty($_SESSION['flash'])) {
         return;
+    }
 
     $textColors = [
         'success' => 'text-success',
@@ -531,7 +598,7 @@ function render_flash_inline()
     ];
     foreach ($_SESSION['flash'] as $f) {
         $class = $textColors[$f['type']] ?? 'text-info';
-        echo '<div class="' . $class . ' fw-semibold small mb-3 text-center">' . $f['msg'] . '</div>';
+        echo '<div class="' . $class . ' fw-semibold small mb-3 text-center inline-flash-fade">' . $f['msg'] . '</div>';
     }
     unset($_SESSION['flash']);
 }
@@ -559,10 +626,10 @@ function auth_header($title, $width = 420, $inlineFlash = false)
     }
 }
 
-
 function auth_footer($extraJs = '')
 {
     echo '</div><script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>'
+        . '<script src="assets/js/app.js" defer></script>'
         . '<script>' . toast_init_js() . '</script>'
         . $extraJs . '</body></html>';
 }

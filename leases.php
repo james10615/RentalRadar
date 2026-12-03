@@ -41,8 +41,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['change_rent'])) {
         log_activity('rent_changed', "Lease #$leaseId: " . money($currentRent) . ' -> ' . money($newRent) . ' effective ' . $effectiveDate);
         flash('success', 'Rent change recorded. It takes effect from ' . fmt_date($effectiveDate) . '.');
     } catch (Throwable $e) {
-        flash_exception($e, '', $modalId);
-        $_SESSION['reopen_modal'] = $modalId;
+        if ($e instanceof UserError) {
+            flash('danger', $e->getMessage(), $modalId);
+        } else {
+            error_log('RentalRadar rent change failed: ' . $e->getMessage());
+            flash('danger', 'Could not save rent change.', $modalId);
+        }
     }
     redirect('leases.php');
 }
@@ -145,11 +149,7 @@ page_header('');
                             $endFor = $l['status'] === 'Ended' ? ($l['move_out_date'] ?: $l['end_date'] ?: $today) : $today;
                             $monthsRunning = max(0, (int) floor((strtotime($endFor) - strtotime($l['start_date'])) / (30.44 * 86400)));
 
-                            if ($l['status'] === 'Active' && $l['rent_due_date']) {
-                                $paidUpto = $l['rent_due_date'];
-                            } else {
-                                $paidUpto = db_value("SELECT MAX(payment_due_date) FROM payments WHERE lease_id = ? AND payment_status IN ('Paid','Overpaid')", 'i', [(int) $l['lease_id']]);
-                            }
+                            $paidUpto = ($l['status'] === 'Active' && $l['rent_due_date']) ? $l['rent_due_date'] : null;
                             ?>
                             <tr>
                                 <td>
@@ -305,7 +305,8 @@ foreach ($leases as $l):
                     <?php endif; ?>
 
                     <div class="text-end mt-4">
-                        <a href="payments.php" class="btn btn-primary btn-sm px-3">Record Payment</a>
+                        <a href="payments.php?property_id=<?php echo (int) $l['property_id']; ?>"
+                            class="btn btn-primary btn-sm px-3">Record Payment</a>
                         <button type="button" class="btn btn-outline-secondary btn-sm px-3 ms-2" data-bs-toggle="modal"
                             data-bs-target="#rentChangeModal<?php echo $lid; ?>">
                             Change Rent

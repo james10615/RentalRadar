@@ -213,38 +213,64 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['pay_deposit'])) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['process_refund'])) {
     csrf_verify();
     $depId = (int) ($_POST['deposit_id'] ?? 0);
-    $deductions = (float) ($_POST['deductions'] ?? 0);
+    $deductions = round((float) ($_POST['deductions'] ?? 0), 2);
     $reason = clean($_POST['deduction_reason'] ?? '');
     $refMethod = clean($_POST['refund_method'] ?? 'Cash');
     $refRef = clean($_POST['refund_reference'] ?? '');
-    $refRef = ($refRef === '') ? null : $refRef;
+    $refRef = ($refRef === '') ? null : substr($refRef, 0, 100);
     $refDate = clean($_POST['refund_date'] ?? date('Y-m-d'));
 
     try {
-        $dep = db_one("SELECT amount_paid, status FROM deposits WHERE id = ?", 'i', [$depId]);
-        if (!$dep)
+        if ($depId <= 0) {
             throw new UserError('Deposit record not found.');
-
-        if ($dep['status'] !== 'Awaiting Refund') {
-            throw new UserError('Cannot refund: Tenant must be moved out before processing a deposit refund.');
+        }
+        if ($deductions < 0) {
+            throw new UserError('Deductions cannot be negative.');
+        }
+        if (!in_array($refMethod, payment_methods(), true)) {
+            throw new UserError('Choose a valid refund method.');
+        }
+        if (!validate_input($refDate, 'date') || $refDate > date('Y-m-d')) {
+            throw new UserError('Enter a valid refund date that is not in the future.');
         }
 
-        $paidAmount = (float) $dep['amount_paid'];
-        $refundAmount = $paidAmount - $deductions;
+        $result = db_transaction(function () use ($depId, $deductions, $reason, $refMethod, $refRef, $refDate) {
+            $dep = db_one(
+                "SELECT tenant_id, amount_paid, status FROM deposits WHERE id = ? FOR UPDATE",
+                'i',
+                [$depId]
+            );
+            if (!$dep) {
+                throw new UserError('Deposit record not found.');
+            }
+            if ($dep['status'] !== 'Awaiting Refund') {
+                throw new UserError('Cannot refund: Tenant must be moved out before processing a deposit refund.');
+            }
 
-        if ($refundAmount < 0) {
-            throw new UserError('Deductions cannot exceed the paid deposit amount (' . money($paidAmount) . ').');
-        }
+            $paidAmount = (float) $dep['amount_paid'];
+            $refundAmount = round($paidAmount - $deductions, 2);
 
-        db_exec(
-            "UPDATE deposits SET deductions = ?, deduction_reason = ?, refund_amount = ?, refund_date = ?, refunded_at = NOW(), refund_method = ?, refund_reference = ?, status = 'Refunded' WHERE id = ?",
-            'dsdsssi',
-            [$deductions, $reason, $refundAmount, $refDate, $refMethod, $refRef, $depId]
-        );
+            if ($refundAmount < 0) {
+                throw new UserError('Deductions cannot exceed the paid deposit amount (' . money($paidAmount) . ').');
+            }
+
+            db_exec(
+                "UPDATE deposits
+                 SET deductions = ?, deduction_reason = ?, refund_amount = ?, refund_date = ?,
+                     refunded_at = NOW(), refund_method = ?, refund_reference = ?, status = 'Refunded'
+                 WHERE id = ?",
+                'dsdsssi',
+                [$deductions, $reason, $refundAmount, $refDate, $refMethod, $refRef, $depId]
+            );
+
+            return [
+                'tenant_id' => $dep['tenant_id'],
+                'refund_amount' => $refundAmount,
+            ];
+        });
 
         log_activity('deposit_refunded', "Deposit #$depId refunded. Deductions: $deductions");
-        $tenantId = db_value("SELECT tenant_id FROM deposits WHERE id = ?", 'i', [$depId]);
-        notify_tenant($tenantId, 'deposit_refunded', 'Your deposit refund of ' . money($refundAmount) . ' has been processed.');
+        notify_tenant($result['tenant_id'], 'deposit_refunded', 'Your deposit refund of ' . money($result['refund_amount']) . ' has been processed.');
         flash('success', 'Deposit processed and refund recorded.');
     } catch (Throwable $e) {
         flash_exception($e, 'Refund failed: ');
@@ -543,7 +569,7 @@ page_header('', $extraStyle);
                                 <th>Deductions</th>
                                 <th>Refunded</th>
                             <?php endif; ?>
-                            <?php if ($key !== 'never_paid'): ?>
+                            <?php if ($key !== 'never_paid' && $key !== 'refunded'): ?>
                                 <th class="text-end">Actions</th><?php endif; ?>
                         </tr>
                     </thead>

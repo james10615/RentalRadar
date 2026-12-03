@@ -2,7 +2,7 @@
 require_once 'helpers.php';
 
 if (!empty($_SESSION['id_number'])) {
-    redirect(current_role() === 'admin' ? 'admin_dashboard.php' : 'tenant_dashboard.php');
+    redirect(home_page());
 }
 
 if ((int) db_value("SELECT COUNT(*) FROM users WHERE role = 'admin'") === 0) {
@@ -10,7 +10,6 @@ if ((int) db_value("SELECT COUNT(*) FROM users WHERE role = 'admin'") === 0) {
 }
 
 $ip = $_SERVER['REMOTE_ADDR'] ?? 'cli';
-
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
@@ -24,8 +23,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect('login.php');
     }
 
-    $user = db_one("SELECT id_number, first_name, surname, password, role, must_change_password, is_active
-                    FROM users WHERE id_number = ?", 's', [$idNumber]);
+    $user = db_one(
+        "SELECT id_number, first_name, surname, password, role, must_change_password, is_active
+         FROM users WHERE id_number = ?",
+        's',
+        [$idNumber]
+    );
 
     if ($user && (int) $user['is_active'] === 0) {
         db_exec("INSERT INTO login_attempts (ip, id_number, attempted_at) VALUES (?, ?, ?)", 'sss', [$ip, $idNumber, date('Y-m-d H:i:s')]);
@@ -46,7 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             db_exec("UPDATE users SET password = ? WHERE id_number = ?", 'ss', [password_hash($password, PASSWORD_DEFAULT), $idNumber]);
         }
         log_activity('login', 'Signed in');
-        redirect($user['role'] === 'admin' ? 'admin_dashboard.php' : 'tenant_dashboard.php');
+        redirect(home_page($user['role']));
     }
 
     db_exec("INSERT INTO login_attempts (ip, id_number, attempted_at) VALUES (?, ?, ?)", 'sss', [$ip, $idNumber, date('Y-m-d H:i:s')]);
@@ -71,8 +74,9 @@ auth_header('Welcome Back', 420, true);
         <div class="input-group">
             <input type="password" name="password" class="form-control" id="password" autocomplete="current-password"
                 required placeholder="••••••••">
-            <button class="btn btn-outline-secondary" type="button" id="togglePw" title="Show / hide password">
-                <i class="fas fa-eye" id="pwIcon"></i>
+            <button class="btn btn-outline-secondary pass-toggle-btn" type="button" title="Show / hide password"
+                aria-label="Show or hide password">
+                <i class="fas fa-eye"></i>
             </button>
         </div>
     </div>
@@ -84,27 +88,5 @@ auth_header('Welcome Back', 420, true);
             your password?</a>
     </div>
 </form>
-
-<script>
-    document.addEventListener('DOMContentLoaded', function () {
-        const toggleBtn = document.getElementById('togglePw');
-        const pwInput = document.getElementById('password');
-        const pwIcon = document.getElementById('pwIcon');
-
-        if (toggleBtn && pwInput && pwIcon) {
-            toggleBtn.addEventListener('click', function () {
-                if (pwInput.type === 'password') {
-                    pwInput.type = 'text';
-                    pwIcon.classList.remove('fa-eye');
-                    pwIcon.classList.add('fa-eye-slash');
-                } else {
-                    pwInput.type = 'password';
-                    pwIcon.classList.remove('fa-eye-slash');
-                    pwIcon.classList.add('fa-eye');
-                }
-            });
-        }
-    });
-</script>
 
 <?php auth_footer(); ?>

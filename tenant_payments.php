@@ -7,6 +7,17 @@ $today = date('Y-m-d');
 $total = (int) db_value("SELECT COUNT(DISTINCT receipt_id) FROM payments WHERE tenant_id = ?", 's', [$me]);
 $pg = paginate($total);
 
+$newPaymentIds = [];
+$notifRows = db_all(
+    "SELECT link FROM tenant_notifications WHERE tenant_id = ? AND is_read = 0 AND type = 'payment_approved'",
+    's',
+    [$me]
+);
+foreach ($notifRows as $n) {
+    if (preg_match('/id=(\d+)/', (string) $n['link'], $m)) {
+        $newPaymentIds[] = (int) $m[1];
+    }
+}
 $payments = db_all(
     "SELECT r.id AS receipt_id, r.payment_date, r.created_at, r.payment_method, r.reference_code, 
             SUM(p.amount_paid) AS total_amount,
@@ -21,11 +32,12 @@ $payments = db_all(
      GROUP BY r.id
      ORDER BY r.created_at DESC
      LIMIT ? OFFSET ?",
-    'iss',
+    'sii',
     [$me, $pg['per'], $pg['offset']]
 );
 
 page_header('');
+$highlightId = clean($_GET['highlight'] ?? '');
 ?>
 
 
@@ -65,7 +77,8 @@ page_header('');
                         </tr>
                     <?php else: ?>
                         <?php foreach ($payments as $p): ?>
-                            <tr>
+                            <tr id="payment-history-row-<?php echo (int) $p['receipt_id']; ?>"
+                                class="<?php echo $highlightId === 'pay-' . $p['receipt_id'] ? 'table-highlight-row' : ''; ?>">
                                 <td><span class="receipt-no">
                                         <?php echo receipt_no($p['receipt_id']); ?>
                                     </span></td>
@@ -96,6 +109,9 @@ page_header('');
                                 </td>
                                 <td class="fw-bold">
                                     <?php echo money($p['total_amount']); ?>
+                                    <?php if (in_array((int) $p['receipt_id'], $newPaymentIds, true)): ?>
+                                        <span class="badge bg-success rounded-pill ms-1">New</span>
+                                    <?php endif; ?>
                                 </td>
                                 <td>
                                     <span class="badge bg-light text-dark border">
@@ -133,14 +149,19 @@ page_header('');
 </div>
 
 
-<script>
-    document.addEventListener('DOMContentLoaded', function () {
-        var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'))
-        var tooltipList = tooltipTriggerList.map(function (tooltipTriggerEl) {
-            return new bootstrap.Tooltip(tooltipTriggerEl)
-        });
-    });
-</script>
 
 
-<?php page_footer(); ?>
+
+<?php
+$scrollTargetId = '';
+if ($highlightId !== '' && strpos($highlightId, 'pay-') === 0) {
+    $scrollTargetId = 'payment-history-row-' . (int) substr($highlightId, 4);
+}
+
+$pageJs = $scrollTargetId !== ''
+    ? "var hl = document.getElementById('" . $scrollTargetId . "'); if (hl) { hl.scrollIntoView({behavior: 'smooth', block: 'center'}); }"
+    : "";
+
+
+page_footer($pageJs);
+?>

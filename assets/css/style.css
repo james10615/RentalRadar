@@ -1317,3 +1317,52 @@ body:has(.auth-card) {
   background: #f1f5f9 !important;
   color: #334155 !important;
 }
+
+.online-dot {
+  position: absolute;
+  bottom: -1px;
+  right: -1px;
+  width: 9px;
+  height: 9px;
+  background: #22c55e;
+  border: 2px solid #0f172a;
+  border-radius: 50%;
+}
+
+.nav-dropdown-toggle.has-active {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 999px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  font-weight: 600;
+}
+
+body:not(.sidebar-collapsed)
+  .nav-dropdown.is-open
+  > .nav-dropdown-toggle.has-active {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 10px;
+  color: #e2e8f0;
+  font-weight: 500;
+}
+
+body:not(.sidebar-collapsed)
+  .nav-dropdown.is-open
+  > .nav-dropdown-toggle.has-active
+  .nav-group-icon {
+  color: #93c5fd;
+}
+
+.inline-flash-fade {
+  animation: inline-flash-out 0.4s ease-in 3.2s forwards;
+}
+
+@keyframes inline-flash-out {
+  to {
+    opacity: 0;
+    max-height: 0;
+    margin: 0;
+    overflow: hidden;
+  }
+}

@@ -98,7 +98,8 @@ if (
             notify_tenant(
                 $result['tenant_id'],
                 'payment_declined',
-                'Your payment was declined because: ' . $reason
+                'Your payment was declined because: ' . $reason,
+                'receipt.php?id=' . $receiptId
             );
 
             flash('warning', 'Payment declined. The tenant has been notified.');
@@ -131,19 +132,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['make_payment'])) {
 
     try {
         if ($propertyId <= 0) {
-            flash_reopen('danger', 'Choose a property.', 'paymentModal');
+            throw new UserError('Choose a property.');
         }
 
         if ($amount <= 0) {
-            flash_reopen('danger', 'Amount must be above 0.', 'paymentModal');
+            throw new UserError('Amount must be above 0.');
         }
 
-        if (!validate_input($paymentDate, 'date')) {
-            flash_reopen('danger', 'Invalid payment date.', 'paymentModal');
-        }
-
-        if ($paymentDate > date('Y-m-d')) {
-            flash_reopen('danger', 'Date cannot be in future.', 'paymentModal');
+        if (!validate_input($paymentDate, 'date') || $paymentDate > date('Y-m-d')) {
+            throw new UserError('Enter a valid payment date that is not in the future.');
         }
 
         $result = db_transaction(function () use ($propertyId, $amount, $taxRate, $method, $reference, $paymentDate, $remarks) {
@@ -158,10 +155,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['make_payment'])) {
         flash('success', 'Payment recorded and approved - receipt ' . receipt_no($result['receipt_id']));
     } catch (Throwable $e) {
         if ($e instanceof UserError) {
-            flash('danger', $e->getMessage(), $modalId);
+            flash('danger', $e->getMessage(), $propertyId > 0 ? $modalId : 'general');
         } else {
-            flash('danger', 'A system error occurred. Please try again.', $modalId);
-            flash_exception($e);
+            error_log('RentalRadar payment failed: ' . $e->getMessage());
+            flash('danger', 'A system error occurred. Please try again.', $propertyId > 0 ? $modalId : 'general');
         }
     }
     redirect('payments.php');
@@ -526,7 +523,7 @@ page_header('', $extraStyle);
                         <div class="alert alert-info small mb-4 border-0 rounded-3">
                             <i class="fas fa-circle-info me-2"></i>Tenant:
                             <strong><?php echo h($r['tenant_name']); ?></strong>
-                            &bull; Current balance:
+                            &bull; Current balance (<?php echo date('M Y', strtotime($a['next_due'])); ?>):
                             <strong class="<?php echo $a['current_balance'] > 0.004 ? 'text-danger' : 'text-success'; ?>">
                                 <?php echo money($a['current_balance']); ?>
                             </strong>
@@ -559,7 +556,7 @@ page_header('', $extraStyle);
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
-                                <div class="col-md-4">
+                                <div class="col-md-4" id="pay_ref_wrap_<?php echo $pid; ?>" style="display: none;">
                                     <label for="pay_ref_<?php echo $pid; ?>" class="form-label">Trans. Code</label>
                                     <input type="text" id="pay_ref_<?php echo $pid; ?>" class="form-control"
                                         name="reference_code" placeholder="SJK...">
@@ -655,8 +652,42 @@ page_header('', $extraStyle);
                     </form>
                 </div>
             </div>
-        <?php endforeach; ?>
+        </div>
+    <?php endforeach; ?>
 
-    </div>
+</div>
 
-    <?php page_footer(""); ?>
+<?php if (!empty($_GET['property_id'])): ?>
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const modalEl = document.getElementById('paymentModal<?php echo (int) $_GET['property_id']; ?>');
+            if (modalEl && typeof bootstrap !== 'undefined') {
+                new bootstrap.Modal(modalEl).show();
+            }
+        });
+    </script>
+<?php endif; ?>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        document.querySelectorAll('select[id^="pay_method_"]').forEach(function (select) {
+            const pid = select.id.replace('pay_method_', '');
+            const refWrap = document.getElementById('pay_ref_wrap_' + pid);
+            const refInput = document.getElementById('pay_ref_' + pid);
+
+            function toggleRef() {
+                if (select.value.toLowerCase() === 'cash') {
+                    refWrap.style.display = 'none';
+                    if (refInput) refInput.value = '';
+                } else {
+                    refWrap.style.display = '';
+                }
+            }
+
+            select.addEventListener('change', toggleRef);
+            toggleRef();
+        });
+    });
+</script>
+
+<?php page_footer(""); ?>
