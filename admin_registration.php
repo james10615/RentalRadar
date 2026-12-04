@@ -74,7 +74,7 @@ $form = function () use ($old, $adminExists) { ?>
         <?php echo csrf_field(); ?>
 
         <div class="reg-section-label"><i class="fas fa-id-card"></i> Identity</div>
-        <div class="row g-3 mb-2">
+        <div class="row g-2 mb-1">
             <div class="col-md-6">
                 <label for="id_number" class="form-label">ID Number</label>
                 <div class="input-group">
@@ -93,7 +93,7 @@ $form = function () use ($old, $adminExists) { ?>
             </div>
         </div>
 
-        <div class="row g-3 mb-2">
+        <div class="row g-2 mb-1">
             <div class="col-md-4">
                 <label for="first_name" class="form-label">First Name</label>
                 <input type="text" name="first_name" class="form-control" id="first_name"
@@ -111,7 +111,7 @@ $form = function () use ($old, $adminExists) { ?>
             </div>
         </div>
 
-        <div class="mb-4">
+        <div class="mb-2">
             <label for="email" class="form-label">Email Address</label>
             <div class="input-group">
                 <span class="input-group-text bg-white border-end-0"><i class="fas fa-envelope text-muted"></i></span>
@@ -121,13 +121,17 @@ $form = function () use ($old, $adminExists) { ?>
         </div>
 
         <div class="reg-section-label"><i class="fas fa-shield-alt"></i> Account Security</div>
-        <div class="row g-3 mb-4">
+        <div class="row g-2 mb-3">
             <div class="col-md-6">
                 <label for="password" class="form-label">Password</label>
                 <div class="input-group">
                     <span class="input-group-text bg-white border-end-0"><i class="fas fa-lock text-muted"></i></span>
                     <input type="password" name="password" class="form-control border-start-0 ps-0" id="password"
                         minlength="8" autocomplete="new-password" placeholder="Min. 8 characters" required>
+                    <button class="btn btn-outline-secondary pass-toggle-btn" type="button" title="Show / hide password"
+                        aria-label="Show or hide password">
+                        <i class="fas fa-eye"></i>
+                    </button>
                 </div>
             </div>
             <div class="col-md-6">
@@ -137,6 +141,10 @@ $form = function () use ($old, $adminExists) { ?>
                     <input type="password" name="confirm_password" class="form-control border-start-0 ps-0"
                         id="confirm_password" minlength="8" autocomplete="new-password" placeholder="Re-enter password"
                         required>
+                    <button class="btn btn-outline-secondary pass-toggle-btn" type="button" title="Show / hide password"
+                        aria-label="Show or hide password">
+                        <i class="fas fa-eye"></i>
+                    </button>
                 </div>
             </div>
         </div>
@@ -148,61 +156,32 @@ $form = function () use ($old, $adminExists) { ?>
     </form>
 <?php };
 
-$extraStyle = '<style>
-    .reg-section-label {
-        font-size: 0.72rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        font-weight: 700;
-        color: #94a3b8;
-        margin: 1.25rem 0 0.75rem;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
-    .reg-section-label:first-of-type { margin-top: 0; }
-    .reg-section-label i { font-size: 0.8rem; color: #0d6efd; }
-    .reg-badge {
-        width: 56px;
-        height: 56px;
-        border-radius: 16px;
-        background: linear-gradient(135deg, #0d6efd 0%, #0a58ca 100%);
-        color: #fff;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        font-size: 1.4rem;
-        margin: 0 auto 1rem;
-        box-shadow: 0 8px 16px -4px rgba(13, 110, 253, 0.35);
-    }
-</style>';
 
 if ($adminExists) {
-    page_header('Register New Admin', $extraStyle);
+    page_header('Register New Admin');
     ?>
     <div class="container-fluid px-0 d-flex justify-content-center">
         <div class="card table-card" style="max-width: 760px; width: 100%;">
-            <div class="card-body p-4 p-md-5">
-                <div class="text-center mb-4">
+            <div class="card-body p-3 p-md-4">
+                <div class="text-center mb-2">
                     <div class="reg-badge"><i class="fas fa-user-shield"></i></div>
-                    <h4 class="fw-bold mb-1" style="color:#0f172a;">Register New Admin</h4>
+                    <h4 class="fw-bold mb-1" style="color:#0f172a; font-size:1.25rem;">Register New Admin</h4>
                     <p class="text-muted small mb-0">Add another landlord/manager account with full dashboard access.</p>
                 </div>
                 <?php $form(); ?>
             </div>
         </div>
     </div>
+
+
     <?php
     page_footer();
 } else {
-    auth_header('Create the First Admin', 760);
-    echo $extraStyle;
+    auth_header('Create the First Admin', 760, true, 'fa-building-shield');
     ?>
-    <div class="text-center mb-4">
-        <div class="reg-badge"><i class="fas fa-building-shield"></i></div>
-        <p class="text-muted small mb-0">No administrator exists yet. Create the first account to start managing your
-            properties.</p>
-    </div>
+    <p class="text-muted small text-center mb-3">No administrator exists yet. Create the first account to start managing
+        your
+        properties.</p>
     <?php
     $form();
     auth_footer();

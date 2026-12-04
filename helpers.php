@@ -603,7 +603,7 @@ function render_flash_inline()
     unset($_SESSION['flash']);
 }
 
-function auth_header($title, $width = 420, $inlineFlash = false)
+function auth_header($title, $width = 420, $inlineFlash = false, $icon = null)
 {
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">'
         . '<meta name="viewport" content="width=device-width, initial-scale=1.0">'
@@ -614,8 +614,11 @@ function auth_header($title, $width = 420, $inlineFlash = false)
         . '<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">'
         . '</head><body>'; // No nav_bar here!
 
-    echo '<div class="auth-card">';
-    echo '<div class="text-center mb-4">';
+    echo '<div class="auth-card" style="max-width:' . (int) $width . 'px;">';
+    echo '<div class="text-center mb-2">';
+    if ($icon) {
+        echo '<div class="reg-badge"><i class="fas ' . h($icon) . '"></i></div>';
+    }
     echo '<div class="auth-brand">' . h(APP_NAME) . '</div>';
     echo '<div class="auth-subtitle">' . h($title) . '</div>';
     echo '</div>';
