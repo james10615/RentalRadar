@@ -19,6 +19,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['rent_out_property']))
         $rentDate = date('Y-m-d');
 
     $depositPaid = !empty($_POST['deposit_paid']);
+    $depAmountInput = (float) ($_POST['dep_amount'] ?? 0);
     $depMethod = clean($_POST['dep_method'] ?? 'Cash');
     $depRef = clean($_POST['dep_reference'] ?? '');
     $depRef = ($depRef === '') ? null : $depRef;
@@ -36,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['rent_out_property']))
         if ($taxRate < 0 || $taxRate > 100)
             throw new UserError('Invalid tax rate.');
 
-        $result = db_transaction(function () use ($propertyId, $tenantId, $moveIn, $months, $taxRate, $firstPaid, $rentMethod, $rentRef, $rentDate, $depositPaid, $depMethod, $depRef, $depDate) {
+        $result = db_transaction(function () use ($propertyId, $tenantId, $moveIn, $months, $taxRate, $firstPaid, $rentMethod, $rentRef, $rentDate, $depositPaid, $depMethod, $depRef, $depDate, $depAmountInput) {
             $prop = db_one("SELECT id, rent, deposit FROM properties WHERE id = ? AND is_occupied = 'un-occupied' FOR UPDATE", 'i', [$propertyId]);
             if (!$prop)
                 throw new UserError('That property is no longer available.');
@@ -54,8 +55,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['rent_out_property']))
 
             $leaseId = db_insert("INSERT INTO leases (property_id, tenant_id, start_date, end_date, monthly_rent, status) VALUES (?, ?, ?, ?, ?, 'Active')", 'isssd', [$propertyId, $tenantId, $moveIn, $endDate, $rent]);
 
-            $depStatus = $depositPaid ? 'Paid' : 'Pending';
-            $depPaidAmt = $depositPaid ? $depositAmt : 0;
+            if ($depositPaid && $depositAmt > 0) {
+                if ($depAmountInput <= 0 || $depAmountInput > $depositAmt + 0.004) {
+                    throw new UserError('Deposit amount must be between 0.01 and ' . money($depositAmt) . '.');
+                }
+                $depPaidAmt = min($depAmountInput, $depositAmt);
+                $depStatus = ($depPaidAmt + 0.004 >= $depositAmt) ? 'Paid' : 'Partial';
+            } elseif ($depositPaid) {
+                $depPaidAmt = 0;
+                $depStatus = 'Paid';
+            } else {
+                $depPaidAmt = 0;
+                $depStatus = 'Pending';
+            }
             db_insert("INSERT INTO deposits (lease_id, property_id, tenant_id, amount_due, amount_paid, paid_date, payment_method, reference_code, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", 'iisddssss', [$leaseId, $propertyId, $tenantId, $depositAmt, $depPaidAmt, $depDate, $depMethod, $depRef, $depStatus]);
 
             db_exec("UPDATE properties SET tenant_id = ?, move_in_date = ?, rent_due_date = ?, is_occupied = 'occupied' WHERE id = ?", 'sssi', [$tenantId, $moveIn, $moveIn, $propertyId]);
@@ -76,7 +88,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['rent_out_property']))
     redirect('rent_out.php');
 }
 
-$properties = db_all("SELECT id, property_name, unit_name, rent FROM properties WHERE is_occupied = 'un-occupied' ORDER BY property_name, unit_name");
+$properties = db_all("SELECT id, property_name, unit_name, rent, deposit FROM properties WHERE is_occupied = 'un-occupied' ORDER BY property_name, unit_name");
 $tenants = db_all(
     "SELECT id_number, first_name, surname, lastname, phone_no, is_active
      FROM users
@@ -110,10 +122,11 @@ page_header('Rent Out Property');
                 <div class="row g-3">
                     <div class="col-md-4">
                         <label class="form-label fw-medium">Property & Unit</label>
-                        <select class="form-select" name="property_id" required>
+                        <select class="form-select" name="property_id" id="propertySelect" required>
                             <option value="" disabled selected>Select property...</option>
                             <?php foreach ($properties as $p): ?>
-                                <option value="<?php echo (int) $p['id']; ?>">
+                                <option value="<?php echo (int) $p['id']; ?>"
+                                    data-deposit="<?php echo (float) $p['deposit']; ?>">
                                     <?php echo h($p['property_name'] . ' - ' . $p['unit_name'] . ' (' . money($p['rent']) . ')'); ?>
                                 </option>
                             <?php endforeach; ?>
@@ -163,7 +176,8 @@ page_header('Rent Out Property');
                             <div class="row g-3">
                                 <div class="col-md-6">
                                     <label class="form-label small">Method</label>
-                                    <select class="form-select form-select-sm" name="rent_method">
+                                    <select class="form-select form-select-sm method-select" name="rent_method"
+                                        data-reference-group="rentReferenceGroup">
                                         <?php foreach (payment_methods() as $m): ?>
                                             <option value="<?php echo h($m); ?>"><?php echo h($m); ?></option>
                                         <?php endforeach; ?>
@@ -174,7 +188,7 @@ page_header('Rent Out Property');
                                     <input type="date" class="form-control form-control-sm" name="rent_payment_date"
                                         value="<?php echo h($today); ?>" max="<?php echo h($today); ?>">
                                 </div>
-                                <div class="col-12">
+                                <div class="col-12 d-none" id="rentReferenceGroup">
                                     <label class="form-label small">Reference Code</label>
                                     <input type="text" class="form-control form-control-sm" name="rent_reference"
                                         maxlength="30" placeholder="e.g. SJK1234567">
@@ -195,7 +209,8 @@ page_header('Rent Out Property');
                             <div class="row g-3">
                                 <div class="col-md-6">
                                     <label class="form-label small">Method</label>
-                                    <select class="form-select form-select-sm" name="dep_method">
+                                    <select class="form-select form-select-sm method-select" name="dep_method"
+                                        data-reference-group="depReferenceGroup">
                                         <?php foreach (payment_methods() as $m): ?>
                                             <option value="<?php echo h($m); ?>"><?php echo h($m); ?></option>
                                         <?php endforeach; ?>
@@ -206,10 +221,17 @@ page_header('Rent Out Property');
                                     <input type="date" class="form-control form-control-sm" name="dep_payment_date"
                                         value="<?php echo h($today); ?>" max="<?php echo h($today); ?>">
                                 </div>
-                                <div class="col-12">
+                                <div class="col-12 d-none" id="depReferenceGroup">
                                     <label class="form-label small">Reference Code</label>
                                     <input type="text" class="form-control form-control-sm" name="dep_reference"
                                         maxlength="30" placeholder="e.g. SJK9876543">
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label small">Amount Paid (Kshs)</label>
+                                    <input type="number" class="form-control form-control-sm" name="dep_amount"
+                                        id="dep_amount" step="0.01" min="0.01" placeholder="Enter full or partial deposit">
+                                    <div class="form-text small" id="depAmountHelp">Select a property to see required
+                                        deposit.</div>
                                 </div>
                             </div>
                         </div>
@@ -236,6 +258,37 @@ page_header('Rent Out Property');
         const depBox = document.getElementById('deposit_paid');
         const depFields = document.getElementById('depPaymentFields');
         const depNote = document.getElementById('depPendingNote');
+        const propSelect = document.getElementById('propertySelect');
+        const depAmount = document.getElementById('dep_amount');
+        const depHelp = document.getElementById('depAmountHelp');
+
+        function syncDepositAmount() {
+            if (!propSelect || !depAmount) return;
+            const opt = propSelect.options[propSelect.selectedIndex];
+            const dep = opt && opt.dataset.deposit ? parseFloat(opt.dataset.deposit) : 0;
+            if (dep > 0) {
+                depAmount.max = dep.toFixed(2);
+                depAmount.value = dep.toFixed(2);
+                if (depHelp) depHelp.textContent = 'Required deposit: Kshs ' + dep.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' (enter less for partial).';
+            } else {
+                depAmount.removeAttribute('max');
+                depAmount.value = '';
+                if (depHelp) depHelp.textContent = 'No deposit required for this property.';
+            }
+            if (depBox) depAmount.disabled = !depBox.checked;
+        }
+
+        if (propSelect) {
+            propSelect.addEventListener('change', syncDepositAmount);
+            syncDepositAmount();
+        }
+        if (depBox && depAmount) {
+            depBox.addEventListener('change', () => {
+                depAmount.disabled = !depBox.checked;
+                depAmount.required = depBox.checked && !!depAmount.max;
+            });
+            depAmount.disabled = !depBox.checked;
+        }
 
         function updateTile(box, fields, note) {
             if (box.checked) {
@@ -258,6 +311,22 @@ page_header('Rent Out Property');
             updateTile(depBox, depFields, depNote);
         }
     })();
+
+    document.querySelectorAll('.method-select').forEach(function (select) {
+        const group = document.getElementById(select.dataset.referenceGroup);
+        const input = group ? group.querySelector('input') : null;
+
+        function toggleReference() {
+            if (!group) return;
+            const show = select.value.toLowerCase() !== 'cash';
+            group.classList.toggle('d-none', !show);
+            if (!show && input) input.value = '';
+        }
+
+        select.addEventListener('change', toggleReference);
+        toggleReference();
+    });
+
 </script>
 <?php
 page_footer();

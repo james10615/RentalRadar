@@ -15,11 +15,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_request'])) {
     }
 
     try {
-        db_exec(
-            "UPDATE maintenance_requests SET status = ?, admin_notes = ?, tenant_seen = 0 WHERE id = ?",
-            'ssi',
-            [$status, $notes, $id]
-        );
+        db_transaction(function () use ($id, $status, $notes) {
+            db_exec(
+                "UPDATE maintenance_requests SET status = ?, admin_notes = ?, tenant_seen = 0, admin_seen = 1 WHERE id = ?",
+                'ssi',
+                [$status, $notes, $id]
+            );
+            db_insert(
+                "INSERT INTO maintenance_status_log (request_id, status, notes) VALUES (?, ?, ?)",
+                'iss',
+                [$id, $status, $notes]
+            );
+        });
         log_activity('maintenance_updated', "Request #$id updated to $status");
 
         $req = db_one("SELECT tenant_id, title FROM maintenance_requests WHERE id = ?", 'i', [$id]);
@@ -34,30 +41,118 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_request'])) {
     redirect('maintenance.php');
 }
 
-$all_requests = db_all(
-    "SELECT r.*, p.property_name, p.unit_name, 
+// --- Filters -----------------------------------------------------------
+$validStatuses = ['Open', 'In Progress', 'Resolved'];
+$statusFilter = $_GET['status'] ?? 'all';
+if (!in_array($statusFilter, $validStatuses, true)) {
+    $statusFilter = 'all';
+}
+$q = trim((string) ($_GET['q'] ?? ''));
+
+$where = [];
+$types = '';
+$params = [];
+
+if ($statusFilter !== 'all') {
+    $where[] = 'r.status = ?';
+    $types .= 's';
+    $params[] = $statusFilter;
+}
+
+if ($q !== '') {
+    $where[] = "(r.title LIKE ? OR r.description LIKE ? OR CONCAT(u.first_name, ' ', u.surname) LIKE ? OR p.property_name LIKE ? OR p.unit_name LIKE ?)";
+    $like = '%' . $q . '%';
+    $types .= 'sssss';
+    array_push($params, $like, $like, $like, $like, $like);
+}
+
+$whereSql = $where ? ('WHERE ' . implode(' AND ', $where)) : '';
+
+// --- Counts for filter pills (unaffected by the search term, so counts stay meaningful) ---
+$statusCounts = db_one(
+    "SELECT
+        SUM(status = 'Open') AS open_count,
+        SUM(status = 'In Progress') AS progress_count,
+        SUM(status = 'Resolved') AS resolved_count,
+        COUNT(*) AS total_count
+     FROM maintenance_requests"
+);
+
+// --- Total + pagination --------------------------------------------------
+$total = (int) db_value(
+    "SELECT COUNT(*) FROM maintenance_requests r
+     JOIN properties p ON r.property_id = p.id
+     JOIN users u ON r.tenant_id = u.id_number
+     $whereSql",
+    $types,
+    $params
+);
+
+$pg = paginate($total, 6);
+
+$pageTypes = $types . 'ii';
+$pageParams = array_merge($params, [$pg['per'], $pg['offset']]);
+
+$requests = db_all(
+    "SELECT r.*, p.property_name, p.unit_name,
             CONCAT(u.first_name, ' ', u.surname) AS tenant_name, u.phone_no
      FROM maintenance_requests r
      JOIN properties p ON r.property_id = p.id
      JOIN users u ON r.tenant_id = u.id_number
-     ORDER BY r.created_at DESC"
+     $whereSql
+     ORDER BY r.created_at DESC
+     LIMIT ? OFFSET ?",
+    $pageTypes,
+    $pageParams
 );
+
+$messagesByRequest = [];
+$statusLogByRequest = [];
+if (!empty($requests)) {
+    $ids = array_column($requests, 'id');
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $types = str_repeat('i', count($ids));
+
+    $rows = db_all(
+        "SELECT * FROM maintenance_messages WHERE request_id IN ($placeholders) ORDER BY created_at ASC",
+        $types,
+        $ids
+    );
+    foreach ($rows as $m) {
+        $messagesByRequest[$m['request_id']][] = $m;
+    }
+
+    $logRows = db_all(
+        "SELECT * FROM maintenance_status_log WHERE request_id IN ($placeholders) ORDER BY created_at ASC",
+        $types,
+        $ids
+    );
+    foreach ($logRows as $lg) {
+        $statusLogByRequest[$lg['request_id']][] = $lg;
+    }
+}
 
 $highlightId = (int) ($_GET['highlight'] ?? 0);
 
-$grouped = [
-    'Open' => [],
-    'In Progress' => [],
-    'Resolved' => []
+$statusAccent = [
+    'Open' => ['color' => '#ef4444', 'icon' => 'fa-exclamation-circle', 'badge' => 'danger'],
+    'In Progress' => ['color' => '#f59e0b', 'icon' => 'fa-tools', 'badge' => 'warning'],
+    'Resolved' => ['color' => '#10b981', 'icon' => 'fa-check-circle', 'badge' => 'success'],
 ];
 
-foreach ($all_requests as $r) {
-    $status = $r['status'];
-    if (array_key_exists($status, $grouped)) {
-        $grouped[$status][] = $r;
-    } else {
-        $grouped['Open'][] = $r;
+$timelineSteps = ['Open', 'In Progress', 'Resolved'];
+
+function maint_pill_url($status, $q)
+{
+    $params = [];
+    if ($status !== 'all') {
+        $params['status'] = $status;
     }
+    if ($q !== '') {
+        $params['q'] = $q;
+    }
+    $qs = http_build_query($params);
+    return 'maintenance.php' . ($qs ? '?' . $qs : '');
 }
 
 page_header('');
@@ -66,147 +161,99 @@ page_header('');
 <div class="container-fluid px-0">
     <div class="sticky-page-header">
         <div>
-            <h4 class="mb-0 fw-bold" style="color: #0f172a;">Maintenance Control Center</h4>
+            <h4 class="mb-0 fw-bold" style="color: #0f172a;">Maintenance</h4>
             <p class="text-muted small mb-0">Manage and track property repairs across your portfolio.</p>
         </div>
     </div>
 
-    <?php if (!empty($grouped['Open'])): ?>
-        <div class="card table-card maint-group-card mb-4">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h5 class="mb-0 text-danger"><i class="fas fa-exclamation-circle me-2"></i> Open Requests</h5>
-                <span class="badge bg-danger rounded-pill"><?php echo count($grouped['Open']); ?></span>
+    <div class="card table-card mb-4">
+        <div class="card-header">
+            <div class="maint-toolbar">
+                <div class="maint-pills">
+                    <a href="<?php echo h(maint_pill_url('all', $q)); ?>"
+                        class="maint-pill<?php echo $statusFilter === 'all' ? ' active' : ''; ?>">
+                        All <span
+                            class="maint-pill-count"><?php echo (int) ($statusCounts['total_count'] ?? 0); ?></span>
+                    </a>
+                    <a href="<?php echo h(maint_pill_url('Open', $q)); ?>"
+                        class="maint-pill maint-pill-danger<?php echo $statusFilter === 'Open' ? ' active' : ''; ?>">
+                        Open <span
+                            class="maint-pill-count"><?php echo (int) ($statusCounts['open_count'] ?? 0); ?></span>
+                    </a>
+                    <a href="<?php echo h(maint_pill_url('In Progress', $q)); ?>"
+                        class="maint-pill maint-pill-warning<?php echo $statusFilter === 'In Progress' ? ' active' : ''; ?>">
+                        In Progress <span
+                            class="maint-pill-count"><?php echo (int) ($statusCounts['progress_count'] ?? 0); ?></span>
+                    </a>
+                    <a href="<?php echo h(maint_pill_url('Resolved', $q)); ?>"
+                        class="maint-pill maint-pill-success<?php echo $statusFilter === 'Resolved' ? ' active' : ''; ?>">
+                        Resolved <span
+                            class="maint-pill-count"><?php echo (int) ($statusCounts['resolved_count'] ?? 0); ?></span>
+                    </a>
+                </div>
+                <form method="GET" action="maintenance.php" class="maint-search">
+                    <?php if ($statusFilter !== 'all'): ?>
+                        <input type="hidden" name="status" value="<?php echo h($statusFilter); ?>">
+                    <?php endif; ?>
+                    <div class="input-group">
+                        <input type="text" name="q" class="form-control" placeholder="Search title, tenant, property..."
+                            value="<?php echo h($q); ?>">
+                        <button type="submit" class="btn btn-outline-secondary"><i class="fas fa-search"></i></button>
+                    </div>
+                </form>
             </div>
-            <div class="card-body">
+        </div>
+        <div class="card-body">
+            <?php if (empty($requests)): ?>
+                <div class="small text-muted text-center py-5">
+                    <i class="fas fa-circle-check text-success me-2"></i>
+                    No maintenance requests match that filter.
+                </div>
+            <?php else: ?>
                 <div class="row g-3">
-                    <?php foreach ($grouped['Open'] as $i => $r): ?>
-                        <div
-                            class="col-md-6 col-xl-4<?php echo ($i >= 6) ? (((int) $r['id'] === $highlightId) ? ' maint-extra' : ' d-none maint-extra') : ''; ?>">
+                    <?php foreach ($requests as $r):
+                        $accent = $statusAccent[$r['status']] ?? $statusAccent['Open'];
+                        $isHighlight = ((int) $r['id'] === $highlightId);
+                        ?>
+                        <div class="col-md-6 col-xl-4">
                             <div id="maint-card-<?php echo (int) $r['id']; ?>"
-                                class="maint-req-card p-3 border rounded-3 bg-white shadow-sm h-100<?php echo ((int) $r['id'] === $highlightId) ? ' highlight-maint-card' : ''; ?>"
-                                style="border-left: 4px solid #ef4444 !important;">
-                                <div class="small text-muted mb-2" style="font-size: 0.7rem;">
-                                    <i class="fas fa-building"></i>
-                                    <?php echo h($r['property_name'] . ' ' . $r['unit_name']); ?> &bull;
-                                    <i class="fas fa-user"></i> <?php echo h($r['tenant_name']); ?> &bull;
-                                    <i class="fas fa-clock"></i> <?php echo date('d M, H:i', strtotime($r['created_at'])); ?>
+                                class="maint-card-v2<?php echo $isHighlight ? ' highlight-maint-card' : ''; ?>"
+                                style="--maint-accent: <?php echo $accent['color']; ?>;">
+                                <div class="maint-card-top">
+                                    <span class="maint-status-badge"
+                                        style="background: <?php echo $accent['color']; ?>1a; color: <?php echo $accent['color']; ?>;">
+                                        <i class="fas <?php echo $accent['icon']; ?>"></i> <?php echo h($r['status']); ?>
+                                    </span>
+                                    <?php if ((int) $r['admin_seen'] === 0): ?>
+                                        <span class="badge bg-primary ms-1" style="font-size: 0.6rem;">NEW</span>
+                                    <?php endif; ?>
+                                    <span
+                                        class="maint-card-time"><?php echo date('d M, H:i', strtotime($r['created_at'])); ?></span>
                                 </div>
-                                <div class="fw-bold text-dark mb-1"><?php echo h($r['title']); ?></div>
-                                <div class="small text-muted mb-3"><?php echo h($r['description']); ?></div>
-                                <button type="button" class="btn btn-outline-primary btn-sm w-100 rounded-pill"
+                                <div class="maint-card-title"><?php echo h($r['title']); ?></div>
+                                <div class="maint-card-meta">
+                                    <span><i class="fas fa-building"></i>
+                                        <?php echo h($r['property_name'] . ' ' . $r['unit_name']); ?></span>
+                                    <span><i class="fas fa-user"></i> <?php echo h($r['tenant_name']); ?></span>
+                                </div>
+                                <div class="maint-card-desc"><?php echo h($r['description']); ?></div>
+                                <button type="button" class="btn btn-light btn-sm w-100 rounded-pill mt-2"
                                     data-bs-toggle="modal" data-bs-target="#updateModal<?php echo $r['id']; ?>">
-                                    Update Status
+                                    View <i class="fas fa-chevron-right ms-1" style="font-size: 0.7rem;"></i>
                                 </button>
                             </div>
                         </div>
                     <?php endforeach; ?>
                 </div>
-                <?php if (count($grouped['Open']) > 6): ?>
-                    <div class="text-center mt-3">
-                        <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-4 maint-toggle-btn">
-                            Show
-                            <?php echo count($grouped['Open']) - 6; ?> more
-                        </button>
-                    </div>
-                <?php endif; ?>
-            </div>
+                <?php echo pagination_html($pg); ?>
+            <?php endif; ?>
         </div>
-    <?php else: ?>
-        <div class="small text-muted mb-4 ps-1"><i class="fas fa-circle-check text-success me-2"></i>No open requests.</div>
-    <?php endif; ?>
-
-    <?php if (!empty($grouped['In Progress'])): ?>
-        <div class="card table-card maint-group-card mb-4">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h5 class="mb-0 text-warning"><i class="fas fa-tools me-2"></i> In Progress</h5>
-                <span class="badge bg-warning text-dark rounded-pill"><?php echo count($grouped['In Progress']); ?></span>
-            </div>
-            <div class="card-body">
-                <div class="row g-3">
-                    <?php foreach ($grouped['In Progress'] as $i => $r): ?>
-                        <div
-                            class="col-md-6 col-xl-4<?php echo ($i >= 6) ? (((int) $r['id'] === $highlightId) ? ' maint-extra' : ' d-none maint-extra') : ''; ?>">
-                            <div id="maint-card-<?php echo (int) $r['id']; ?>"
-                                class="maint-req-card p-3 border rounded-3 bg-white shadow-sm h-100<?php echo ((int) $r['id'] === $highlightId) ? ' highlight-maint-card' : ''; ?>"
-                                style="border-left: 4px solid #f59e0b !important;">
-                                <div class="small text-muted mb-2" style="font-size: 0.7rem;">
-                                    <i class="fas fa-building"></i>
-                                    <?php echo h($r['property_name'] . ' ' . $r['unit_name']); ?> &bull;
-                                    <i class="fas fa-user"></i> <?php echo h($r['tenant_name']); ?> &bull;
-                                    <i class="fas fa-clock"></i> <?php echo date('d M, H:i', strtotime($r['created_at'])); ?>
-                                </div>
-                                <div class="fw-bold text-dark mb-1"><?php echo h($r['title']); ?></div>
-                                <div class="small text-muted mb-3"><?php echo h($r['description']); ?></div>
-                                <button type="button" class="btn btn-outline-warning btn-sm w-100 rounded-pill"
-                                    data-bs-toggle="modal" data-bs-target="#updateModal<?php echo $r['id']; ?>">
-                                    Update Status
-                                </button>
-                            </div>
-                        </div>
-                    <?php endforeach; ?>
-                </div>
-                <?php if (count($grouped['In Progress']) > 6): ?>
-                    <div class="text-center mt-3">
-                        <button type="button" class="btn btn-outline-warning btn-sm rounded-pill px-4 maint-toggle-btn">
-                            Show
-                            <?php echo count($grouped['In Progress']) - 6; ?> more
-                        </button>
-                    </div>
-                <?php endif; ?>
-            </div>
-        </div>
-    <?php else: ?>
-        <div class="small text-muted mb-4 ps-1"><i class="fas fa-circle-check text-success me-2"></i>No requests currently
-            in progress.</div>
-    <?php endif; ?>
-
-    <?php if (!empty($grouped['Resolved'])): ?>
-        <div class="card table-card maint-group-card mb-4">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h5 class="mb-0 text-success"><i class="fas fa-check-circle me-2"></i> Resolved History</h5>
-                <span class="badge bg-success rounded-pill"><?php echo count($grouped['Resolved']); ?></span>
-            </div>
-            <div class="card-body">
-                <div class="row g-3">
-                    <?php foreach ($grouped['Resolved'] as $i => $r): ?>
-                        <div
-                            class="col-md-6 col-xl-4<?php echo ($i >= 6) ? (((int) $r['id'] === $highlightId) ? ' maint-extra' : ' d-none maint-extra') : ''; ?>">
-                            <div id="maint-card-<?php echo (int) $r['id']; ?>"
-                                class="maint-req-card p-3 border rounded-3 bg-light shadow-sm h-100 opacity-75<?php echo ((int) $r['id'] === $highlightId) ? ' highlight-maint-card' : ''; ?>"
-                                style="border-left: 4px solid #10b981 !important;">
-                                <div class="small text-muted mb-2" style="font-size: 0.7rem;">
-                                    <i class="fas fa-building"></i>
-                                    <?php echo h($r['property_name'] . ' ' . $r['unit_name']); ?> &bull;
-                                    <i class="fas fa-user"></i> <?php echo h($r['tenant_name']); ?>
-                                </div>
-                                <div class="fw-bold text-muted mb-1"><?php echo h($r['title']); ?></div>
-                                <div class="small text-muted mb-3"><?php echo h($r['admin_notes'] ?: 'No resolution notes.'); ?>
-                                </div>
-                                <button type="button" class="btn btn-outline-secondary btn-sm w-100 rounded-pill"
-                                    data-bs-toggle="modal" data-bs-target="#updateModal<?php echo $r['id']; ?>">
-                                    View Details
-                                </button>
-                            </div>
-                        </div>
-                    <?php endforeach; ?>
-                </div>
-                <?php if (count($grouped['Resolved']) > 6): ?>
-                    <div class="text-center mt-3">
-                        <button type="button" class="btn btn-outline-success btn-sm rounded-pill px-4 maint-toggle-btn">
-                            Show
-                            <?php echo count($grouped['Resolved']) - 6; ?> more
-                        </button>
-                    </div>
-                <?php endif; ?>
-            </div>
-        </div>
-    <?php else: ?>
-        <div class="small text-muted mb-4 ps-1"><i class="fas fa-circle-check text-success me-2"></i>No resolved requests
-            yet.</div>
-    <?php endif; ?>
+    </div>
 </div>
-<?php foreach ($all_requests as $r):
+
+<?php foreach ($requests as $r):
     $isResolved = ($r['status'] === 'Resolved');
+    $currentIdx = array_search($r['status'], $timelineSteps, true);
     ?>
     <div class="modal fade" id="updateModal<?php echo $r['id']; ?>" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
@@ -217,6 +264,48 @@ page_header('');
                     </h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
+
+                <div class="maint-timeline px-4 pt-3">
+                    <?php foreach ($timelineSteps as $i => $step):
+                        $state = $i < $currentIdx ? 'done' : ($i === $currentIdx ? 'active' : '');
+                        ?>
+                        <div class="maint-timeline-step <?php echo $state; ?>">
+                            <span class="maint-timeline-dot"></span>
+                            <span class="maint-timeline-label"><?php echo h($step); ?></span>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+
+                <?php $log = $statusLogByRequest[$r['id']] ?? []; ?>
+                <?php if (!empty($log)): ?>
+                    <div class="px-4 pt-3">
+                        <label class="small fw-bold text-muted d-block mb-2">Status History</label>
+                        <div class="maint-log-list">
+                            <?php foreach ($log as $lg): ?>
+                                <div class="maint-log-entry">
+                                    <?php echo status_badge($lg['status']); ?>
+                                    <div class="flex-grow-1"><?php echo h($lg['notes']); ?></div>
+                                    <span
+                                        class="maint-log-time"><?php echo date('d M, H:i', strtotime($lg['created_at'])); ?></span>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
+
+                <?php $thread = $messagesByRequest[$r['id']] ?? []; ?>
+                <?php if (!empty($thread)): ?>
+                    <div class="px-4 pt-3">
+                        <div class="maint-msg-thread">
+                            <?php foreach ($thread as $m): ?>
+                                <div class="maint-msg-bubble from-<?php echo h($m['sender']); ?>">
+                                    <?php echo h($m['message']); ?>
+                                    <span class="maint-msg-time"><?php echo date('d M, H:i', strtotime($m['created_at'])); ?></span>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                <?php endif; ?>
 
                 <?php if ($isResolved): ?>
                     <div class="modal-body">
@@ -241,15 +330,6 @@ page_header('');
                                 <div class="fw-semibold mb-3"><?php echo h($r['property_name'] . ' - ' . $r['unit_name']); ?>
                                 </div>
                             </div>
-                            <div class="col-12">
-                                <div class="p-3 rounded-3 border bg-white">
-                                    <label class="fw-bold text-primary small d-block mb-2"><i
-                                            class="fas fa-comment-alt me-1"></i> Resolution Notes</label>
-                                    <div class="small text-dark italic">
-                                        <?php echo $r['admin_notes'] ? h($r['admin_notes']) : 'No resolution notes provided by admin.'; ?>
-                                    </div>
-                                </div>
-                            </div>
                         </div>
                     </div>
                     <div class="modal-footer border-0">
@@ -257,13 +337,22 @@ page_header('');
                             Record</button>
                     </div>
                 <?php else: ?>
-                    <form method="POST" action="maintenance.php">
+                    <form method="POST" action="maintenance.php" class="maint-update-form">
                         <?php echo csrf_field(); ?>
                         <input type="hidden" name="request_id" value="<?php echo $r['id']; ?>">
                         <div class="modal-body">
+                            <div class="p-3 rounded-3 bg-light border mb-3">
+                                <h6 class="fw-bold mb-1"><?php echo h($r['title']); ?></h6>
+                                <p class="small text-muted mb-1"><?php echo h($r['description']); ?></p>
+                                <div class="small text-muted">
+                                    <i class="fas fa-building"></i>
+                                    <?php echo h($r['property_name'] . ' ' . $r['unit_name']); ?> &bull;
+                                    <i class="fas fa-user"></i> <?php echo h($r['tenant_name']); ?>
+                                </div>
+                            </div>
                             <div class="mb-3">
-                                <label class="form-label fw-bold">Current Status</label>
-                                <select name="status" class="form-select rounded-3" required>
+                                <label class="form-label fw-bold">Change Status To</label>
+                                <select name="status" class="form-select rounded-3 maint-status-select" required>
                                     <option value="Open" <?php echo ($r['status'] === 'Open') ? 'selected' : ''; ?>>Open</option>
                                     <option value="In Progress" <?php echo ($r['status'] === 'In Progress') ? 'selected' : ''; ?>>
                                         In Progress</option>
@@ -272,10 +361,9 @@ page_header('');
                                 </select>
                             </div>
                             <div class="mb-3">
-                                <label class="form-label fw-bold">Admin Notes / Resolution</label>
-                                <textarea name="admin_notes" class="form-control rounded-3" rows="4"
-                                    placeholder="Update the tenant on progress..."
-                                    required><?php echo h($r['admin_notes']); ?></textarea>
+                                <label class="form-label fw-bold maint-notes-label">Note for this update</label>
+                                <textarea name="admin_notes" class="form-control rounded-3 maint-notes-textarea" rows="3"
+                                    placeholder="What changed? This gets added to the request's history." required></textarea>
                             </div>
                         </div>
                         <div class="modal-footer border-0">
@@ -292,14 +380,11 @@ page_header('');
 <?php endforeach; ?>
 
 <?php
-$maintJs = "
-document.querySelectorAll('.maint-toggle-btn').forEach(function (btn) {
-    var moreLabel = btn.textContent;
-    btn.addEventListener('click', function () {
-        var cards = btn.closest('.card-body').querySelectorAll('.maint-extra');
-        var willShow = cards.length && cards[0].classList.contains('d-none');
-        cards.forEach(function (el) { el.classList.toggle('d-none', !willShow); });
-        btn.textContent = willShow ? 'Show less' : moreLabel;
+$maintJs = "document.querySelectorAll('.maint-update-form').forEach(function (form) {
+    var sel = form.querySelector('.maint-status-select');
+    var label = form.querySelector('.maint-notes-label');
+    sel.addEventListener('change', function () {
+        label.textContent = 'Note for marking as \"' + sel.value + '\"';
     });
 });
 ";

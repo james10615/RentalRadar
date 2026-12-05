@@ -319,7 +319,7 @@ function get_nav_badges($role = null, $userId = null)
         try {
             $counts = db_one(
                 "SELECT
-                    (SELECT COUNT(*) FROM maintenance_requests WHERE status = 'Open') AS maintenance,
+                    (SELECT COUNT(*) FROM maintenance_requests WHERE status = 'Open' AND admin_seen = 0) AS maintenance,
                     (SELECT COUNT(*) FROM receipts WHERE received_by IS NULL AND status = 'Pending') AS payments,
                     (SELECT COUNT(*) FROM deposits WHERE status = 'Awaiting Refund') AS deposits,
                     (SELECT COUNT(*) FROM deposit_payment_requests WHERE status = 'Pending') AS deposit_requests,
@@ -361,6 +361,16 @@ function get_nav_badges($role = null, $userId = null)
             );
             if ($unreadDeposit > 0) {
                 $badges['tenant_deposit.php'] = $unreadDeposit;
+            }
+            $unreadPayments = (int) db_value(
+                "SELECT COUNT(*) FROM tenant_notifications
+                 WHERE tenant_id = ? AND is_read = 0
+                 AND type IN ('payment_approved', 'payment_declined')",
+                's',
+                [$userId]
+            );
+            if ($unreadPayments > 0) {
+                $badges['tenant_payments.php'] = $unreadPayments;
             }
         } catch (Throwable $e) {
             error_log('RentalRadar tenant navbar badges failed: ' . $e->getMessage());
