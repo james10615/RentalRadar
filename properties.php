@@ -377,14 +377,23 @@ page_header('', $extraStyle);
                             </div>
         <?php endforeach; ?>
     <?php else: ?>
-    <div class="card table-card text-center py-5 text-muted">
-        <?php if ($search !== '' || $filterStatus !== ''): ?>
-            No properties match your search.
-        <?php else: ?>
-            No properties found.
-        <?php endif; ?>
-    </div>
-<?php endif; ?>
+        <div class="card table-card">
+            <div class="card-body d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:64px;height:64px;">
+                    <i class="fas fa-building text-primary fa-lg"></i>
+                </div>
+                <?php if ($search !== '' || $filterStatus !== ''): ?>
+                    <h6 class="fw-bold mb-1">No Matching Properties</h6>
+                    <p class="text-muted small mb-3">No properties match your current search or filter.</p>
+                    <a href="properties.php" class="btn btn-sm btn-outline-secondary">Reset Filters</a>
+                <?php else: ?>
+                    <h6 class="fw-bold mb-1">No Properties Found</h6>
+                    <p class="text-muted small mb-3">Add your first property unit to start managing rentals.</p>
+                <?php endif; ?>
+            </div>
+        </div>
+    <?php endif; ?>
 
         <div class="modal fade" id="addPropertyModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg">
@@ -459,7 +468,7 @@ page_header('', $extraStyle);
                         <div class="text-end mt-4">
                             <button type="button" class="btn btn-light me-2" data-bs-dismiss="modal">Cancel</button>
                             <button type="submit" class="btn btn-primary px-4 fw-bold" name="add_property">
-                                <i class="fas fa-plus me-2"></i>Save Property
+                                <i class="fas fa-plus me-2"></i>Add Property
                             </button>
                         </div>
                     </form>

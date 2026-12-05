@@ -203,17 +203,28 @@ $moveOutNotices = db_all(
     [$me]
 );
 
-$extraStyle = '<style>
-.deposit-hero {
-    background: linear-gradient(135deg, #eff6ff, #f8fafc);
-    border: 1px solid #dbeafe;
-    border-radius: 20px;
+$newRequestIds = [];
+$newNoticeIds = [];
+$depositNotifs = db_all(
+    "SELECT type, link FROM tenant_notifications
+     WHERE tenant_id = ? AND is_read = 0
+     AND type IN ('deposit_payment_approved', 'deposit_payment_declined',
+                  'move_out_notice_acknowledged', 'move_out_notice_declined')",
+    's',
+    [$me]
+);
+foreach ($depositNotifs as $n) {
+    if (in_array($n['type'], ['deposit_payment_approved', 'deposit_payment_declined'], true)
+        && preg_match('/highlight=req-(\d+)/', (string) $n['link'], $m)) {
+        $newRequestIds[] = (int) $m[1];
+    } elseif (in_array($n['type'], ['move_out_notice_acknowledged', 'move_out_notice_declined'], true)
+        && preg_match('/highlight=notice-(\d+)/', (string) $n['link'], $m)) {
+        $newNoticeIds[] = (int) $m[1];
+    }
 }
-.deposit-progress { height: 10px; border-radius: 99px; }
-.request-card { border: 1px solid #e2e8f0; border-radius: 16px; }
-</style>';
 
-page_header('', $extraStyle);
+
+page_header('');
 
 $highlightId = clean($_GET['highlight'] ?? '');
 
@@ -394,6 +405,9 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
                                                 </td>
                                                 <td>
                                                     <?php echo status_badge($request['status']); ?>
+                                                    <?php if (in_array((int) $request['id'], $newRequestIds, true)): ?>
+                                                        <span class="badge bg-success rounded-pill ms-1">New</span>
+                                                    <?php endif; ?>
                                                     <?php if ($request['decline_reason']): ?>
                                                         <div class="small text-danger mt-1"><?php echo h($request['decline_reason']); ?></div>
                                                     <?php endif; ?>
@@ -439,6 +453,9 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
                                                 </td>
                                                 <td>
                                                     <?php echo status_badge($notice['status']); ?>
+                                                    <?php if (in_array((int) $notice['id'], $newNoticeIds, true)): ?>
+                                                        <span class="badge bg-success rounded-pill ms-1">New</span>
+                                                    <?php endif; ?>
                                                     <?php if ($notice['admin_note']): ?>
                                                         <div class="small text-muted mt-1"><?php echo h($notice['admin_note']); ?></div>
                                                     <?php endif; ?>

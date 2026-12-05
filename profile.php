@@ -22,6 +22,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             flash('danger', 'Please enter a valid email address.');
         } elseif ($emailOrNull !== null && db_value("SELECT COUNT(*) FROM users WHERE email = ? AND id_number <> ?", 'ss', [$emailOrNull, $me]) > 0) {
             flash('danger', 'That email address is already used by another account.');
+        } elseif ((int) db_value("SELECT COUNT(*) FROM users WHERE phone_no = ? AND id_number <> ?", 'ss', [$phone, $me]) > 0) {
+            flash('danger', 'That phone number is already used by another account.');
         } else {
             db_exec("UPDATE users SET phone_no = ?, email = ? WHERE id_number = ?", 'sss', [$phone, $emailOrNull, $me]);
             log_activity('profile_updated', 'Contact details changed');

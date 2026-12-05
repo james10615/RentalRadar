@@ -2,6 +2,17 @@
 require_once __DIR__ . '/helpers.php';
 require_admin();
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['dismiss_maintenance'])) {
+    csrf_verify();
+    try {
+        db_exec("UPDATE maintenance_requests SET admin_seen = 1 WHERE status = 'Open' AND admin_seen = 0");
+        log_activity('maintenance_dismissed', 'Admin dismissed open maintenance alert');
+    } catch (Throwable $e) {
+        flash_exception($e);
+    }
+    redirect('admin_dashboard.php');
+}
+
 if (random_int(1, 50) === 1) {
     cleanup_old_notifications();
 }
@@ -35,8 +46,8 @@ try {
             (SELECT COUNT(*) FROM move_out_notices WHERE status = 'Withdrawn' AND admin_seen = 0) AS withdrawn_move_out,
             (SELECT COUNT(*) FROM deposits WHERE status = 'Awaiting Refund') AS pending_refunds,
             (SELECT id FROM deposits WHERE status = 'Awaiting Refund' ORDER BY created_at ASC LIMIT 1) AS oldest_refund_id,
-            (SELECT COUNT(*) FROM maintenance_requests WHERE status = 'Open') AS open_maint,
-            (SELECT id FROM maintenance_requests WHERE status = 'Open' ORDER BY created_at ASC LIMIT 1) AS oldest_maint_id"
+            (SELECT COUNT(*) FROM maintenance_requests WHERE status = 'Open' AND admin_seen = 0) AS open_maint,
+            (SELECT id FROM maintenance_requests WHERE status = 'Open' AND admin_seen = 0 ORDER BY created_at ASC LIMIT 1) AS oldest_maint_id"
     );
 
     if ($alerts !== null) {
@@ -141,7 +152,8 @@ page_header('Admin Dashboard');
             role="alert">
             <div>
                 <i class="fas fa-vault me-2"></i>
-                <strong>Attention:</strong> There are <strong><?php echo $pendingDepositReqCount; ?></strong> deposit payment
+                <strong>Attention:</strong> There are <strong><?php echo $pendingDepositReqCount; ?></strong> deposit
+                payment
                 request(s) awaiting your approval.
             </div>
             <a href="deposits.php" class="btn btn-info btn-sm rounded-pill px-3 fw-bold text-white">Review Now</a>
@@ -194,8 +206,17 @@ page_header('Admin Dashboard');
                 <strong>Attention:</strong> There are <strong><?php echo $openMaintCount; ?></strong> open maintenance
                 request(s) needing action.
             </div>
-            <a href="maintenance.php<?php echo $openMaintRow ? '?highlight=' . (int) $openMaintRow['id'] : ''; ?>"
-                class="btn btn-danger btn-sm rounded-pill px-3 fw-bold">Review Now</a>
+            <div class="d-flex gap-2">
+                <a href="maintenance.php<?php echo $openMaintRow ? '?highlight=' . (int) $openMaintRow['id'] : ''; ?>"
+                    class="btn btn-danger btn-sm rounded-pill px-3 fw-bold">Review Now</a>
+                <form method="POST" action="admin_dashboard.php" class="m-0">
+                    <?php echo csrf_field(); ?>
+                    <button type="submit" name="dismiss_maintenance"
+                        class="btn btn-outline-danger btn-sm rounded-pill px-3">
+                        Dismiss
+                    </button>
+                </form>
+            </div>
         </div>
     <?php endif; ?>
 
@@ -306,45 +327,52 @@ page_header('Admin Dashboard');
                     </div>
                 </div>
                 <div class="card-body p-0">
-                    <div class="table-responsive">
-                        <table class="table table-hover mb-0">
-                            <thead>
-                                <tr>
-                                    <th>Unit</th>
-                                    <th>Tenant</th>
-                                    <th>Status</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($properties as $property):
-                                    $val = strtolower(trim((string) ($property['is_occupied'] ?? '')));
-                                    $isOccupied = in_array($val, ['occupied', '1', 'yes', 'true'], true);
-                                    ?>
-                                    <tr>
-                                        <td>
-                                            <div class="fw-bold"><?php echo h($property['property_name']); ?></div>
-                                            <div class="small text-muted"><?php echo h($property['unit_name']); ?></div>
-                                        </td>
-                                        <td>
-                                            <?php $name = trim((string) ($property['tenant_name'] ?? '')); ?>
-                                            <?php echo $name !== '' ? h($name) : '<span class="text-muted italic">Vacant</span>'; ?>
-                                        </td>
-                                        <td>
-                                            <?php if ($isOccupied): ?>
-                                                <span class="badge badge-occupied">Occupied</span>
-                                            <?php else: ?>
-                                                <span class="badge badge-unoccupied">Unoccupied</span>
-                                            <?php endif; ?>
-                                        </td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
                     <?php if (empty($properties)): ?>
-                        <div class="text-center py-4 text-muted small">
-                            No properties found.
-                            <a href="properties.php" class="d-block mt-2">Add property</a>
+                        <div
+                            class="d-flex flex-column align-items-center justify-content-center text-center h-100 py-5 px-3">
+                            <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                                style="width:64px;height:64px;">
+                                <i class="fas fa-building text-primary fa-lg"></i>
+                            </div>
+                            <h6 class="fw-bold mb-1">No Properties Found</h6>
+                            <p class="text-muted small mb-3">Properties and unit occupancy statuses will appear here.</p>
+                            <a href="properties.php" class="btn btn-sm btn-primary">Add Property</a>
+                        </div>
+                    <?php else: ?>
+                        <div class="table-responsive">
+                            <table class="table table-hover mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Unit</th>
+                                        <th>Tenant</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($properties as $property):
+                                        $val = strtolower(trim((string) ($property['is_occupied'] ?? '')));
+                                        $isOccupied = in_array($val, ['occupied', '1', 'yes', 'true'], true);
+                                        ?>
+                                        <tr>
+                                            <td>
+                                                <div class="fw-bold"><?php echo h($property['property_name']); ?></div>
+                                                <div class="small text-muted"><?php echo h($property['unit_name']); ?></div>
+                                            </td>
+                                            <td>
+                                                <?php $name = trim((string) ($property['tenant_name'] ?? '')); ?>
+                                                <?php echo $name !== '' ? h($name) : '<span class="text-muted italic">Vacant</span>'; ?>
+                                            </td>
+                                            <td>
+                                                <?php if ($isOccupied): ?>
+                                                    <span class="badge badge-occupied">Occupied</span>
+                                                <?php else: ?>
+                                                    <span class="badge badge-unoccupied">Unoccupied</span>
+                                                <?php endif; ?>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
                         </div>
                     <?php endif; ?>
                 </div>
@@ -358,41 +386,50 @@ page_header('Admin Dashboard');
                     <a href="payments.php" class="btn btn-sm btn-link text-decoration-none p-0">View All</a>
                 </div>
                 <div class="card-body p-0">
-                    <div class="table-responsive">
-                        <table class="table table-hover mb-0">
-                            <thead>
-                                <tr>
-                                    <th>Tenant</th>
-                                    <th>Amount</th>
-                                    <th>Date & Time</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                <?php foreach ($recentPayments as $payment): ?>
-                                    <tr class="align-middle">
-                                        <td>
-                                            <div class="fw-semibold text-truncate" style="max-width: 160px;">
-                                                <?php echo h($payment['tenant_name'] ?: 'Unknown'); ?>
-                                            </div>
-                                            <div class="small text-muted text-truncate" style="max-width: 160px;">
-                                                <?php echo h($payment['property_name'] . ' - ' . $payment['unit_name']); ?>
-                                            </div>
-                                        </td>
-                                        <td>
-                                            <div class="fw-bold text-success"><?php echo money($payment['amount_paid']); ?>
-                                            </div>
-                                            <?php echo status_badge($payment['payment_status']); ?>
-                                        </td>
-                                        <td class="small text-muted text-nowrap">
-                                            <?php echo date('d M Y, H:i', strtotime($payment['created_at'])); ?>
-                                        </td>
-                                    </tr>
-                                <?php endforeach; ?>
-                            </tbody>
-                        </table>
-                    </div>
                     <?php if (empty($recentPayments)): ?>
-                        <div class="text-center py-4 text-muted small">No approved payments found.</div>
+                        <div
+                            class="d-flex flex-column align-items-center justify-content-center text-center h-100 py-5 px-3">
+                            <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                                style="width:64px;height:64px;">
+                                <i class="fas fa-receipt text-primary fa-lg"></i>
+                            </div>
+                            <h6 class="fw-bold mb-1">No Approved Payments</h6>
+                            <p class="text-muted small mb-0">Approved rent payments will appear here.</p>
+                        </div>
+                    <?php else: ?>
+                        <div class="table-responsive">
+                            <table class="table table-hover mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Tenant</th>
+                                        <th>Amount</th>
+                                        <th>Date & Time</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php foreach ($recentPayments as $payment): ?>
+                                        <tr class="align-middle">
+                                            <td>
+                                                <div class="fw-semibold text-truncate" style="max-width: 160px;">
+                                                    <?php echo h($payment['tenant_name'] ?: 'Unknown'); ?>
+                                                </div>
+                                                <div class="small text-muted text-truncate" style="max-width: 160px;">
+                                                    <?php echo h($payment['property_name'] . ' - ' . $payment['unit_name']); ?>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <div class="fw-bold text-success"><?php echo money($payment['amount_paid']); ?>
+                                                </div>
+                                                <?php echo status_badge($payment['payment_status']); ?>
+                                            </td>
+                                            <td class="small text-muted text-nowrap">
+                                                <?php echo date('d M Y, H:i', strtotime($payment['created_at'])); ?>
+                                            </td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                </tbody>
+                            </table>
+                        </div>
                     <?php endif; ?>
                 </div>
             </div>

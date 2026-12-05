@@ -49,6 +49,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_request'])) {
     redirect('tenant_maintenance.php');
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_message'])) {
+    csrf_verify();
+    $reqId = (int) ($_POST['request_id'] ?? 0);
+    $msg = trim(clean($_POST['message'] ?? ''));
+
+    $req = db_one("SELECT id, status FROM maintenance_requests WHERE id = ? AND tenant_id = ?", 'is', [$reqId, $me]);
+
+    if (!$req || !in_array($req['status'], ['Open', 'In Progress'], true)) {
+        flash('danger', 'This request can no longer be updated.');
+    } elseif ($msg === '') {
+        flash('danger', 'Please enter a message.');
+    } else {
+        try {
+            db_insert(
+                "INSERT INTO maintenance_messages (request_id, sender, message) VALUES (?, 'tenant', ?)",
+                'is',
+                [$reqId, $msg]
+            );
+            db_exec("UPDATE maintenance_requests SET admin_seen = 0 WHERE id = ?", 'i', [$reqId]);
+            log_activity('maintenance_message', "Tenant $me added an update to request #$reqId");
+            flash('success', 'Update sent.');
+        } catch (Throwable $e) {
+            flash_exception($e);
+        }
+    }
+    redirect('tenant_maintenance.php');
+}
+
 page_header('Maintenance Requests');
 
 try {
@@ -63,6 +91,20 @@ try {
     );
 } catch (Throwable $e) {
     $requests = [];
+}
+
+$messagesByRequest = [];
+if (!empty($requests)) {
+    $ids = array_column($requests, 'id');
+    $placeholders = implode(',', array_fill(0, count($ids), '?'));
+    $rows = db_all(
+        "SELECT * FROM maintenance_messages WHERE request_id IN ($placeholders) ORDER BY created_at ASC",
+        str_repeat('i', count($ids)),
+        $ids
+    );
+    foreach ($rows as $m) {
+        $messagesByRequest[$m['request_id']][] = $m;
+    }
 }
 ?>
 
@@ -127,12 +169,13 @@ try {
                                     <th>Priority</th>
                                     <th>Status</th>
                                     <th class="text-end pe-4">Admin Note</th>
+                                    <th class="text-center">Updates</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 <?php if (empty($requests)) { ?>
                                     <tr>
-                                        <td colspan="5" class="p-0 border-0">
+                                        <td colspan="6" class="p-0 border-0">
                                             <div
                                                 class="d-flex flex-column align-items-center justify-content-center text-center py-5">
                                                 <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
@@ -178,6 +221,17 @@ try {
                                             <td class="text-end pe-4 small italic">
                                                 <?php echo h($noteDisplay); ?>
                                             </td>
+                                            <td class="text-center">
+                                                <?php $msgCount = count($messagesByRequest[$r['id']] ?? []); ?>
+                                                <button type="button" class="btn btn-light btn-sm rounded-pill"
+                                                    data-bs-toggle="modal" data-bs-target="#msgModal<?php echo $r['id']; ?>">
+                                                    <i class="fas fa-comment-alt"></i>
+                                                    <?php if ($msgCount > 0): ?>
+                                                        <span
+                                                            class="badge bg-primary rounded-pill ms-1"><?php echo $msgCount; ?></span>
+                                                    <?php endif; ?>
+                                                </button>
+                                            </td>
                                         </tr>
                                     <?php }
                                 } ?>
@@ -189,6 +243,54 @@ try {
         </div>
     </div>
 </div>
+
+
+<?php foreach ($requests as $r):
+    $canReply = in_array($r['status'], ['Open', 'In Progress'], true);
+    $thread = $messagesByRequest[$r['id']] ?? [];
+    ?>
+    <div class="modal fade" id="msgModal<?php echo $r['id']; ?>" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">
+                        <?php echo h($r['title']); ?>
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <?php if (empty($thread)): ?>
+                        <p class="small text-muted text-center py-3">No updates yet.</p>
+                    <?php else: ?>
+                        <div class="maint-msg-thread">
+                            <?php foreach ($thread as $m): ?>
+                                <div class="maint-msg-bubble from-<?php echo h($m['sender']); ?>">
+                                    <?php echo h($m['message']); ?>
+                                    <span class="maint-msg-time">
+                                        <?php echo date('d M, H:i', strtotime($m['created_at'])); ?>
+                                    </span>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
+
+                    <?php if ($canReply): ?>
+                        <form method="POST" action="tenant_maintenance.php" class="mt-2">
+                            <?php echo csrf_field(); ?>
+                            <input type="hidden" name="request_id" value="<?php echo $r['id']; ?>">
+                            <textarea name="message" class="form-control" rows="3" placeholder="Add an update for the admin..."
+                                required></textarea>
+                            <button type="submit" name="add_message"
+                                class="btn btn-primary rounded-pill mt-2 px-4">Send</button>
+                        </form>
+                    <?php else: ?>
+                        <p class="small text-muted mb-0">This request is resolved — no further updates can be added.</p>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+    </div>
+<?php endforeach; ?>
 
 <?php
 db_exec("UPDATE maintenance_requests SET tenant_seen = 1 WHERE tenant_id = ?", 's', [$me]);
