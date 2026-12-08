@@ -124,6 +124,48 @@ function status_badge($status)
     return '<span class="badge text-bg-' . $c . '">' . h($status) . '</span>';
 }
 
+function maint_threads($ids)
+{
+    if (!$ids) {
+        return [];
+    }
+    $rows = db_all(
+        'SELECT * FROM maintenance_messages WHERE request_id IN (' . implode(',', array_fill(0, count($ids), '?')) . ') ORDER BY created_at, id',
+        str_repeat('i', count($ids)),
+        $ids
+    );
+    $out = [];
+    foreach ($rows as $m) {
+        $out[$m['request_id']][] = $m;
+    }
+    return $out;
+}
+
+function maint_thread_html($r, $msgs, $viewer)
+{
+    $bubble = fn($cls, $text, $time) => '<div class="maint-msg-bubble ' . $cls . '">' . nl2br(h($text))
+        . '<span class="maint-msg-time">' . date('d M, H:i', strtotime($time)) . '</span></div>';
+    $descNew = $viewer === 'admin' && empty($msgs) && !(int) ($r['admin_seen'] ?? 1);
+    $html = '<div class="maint-msg-thread">'
+        . $bubble('from-tenant' . ($descNew ? ' unread' : ''), $r['description'], $r['created_at']);
+    foreach ($msgs as $m) {
+        $new = !$m['is_read'] && $m['sender'] === ($viewer === 'admin' ? 'tenant' : 'admin');
+        $html .= $bubble('from-' . $m['sender'] . ($new ? ' unread' : ''), $m['message'], $m['created_at']);
+    }
+    return $html . '</div>';
+}
+
+function maint_has_unread($r, $msgs, $viewer)
+{
+    $from = $viewer === 'admin' ? 'tenant' : 'admin';
+    foreach ($msgs as $m) {
+        if (!$m['is_read'] && $m['sender'] === $from) {
+            return true;
+        }
+    }
+    return ($r[$viewer . '_seen'] ?? 1) == 0;
+}
+
 function db_run($sql, $types = '', $params = [])
 {
     global $conn;
@@ -249,7 +291,24 @@ function render_flash()
 
 function toast_init_js()
 {
-    return "document.querySelectorAll('.toast').forEach(function (el) { bootstrap.Toast.getOrCreateInstance(el).show(); });";
+    return "document.querySelectorAll('.toast').forEach(function (el) { bootstrap.Toast.getOrCreateInstance(el).show(); });"
+        . "var hideAllTooltips = function () {"
+        . "  document.querySelectorAll('[data-bs-toggle=\"tooltip\"]').forEach(function (el) {"
+        . "    var t = bootstrap.Tooltip.getInstance(el); if (t) t.hide();"
+        . "  });"
+        . "};"
+        . "document.querySelectorAll('[data-bs-toggle=\"tooltip\"]').forEach(function (el) {"
+        . "  var t = bootstrap.Tooltip.getOrCreateInstance(el, { trigger: 'hover' });"
+        . "  el.addEventListener('click', function () {"
+        . "    t.hide();"
+        . "    if (document.activeElement) document.activeElement.blur();"
+        . "  });"
+        . "});"
+        . "document.addEventListener('show.bs.modal', hideAllTooltips);"
+        . "document.addEventListener('hidden.bs.modal', function () {"
+        . "  if (document.activeElement) document.activeElement.blur();"
+        . "  hideAllTooltips();"
+        . "});";
 }
 
 function render_modal_flash($target)
@@ -319,7 +378,7 @@ function get_nav_badges($role = null, $userId = null)
         try {
             $counts = db_one(
                 "SELECT
-                    (SELECT COUNT(*) FROM maintenance_requests WHERE status = 'Open' AND admin_seen = 0) AS maintenance,
+                    (SELECT COUNT(*) FROM maintenance_requests WHERE admin_seen = 0) AS maintenance,
                     (SELECT COUNT(*) FROM receipts WHERE received_by IS NULL AND status = 'Pending') AS payments,
                     (SELECT COUNT(*) FROM deposits WHERE status = 'Awaiting Refund') AS deposits,
                     (SELECT COUNT(*) FROM deposit_payment_requests WHERE status = 'Pending') AS deposit_requests,
@@ -558,11 +617,46 @@ function pagination_html($pg)
     return $html;
 }
 
-function page_header($title, $extraHead = '')
+function page_header($title, $extraHead = '', $opts = [])
 {
+    $page = basename($_SERVER['PHP_SELF'] ?? '');
+    $metaMap = [
+        'admin_dashboard.php' => ['fa-home', 'Overview', 'primary', 'Portfolio snapshot, approvals, and revenue trends'],
+        'tenant_registration.php' => ['fa-users', 'People', 'primary', 'Register and manage tenant accounts'],
+        'edit_tenant.php' => ['fa-user-edit', 'People', 'primary', 'Update tenant profile and contact details'],
+        'properties.php' => ['fa-list-ul', 'Properties', 'primary', 'Manage units, rent rates, and occupancy'],
+        'edit_property.php' => ['fa-pen-to-square', 'Properties', 'primary', 'Edit unit details and pricing'],
+        'leases.php' => ['fa-file-contract', 'Properties', 'primary', 'Active and historical lease agreements'],
+        'rent_out.php' => ['fa-key', 'Properties', 'primary', 'Assign a tenant and initialize a new lease'],
+        'move_out.php' => ['fa-door-open', 'Properties', 'warning', 'Process move-out notices and unit handovers'],
+        'payments.php' => ['fa-credit-card', 'Money', 'success', 'Verify, approve, and track rent payments'],
+        'arrears.php' => ['fa-exclamation-circle', 'Money', 'danger', 'Outstanding balances and overdue accounts'],
+        'deposits.php' => ['fa-vault', 'Money', 'primary', 'Security deposits, requests, and refunds'],
+        'expenses.php' => ['fa-receipt', 'Money', 'warning', 'Track property and operational expenses'],
+        'taxes.php' => ['fa-calculator', 'Money', 'warning', 'Taxable rent summaries and collections'],
+        'reports.php' => ['fa-chart-pie', 'Money', 'success', 'Financial performance and exportable reports'],
+        'receipt.php' => ['fa-file-invoice', 'Money', 'success', 'Payment receipt details'],
+        'maintenance.php' => ['fa-tools', 'Operations', 'warning', 'Track and resolve tenant repair requests'],
+        'reminders.php' => ['fa-bell', 'Operations', 'primary', 'Automated and manual rent reminders'],
+        'activity_log.php' => ['fa-history', 'Operations', 'slate', 'Audit trail of system and user actions'],
+        'security_log.php' => ['fa-user-shield', 'Operations', 'danger', 'Login attempts and account security events'],
+        'profile.php' => ['fa-user-cog', 'Account', 'slate', 'Manage your profile and password'],
+        'tenant_dashboard.php' => ['fa-home', 'My Home', 'primary', 'Manage your rent, receipts, and home requests'],
+        'tenant_payments.php' => ['fa-wallet', 'My Home', 'success', 'Payment history and downloadable receipts'],
+        'tenant_maintenance.php' => ['fa-tools', 'My Home', 'warning', 'Submit and track repair requests'],
+        'tenant_deposit.php' => ['fa-vault', 'My Home', 'primary', 'Security deposit status and requests'],
+    ];
+    [$defIcon, $defSection, $defTone, $defSub] = $metaMap[$page] ?? ['fa-layer-group', 'RentalRadar', 'primary', ''];
+
+    $icon = $opts['icon'] ?? $defIcon;
+    $section = $opts['section'] ?? $defSection;
+    $tone = $opts['tone'] ?? $defTone;
+    $sub = $opts['subtitle'] ?? $defSub;
+    $actions = $opts['actions'] ?? '';
+
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">'
         . '<meta name="viewport" content="width=device-width, initial-scale=1.0">'
-        . '<title>' . h($title) . ' - ' . h(APP_NAME) . '</title>'
+        . '<title>' . h($title !== '' ? $title : 'Dashboard') . ' - ' . h(APP_NAME) . '</title>'
         . '<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">'
         . '<link rel="stylesheet" href="assets/css/style.css">'
         . '<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">'
@@ -571,7 +665,19 @@ function page_header($title, $extraHead = '')
     include __DIR__ . '/nav_bar.php';
     echo '<div class="main-content">';
     if ($title !== '') {
-        echo '<div class="sticky-page-header"><h4 class="mb-0 fw-bold" style="color:#0f172a;">' . h($title) . '</h4></div>';
+        echo '<header class="sticky-page-header">'
+            . '<div class="page-header-title-group">'
+            . '<span class="page-header-icon tone-' . h($tone) . '"><i class="fas ' . h($icon) . '"></i></span>'
+            . '<div>'
+            . '<div class="page-header-eyebrow">' . h($section) . '</div>'
+            . '<h4 class="page-header-title">' . h($title) . '</h4>'
+            . ($sub !== '' ? '<p class="page-header-sub">' . h($sub) . '</p>' : '')
+            . '</div>'
+            . '</div>'
+            . '<div class="page-header-actions">'
+            . ($actions !== '' ? $actions : '<span class="page-header-date"><i class="far fa-calendar me-1"></i>' . date('D, d M Y') . '</span>')
+            . '</div>'
+            . '</header>';
     }
     render_flash();
 }

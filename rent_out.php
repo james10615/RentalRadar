@@ -102,232 +102,414 @@ $preselectedTenant = clean($_GET['tenant_id'] ?? '');
 page_header('Rent Out Property');
 ?>
 
-<div class="container lease-form-container">
+<div class="container-fluid px-0 dash-modern">
     <?php if (count($properties) === 0): ?>
-        <div class="alert alert-info rounded-4 text-center py-5">
-            <i class="fas fa-building-circle-exclamation fa-3x text-muted mb-3 d-block"></i>
-            <p>No un-occupied properties. <a href="properties.php" class="fw-bold">Add a property</a> first.</p>
+        <div class="bento-panel text-center py-5">
+            <div class="rounded-circle bg-primary bg-opacity-10 d-inline-flex align-items-center justify-content-center mb-3" style="width:60px;height:60px;">
+                <i class="fas fa-building-circle-exclamation fa-lg text-primary"></i>
+            </div>
+            <h5 class="fw-bold mb-1">No Vacant Units Available</h5>
+            <p class="text-muted small mb-3">All properties are currently occupied. Add a new unit to start a lease.</p>
+            <a href="properties.php" class="btn btn-primary rounded-pill px-4">Go to Properties</a>
         </div>
     <?php elseif (count($tenants) === 0): ?>
-        <div class="alert alert-info rounded-4 text-center py-5">
-            <i class="fas fa-user-plus fa-3x text-muted mb-3 d-block"></i>
-            <p>No tenants yet. <a href="tenant_registration.php" class="fw-bold">Register a tenant</a> first.</p>
+        <div class="bento-panel text-center py-5">
+            <div class="rounded-circle bg-primary bg-opacity-10 d-inline-flex align-items-center justify-content-center mb-3" style="width:60px;height:60px;">
+                <i class="fas fa-user-plus fa-lg text-primary"></i>
+            </div>
+            <h5 class="fw-bold mb-1">No Eligible Tenants</h5>
+            <p class="text-muted small mb-3">Every registered tenant already has an active lease.</p>
+            <a href="tenant_registration.php" class="btn btn-primary rounded-pill px-4">Register Tenant</a>
         </div>
     <?php else: ?>
-        <form action="rent_out.php" method="POST">
+        <form action="rent_out.php" method="POST" id="rentOutForm">
             <?php echo csrf_field(); ?>
 
-            <div class="section-card mb-4">
-                <div class="section-title"><i class="fas fa-file-signature text-primary"></i> Core Lease Details</div>
-                <div class="row g-3">
-                    <div class="col-md-4">
-                        <label class="form-label fw-medium">Property & Unit</label>
-                        <select class="form-select" name="property_id" id="propertySelect" required>
-                            <option value="" disabled selected>Select property...</option>
-                            <?php foreach ($properties as $p): ?>
-                                <option value="<?php echo (int) $p['id']; ?>"
-                                    data-deposit="<?php echo (float) $p['deposit']; ?>">
-                                    <?php echo h($p['property_name'] . ' - ' . $p['unit_name'] . ' (' . money($p['rent']) . ')'); ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-medium">Tenant</label>
-                        <select class="form-select" name="tenant_id" required>
-                            <option value="" disabled <?php echo $preselectedTenant === '' ? 'selected' : ''; ?>>Select
-                                tenant...</option>
-                            <?php foreach ($tenants as $t): ?>
-                                <option value="<?php echo h($t['id_number']); ?>" <?php echo $preselectedTenant === $t['id_number'] ? 'selected' : ''; ?>>
-                                    <?php echo h(trim($t['first_name'] . ' ' . $t['surname'] . ' ' . $t['lastname']) . ' (' . $t['phone_no'] . ')'); ?>
-                                    <?php echo $t['is_active'] ? '' : ' - Inactive (will be reactivated)'; ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
-                    </div>
-                    <div class="col-md-4">
-                        <label class="form-label fw-medium">Move-In Date</label>
-                        <input type="date" class="form-control" name="move_in_date" required>
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label fw-medium">Lease Length (months)</label>
-                        <input type="number" class="form-control" name="lease_months" min="0" max="120" value="0">
-                        <div class="form-text text-muted small">Use 0 for open-ended.</div>
-                    </div>
-                    <div class="col-md-6">
-                        <label class="form-label fw-medium">Applicable Tax Rate (%)</label>
-                        <input type="number" class="form-control" name="tax_rate" required min="0" max="100" step="0.01"
-                            value="<?php echo h(DEFAULT_TAX_RATE); ?>">
-                    </div>
-                </div>
-            </div>
+            <div class="row g-4 align-items-start">
+                <!-- Left Workspace: Form Steps -->
+                <div class="col-12 col-xl-8">
 
-            <div class="row g-4 mb-5">
-                <div class="col-md-6">
-                    <div class="section-card">
-                        <div class="section-title"><i class="fas fa-money-bill-wave text-success"></i> Rent Payment</div>
-                        <div class="form-check form-switch mb-3">
-                            <input class="form-check-input" type="checkbox" name="first_month_paid" value="1"
-                                id="first_month_paid" checked>
-                            <label class="form-check-label fw-bold" for="first_month_paid">Record first month's rent
-                                now</label>
+                    <!-- Step 1: Core Lease Details -->
+                    <div class="bento-panel mb-4">
+                        <div class="bento-panel-head border-bottom pb-3 mb-3">
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="bento-kpi-icon tone-primary"><i class="fas fa-file-signature"></i></span>
+                                <div>
+                                    <h6 class="mb-0 fw-bold">1. Property, Tenant &amp; Terms</h6>
+                                    <small class="text-muted">Select unit, assign tenant, and set lease schedule</small>
+                                </div>
+                            </div>
+                            <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill px-3">
+                                <?php echo count($properties); ?> vacant
+                            </span>
                         </div>
-                        <div id="rentPaymentFields" class="payment-tile active">
-                            <div class="row g-3">
-                                <div class="col-md-6">
-                                    <label class="form-label small">Method</label>
-                                    <select class="form-select form-select-sm method-select" name="rent_method"
-                                        data-reference-group="rentReferenceGroup">
-                                        <?php foreach (payment_methods() as $m): ?>
-                                            <option value="<?php echo h($m); ?>"><?php echo h($m); ?></option>
-                                        <?php endforeach; ?>
-                                    </select>
+
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold text-muted text-uppercase">Property &amp; Unit</label>
+                                <select class="form-select" name="property_id" id="propertySelect" required>
+                                    <option value="" disabled selected>Select vacant property...</option>
+                                    <?php foreach ($properties as $p): ?>
+                                        <option value="<?php echo (int) $p['id']; ?>"
+                                            data-name="<?php echo h($p['property_name'] . ' · ' . $p['unit_name']); ?>"
+                                            data-rent="<?php echo (float) $p['rent']; ?>"
+                                            data-deposit="<?php echo (float) $p['deposit']; ?>">
+                                            <?php echo h($p['property_name'] . ' - ' . $p['unit_name'] . ' (' . money($p['rent']) . ')'); ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold text-muted text-uppercase">Tenant</label>
+                                <select class="form-select" name="tenant_id" id="tenantSelect" required>
+                                    <option value="" disabled <?php echo $preselectedTenant === '' ? 'selected' : ''; ?>>Select tenant...</option>
+                                    <?php foreach ($tenants as $t):
+                                        $fullName = trim($t['first_name'] . ' ' . $t['surname'] . ' ' . $t['lastname']);
+                                        ?>
+                                        <option value="<?php echo h($t['id_number']); ?>"
+                                            data-name="<?php echo h($fullName); ?>"
+                                            <?php echo $preselectedTenant === $t['id_number'] ? 'selected' : ''; ?>>
+                                            <?php echo h($fullName . ' (' . $t['phone_no'] . ')'); ?>
+                                            <?php echo $t['is_active'] ? '' : ' - Inactive (will reactivate)'; ?>
+                                        </option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold text-muted text-uppercase">Move-In Date</label>
+                                <input type="date" class="form-control" name="move_in_date" id="moveInDate"
+                                    value="<?php echo h($today); ?>" required>
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold text-muted text-uppercase">Lease Length (Months)</label>
+                                <input type="number" class="form-control tabular-nums" name="lease_months" id="leaseMonths"
+                                    min="0" max="120" value="0">
+                                <div class="d-flex flex-wrap gap-1 mt-2" id="leasePresets">
+                                    <button type="button" class="filter-chip active" data-months="0">Open-ended</button>
+                                    <button type="button" class="filter-chip" data-months="6">6m</button>
+                                    <button type="button" class="filter-chip" data-months="12">12m</button>
+                                    <button type="button" class="filter-chip" data-months="24">24m</button>
                                 </div>
-                                <div class="col-md-6">
-                                    <label class="form-label small">Payment Date</label>
-                                    <input type="date" class="form-control form-control-sm" name="rent_payment_date"
-                                        value="<?php echo h($today); ?>" max="<?php echo h($today); ?>">
+                            </div>
+
+                            <div class="col-md-4">
+                                <label class="form-label small fw-semibold text-muted text-uppercase">Tax Rate (%)</label>
+                                <input type="number" class="form-control tabular-nums" name="tax_rate" id="taxRateInput"
+                                    required min="0" max="100" step="0.01" value="<?php echo h(DEFAULT_TAX_RATE); ?>">
+                                <div class="form-text small">Applied to first month rent if collected.</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Step 2: Move-In Payments -->
+                    <div class="row g-4">
+                        <div class="col-md-6">
+                            <div class="bento-panel h-100 payment-card-toggle" id="rentCard">
+                                <div class="d-flex align-items-center justify-content-between mb-3">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="bento-kpi-icon tone-success"><i class="fas fa-money-bill-wave"></i></span>
+                                        <div>
+                                            <h6 class="mb-0 fw-bold">First Month's Rent</h6>
+                                            <small class="text-muted">Collect initial rent now</small>
+                                        </div>
+                                    </div>
+                                    <div class="form-check form-switch m-0">
+                                        <input class="form-check-input" type="checkbox" name="first_month_paid" value="1"
+                                            id="first_month_paid" checked>
+                                    </div>
                                 </div>
-                                <div class="col-12 d-none" id="rentReferenceGroup">
-                                    <label class="form-label small">Reference Code</label>
-                                    <input type="text" class="form-control form-control-sm" name="rent_reference"
-                                        maxlength="30" placeholder="e.g. SJK1234567">
+
+                                <div id="rentPaymentFields">
+                                    <div class="row g-3">
+                                        <div class="col-6">
+                                            <label class="form-label small text-muted">Method</label>
+                                            <select class="form-select form-select-sm method-select" name="rent_method"
+                                                data-reference-group="rentReferenceGroup">
+                                                <?php foreach (payment_methods() as $m): ?>
+                                                    <option value="<?php echo h($m); ?>"><?php echo h($m); ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                        <div class="col-6">
+                                            <label class="form-label small text-muted">Payment Date</label>
+                                            <input type="date" class="form-control form-control-sm" name="rent_payment_date"
+                                                value="<?php echo h($today); ?>" max="<?php echo h($today); ?>">
+                                        </div>
+                                        <div class="col-12 d-none" id="rentReferenceGroup">
+                                            <label class="form-label small text-muted">Reference Code</label>
+                                            <input type="text" class="form-control form-control-sm" name="rent_reference"
+                                                maxlength="30" placeholder="e.g. SJK1234567">
+                                        </div>
+                                    </div>
+                                </div>
+                                <div id="rentSkippedNote" class="text-muted small mt-2" style="display:none;">
+                                    <i class="fas fa-info-circle me-1"></i> First month's rent will remain due on move-in date.
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="bento-panel h-100 payment-card-toggle" id="depCard">
+                                <div class="d-flex align-items-center justify-content-between mb-3">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="bento-kpi-icon tone-primary"><i class="fas fa-vault"></i></span>
+                                        <div>
+                                            <h6 class="mb-0 fw-bold">Security Deposit</h6>
+                                            <small class="text-muted">Full or partial deposit</small>
+                                        </div>
+                                    </div>
+                                    <div class="form-check form-switch m-0">
+                                        <input class="form-check-input" type="checkbox" name="deposit_paid" value="1"
+                                            id="deposit_paid">
+                                    </div>
+                                </div>
+
+                                <div id="depPaymentFields" style="display:none;">
+                                    <div class="row g-3">
+                                        <div class="col-6">
+                                            <label class="form-label small text-muted">Method</label>
+                                            <select class="form-select form-select-sm method-select" name="dep_method"
+                                                data-reference-group="depReferenceGroup">
+                                                <?php foreach (payment_methods() as $m): ?>
+                                                    <option value="<?php echo h($m); ?>"><?php echo h($m); ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                        <div class="col-6">
+                                            <label class="form-label small text-muted">Payment Date</label>
+                                            <input type="date" class="form-control form-control-sm" name="dep_payment_date"
+                                                value="<?php echo h($today); ?>" max="<?php echo h($today); ?>">
+                                        </div>
+                                        <div class="col-12 d-none" id="depReferenceGroup">
+                                            <label class="form-label small text-muted">Reference Code</label>
+                                            <input type="text" class="form-control form-control-sm" name="dep_reference"
+                                                maxlength="30" placeholder="e.g. SJK9876543">
+                                        </div>
+                                        <div class="col-12">
+                                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                                <label class="form-label small text-muted mb-0">Amount Paid (Kshs)</label>
+                                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="fillFullDepBtn">Use Full</button>
+                                            </div>
+                                            <input type="number" class="form-control form-control-sm tabular-nums" name="dep_amount"
+                                                id="dep_amount" step="0.01" min="0.01" placeholder="Enter deposit amount">
+                                            <div class="form-text small" id="depAmountHelp">Select a property to see required deposit.</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div id="depPendingNote" class="text-muted small mt-2">
+                                    <i class="fas fa-info-circle me-1"></i> Unpaid deposits are recorded as <strong>Pending</strong>.
                                 </div>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <div class="col-md-6">
-                    <div class="section-card">
-                        <div class="section-title"><i class="fas fa-vault text-info"></i> Security Deposit</div>
-                        <div class="form-check form-switch mb-3">
-                            <input class="form-check-input" type="checkbox" name="deposit_paid" value="1" id="deposit_paid">
-                            <label class="form-check-label fw-bold" for="deposit_paid">Record security deposit now</label>
+                <!-- Right Sidebar: Live Lease Summary -->
+                <div class="col-12 col-xl-4">
+                    <div class="bento-panel lease-summary-card">
+                        <div class="bento-panel-head border-bottom pb-3 mb-3">
+                            <h6 class="mb-0 fw-bold"><i class="fas fa-receipt me-2 text-primary"></i>Lease Summary</h6>
+                            <span class="trend-pill tone-primary" id="sumTermBadge">Open-ended</span>
                         </div>
-                        <div id="depPaymentFields" class="payment-tile" style="display:none;">
-                            <div class="row g-3">
-                                <div class="col-md-6">
-                                    <label class="form-label small">Method</label>
-                                    <select class="form-select form-select-sm method-select" name="dep_method"
-                                        data-reference-group="depReferenceGroup">
-                                        <?php foreach (payment_methods() as $m): ?>
-                                            <option value="<?php echo h($m); ?>"><?php echo h($m); ?></option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label small">Payment Date</label>
-                                    <input type="date" class="form-control form-control-sm" name="dep_payment_date"
-                                        value="<?php echo h($today); ?>" max="<?php echo h($today); ?>">
-                                </div>
-                                <div class="col-12 d-none" id="depReferenceGroup">
-                                    <label class="form-label small">Reference Code</label>
-                                    <input type="text" class="form-control form-control-sm" name="dep_reference"
-                                        maxlength="30" placeholder="e.g. SJK9876543">
-                                </div>
-                                <div class="col-12">
-                                    <label class="form-label small">Amount Paid (Kshs)</label>
-                                    <input type="number" class="form-control form-control-sm" name="dep_amount"
-                                        id="dep_amount" step="0.01" min="0.01" placeholder="Enter full or partial deposit">
-                                    <div class="form-text small" id="depAmountHelp">Select a property to see required
-                                        deposit.</div>
-                                </div>
+
+                        <div class="tenant-info-list mb-3">
+                            <div class="tenant-info-row">
+                                <span class="text-muted">Property</span>
+                                <span class="fw-semibold text-dark text-end" id="sumProperty">Not selected</span>
+                            </div>
+                            <div class="tenant-info-row">
+                                <span class="text-muted">Tenant</span>
+                                <span class="fw-semibold text-dark text-end" id="sumTenant">Not selected</span>
+                            </div>
+                            <div class="tenant-info-row">
+                                <span class="text-muted">Move-In</span>
+                                <span class="fw-semibold text-dark tabular-nums" id="sumMoveIn"><?php echo fmt_date($today); ?></span>
+                            </div>
+                            <div class="tenant-info-row">
+                                <span class="text-muted">Lease Ends</span>
+                                <span class="fw-semibold text-dark tabular-nums" id="sumEndDate">Open-ended</span>
+                            </div>
+                            <div class="tenant-info-row">
+                                <span class="text-muted">First Month Rent</span>
+                                <span class="fw-semibold text-dark tabular-nums" id="sumRent">Kshs 0.00</span>
+                            </div>
+                            <div class="tenant-info-row">
+                                <span class="text-muted">Est. Tax (<span id="sumTaxRate"><?php echo h(DEFAULT_TAX_RATE); ?></span>%)</span>
+                                <span class="fw-semibold text-muted tabular-nums" id="sumTax">Kshs 0.00</span>
+                            </div>
+                            <div class="tenant-info-row">
+                                <span class="text-muted">Deposit Today</span>
+                                <span class="fw-semibold text-dark tabular-nums" id="sumDeposit">Kshs 0.00</span>
                             </div>
                         </div>
-                        <div id="depPendingNote" class="text-muted small italic mt-2">
-                            <i class="fas fa-info-circle me-1"></i> Unpaid deposits are marked as 'Pending'.
+
+                        <div class="summary-total-box mb-3">
+                            <span class="small fw-semibold text-muted text-uppercase">Total Due Today</span>
+                            <div class="fs-4 fw-bold text-primary tabular-nums" id="sumTotal">Kshs 0.00</div>
                         </div>
+
+                        <button type="submit" name="rent_out_property" class="btn btn-primary w-100 rounded-pill py-2 fw-bold">
+                            <i class="fas fa-check-circle me-2"></i>Finalize Lease Agreement
+                        </button>
                     </div>
                 </div>
-            </div>
-
-            <div class="text-center mb-5">
-                <button type="submit" name="rent_out_property" class="btn btn-primary btn-finalize">
-                    <i class="fas fa-check-circle me-2"></i> Finalize Lease Agreement
-                </button>
             </div>
         </form>
     <?php endif; ?>
 </div>
 
-<script>
-    (function () {
-        const rentBox = document.getElementById('first_month_paid');
-        const rentFields = document.getElementById('rentPaymentFields');
-        const depBox = document.getElementById('deposit_paid');
-        const depFields = document.getElementById('depPaymentFields');
-        const depNote = document.getElementById('depPendingNote');
-        const propSelect = document.getElementById('propertySelect');
-        const depAmount = document.getElementById('dep_amount');
-        const depHelp = document.getElementById('depAmountHelp');
+<?php
+$extraJs = <<<'JS'
+document.addEventListener('DOMContentLoaded', function () {
+    const propSelect = document.getElementById('propertySelect');
+    const tenantSelect = document.getElementById('tenantSelect');
+    const moveInInput = document.getElementById('moveInDate');
+    const monthsInput = document.getElementById('leaseMonths');
+    const taxInput = document.getElementById('taxRateInput');
+    const rentBox = document.getElementById('first_month_paid');
+    const rentFields = document.getElementById('rentPaymentFields');
+    const rentSkipped = document.getElementById('rentSkippedNote');
+    const depBox = document.getElementById('deposit_paid');
+    const depFields = document.getElementById('depPaymentFields');
+    const depNote = document.getElementById('depPendingNote');
+    const depAmount = document.getElementById('dep_amount');
+    const depHelp = document.getElementById('depAmountHelp');
+    const fillFullDepBtn = document.getElementById('fillFullDepBtn');
+    const presetBtns = document.querySelectorAll('#leasePresets .filter-chip');
 
-        function syncDepositAmount() {
-            if (!propSelect || !depAmount) return;
-            const opt = propSelect.options[propSelect.selectedIndex];
-            const dep = opt && opt.dataset.deposit ? parseFloat(opt.dataset.deposit) : 0;
-            if (dep > 0) {
-                depAmount.max = dep.toFixed(2);
-                depAmount.value = dep.toFixed(2);
-                if (depHelp) depHelp.textContent = 'Required deposit: Kshs ' + dep.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' (enter less for partial).';
-            } else {
-                depAmount.removeAttribute('max');
-                depAmount.value = '';
-                if (depHelp) depHelp.textContent = 'No deposit required for this property.';
-            }
-            if (depBox) depAmount.disabled = !depBox.checked;
+    const fmtKsh = (n) => 'Kshs ' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const fmtDate = (iso) => {
+        if (!iso) return '—';
+        const d = new Date(iso + 'T00:00:00');
+        return isNaN(d) ? iso : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    };
+
+    function syncSummary() {
+        const pOpt = propSelect && propSelect.selectedIndex > 0 ? propSelect.options[propSelect.selectedIndex] : null;
+        const tOpt = tenantSelect && tenantSelect.selectedIndex > 0 ? tenantSelect.options[tenantSelect.selectedIndex] : null;
+
+        const rent = pOpt ? parseFloat(pOpt.dataset.rent || 0) : 0;
+        const months = parseInt(monthsInput ? monthsInput.value : 0, 10) || 0;
+        const taxRate = parseFloat(taxInput ? taxInput.value : 0) || 0;
+        const moveIn = moveInInput ? moveInInput.value : '';
+
+        document.getElementById('sumProperty').textContent = pOpt ? pOpt.dataset.name : 'Not selected';
+        document.getElementById('sumTenant').textContent = tOpt ? tOpt.dataset.name : 'Not selected';
+        document.getElementById('sumMoveIn').textContent = fmtDate(moveIn);
+        document.getElementById('sumTaxRate').textContent = taxRate;
+
+        if (months > 0 && moveIn) {
+            const end = new Date(moveIn + 'T00:00:00');
+            end.setMonth(end.getMonth() + months);
+            end.setDate(end.getDate() - 1);
+            const isoEnd = end.toISOString().slice(0, 10);
+            document.getElementById('sumEndDate').textContent = fmtDate(isoEnd);
+            document.getElementById('sumTermBadge').textContent = months + ' mo(s)';
+        } else {
+            document.getElementById('sumEndDate').textContent = 'Open-ended';
+            document.getElementById('sumTermBadge').textContent = 'Open-ended';
         }
 
-        if (propSelect) {
-            propSelect.addEventListener('change', syncDepositAmount);
-            syncDepositAmount();
-        }
-        if (depBox && depAmount) {
-            depBox.addEventListener('change', () => {
-                depAmount.disabled = !depBox.checked;
-                depAmount.required = depBox.checked && !!depAmount.max;
-            });
-            depAmount.disabled = !depBox.checked;
-        }
+        const rentDueToday = (rentBox && rentBox.checked) ? rent : 0;
+        const depDueToday = (depBox && depBox.checked && depAmount && !depAmount.disabled) ? (parseFloat(depAmount.value) || 0) : 0;
+        const estTax = rentDueToday > 0 ? (rentDueToday * taxRate / 100) : 0;
 
-        function updateTile(box, fields, note) {
-            if (box.checked) {
-                fields.style.display = 'block';
-                fields.classList.add('active');
-                if (note) note.style.display = 'none';
-            } else {
-                fields.style.display = 'none';
-                fields.classList.remove('active');
-                if (note) note.style.display = 'block';
-            }
-        }
+        document.getElementById('sumRent').textContent = rentDueToday > 0 ? fmtKsh(rentDueToday) : (rent > 0 ? 'Deferred' : 'Kshs 0.00');
+        document.getElementById('sumTax').textContent = fmtKsh(estTax);
+        document.getElementById('sumDeposit').textContent = depDueToday > 0 ? fmtKsh(depDueToday) : 'Pending';
+        document.getElementById('sumTotal').textContent = fmtKsh(rentDueToday + depDueToday);
+    }
 
-        if (rentBox) {
-            rentBox.addEventListener('change', () => updateTile(rentBox, rentFields));
-            updateTile(rentBox, rentFields);
+    function syncDepositAmount() {
+        if (!propSelect || !depAmount) return;
+        const opt = propSelect.options[propSelect.selectedIndex];
+        const dep = opt && opt.dataset.deposit ? parseFloat(opt.dataset.deposit) : 0;
+        if (dep > 0) {
+            depAmount.max = dep.toFixed(2);
+            depAmount.value = dep.toFixed(2);
+            if (depHelp) depHelp.textContent = 'Required: ' + fmtKsh(dep) + ' (lower for partial).';
+        } else {
+            depAmount.removeAttribute('max');
+            depAmount.value = '';
+            if (depHelp) depHelp.textContent = 'No deposit required for this unit.';
         }
         if (depBox) {
-            depBox.addEventListener('change', () => updateTile(depBox, depFields, depNote));
-            updateTile(depBox, depFields, depNote);
+            depAmount.disabled = !depBox.checked;
+            depAmount.required = depBox.checked && dep > 0;
         }
-    })();
+        syncSummary();
+    }
 
-    document.querySelectorAll('.method-select').forEach(function (select) {
+    function updateTile(box, fields, note) {
+        if (!box || !fields) return;
+        fields.style.display = box.checked ? 'block' : 'none';
+        if (note) note.style.display = box.checked ? 'none' : 'block';
+        syncSummary();
+    }
+
+    presetBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+            presetBtns.forEach((b) => b.classList.remove('active'));
+            btn.classList.add('active');
+            if (monthsInput) monthsInput.value = btn.dataset.months;
+            syncSummary();
+        });
+    });
+
+    if (monthsInput) {
+        monthsInput.addEventListener('input', () => {
+            presetBtns.forEach((b) => b.classList.toggle('active', b.dataset.months === monthsInput.value));
+            syncSummary();
+        });
+    }
+
+    if (propSelect) { propSelect.addEventListener('change', syncDepositAmount); syncDepositAmount(); }
+    if (tenantSelect) tenantSelect.addEventListener('change', syncSummary);
+    if (moveInInput) moveInInput.addEventListener('change', syncSummary);
+    if (taxInput) taxInput.addEventListener('input', syncSummary);
+    if (depAmount) depAmount.addEventListener('input', syncSummary);
+
+    if (fillFullDepBtn && propSelect && depAmount) {
+        fillFullDepBtn.addEventListener('click', () => {
+            const opt = propSelect.options[propSelect.selectedIndex];
+            const dep = opt && opt.dataset.deposit ? parseFloat(opt.dataset.deposit) : 0;
+            if (dep > 0) { depAmount.value = dep.toFixed(2); syncSummary(); }
+        });
+    }
+
+    if (rentBox) {
+        rentBox.addEventListener('change', () => updateTile(rentBox, rentFields, rentSkipped));
+        updateTile(rentBox, rentFields, rentSkipped);
+    }
+    if (depBox) {
+        depBox.addEventListener('change', () => {
+            if (depAmount) {
+                depAmount.disabled = !depBox.checked;
+                depAmount.required = depBox.checked && !!depAmount.max;
+            }
+            updateTile(depBox, depFields, depNote);
+        });
+        updateTile(depBox, depFields, depNote);
+    }
+
+    document.querySelectorAll('.method-select').forEach((select) => {
         const group = document.getElementById(select.dataset.referenceGroup);
         const input = group ? group.querySelector('input') : null;
-
-        function toggleReference() {
+        const toggleRef = () => {
             if (!group) return;
             const show = select.value.toLowerCase() !== 'cash';
             group.classList.toggle('d-none', !show);
             if (!show && input) input.value = '';
-        }
-
-        select.addEventListener('change', toggleReference);
-        toggleReference();
+        };
+        select.addEventListener('change', toggleRef);
+        toggleRef();
     });
 
-</script>
-<?php
-page_footer();
+    syncSummary();
+});
+JS;
+page_footer($extraJs);
 ?>

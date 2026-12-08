@@ -15,16 +15,6 @@ foreach ($rentals as $r) {
     }
 }
 
-// --- Search filter ---
-$search = trim((string) ($_GET['search'] ?? ''));
-if ($search !== '') {
-    $term = strtolower($search);
-    $arrearsList = array_filter($arrearsList, function ($r) use ($term) {
-        return strpos(strtolower($r['tenant_name']), $term) !== false
-            || strpos(strtolower($r['property_name']), $term) !== false
-            || strpos(strtolower($r['unit_name']), $term) !== false;
-    });
-}
 
 // --- Sort ---
 $sort = $_GET['sort'] ?? 'owed';
@@ -63,24 +53,14 @@ if (($_GET['export'] ?? '') === 'csv') {
         $rows
     );
 }
-
-page_header('');
+page_header('Arrears', '', [
+    'subtitle' => 'Tenants with an outstanding balance, ranked by what they owe.',
+    'actions' => '<a href="?' . h(http_build_query(array_merge($_GET, ['export' => 'csv']))) . '" class="btn btn-outline-success">'
+        . '<i class="fas fa-download me-2"></i>Export CSV</a>',
+]);
 ?>
 
 <div class="container-fluid px-0">
-    <div class="sticky-page-header">
-        <div class="page-header-title-group">
-
-            <div>
-                <h4 class="mb-0 fw-bold" style="color: #0f172a;">Arrears</h4>
-                <p class="text-muted small mb-0">Tenants with an outstanding balance, ranked by what they owe.</p>
-            </div>
-        </div>
-        <a href="?<?php echo h(http_build_query(array_merge($_GET, ['export' => 'csv']))); ?>"
-            class="btn btn-outline-success">
-            <i class="fas fa-download me-2"></i>Export CSV
-        </a>
-    </div>
 
     <div class="row g-3 mb-4">
         <div class="col-6 col-md-3">
@@ -121,42 +101,67 @@ page_header('');
         </div>
     </div>
 
-    <div class="filter-card mb-4">
-        <form method="GET" action="arrears.php" class="row g-3 align-items-end">
-            <div class="col-md-6">
-                <label class="form-label small fw-bold">Search Tenant or Property</label>
-                <input type="text" name="search" class="form-control" style="padding: 7px 12px;" placeholder="Search..."
-                    value="<?php echo h($search); ?>">
-            </div>
-            <div class="col-md-3">
-                <label class="form-label small fw-bold">Sort By</label>
-                <select name="sort" class="form-select" style="padding: 7px 12px;" onchange="this.form.submit()">
-                    <option value="owed" <?php echo selected($sort, 'owed'); ?>>Amount Owed (High to Low)</option>
-                    <option value="days" <?php echo selected($sort, 'days'); ?>>Days Overdue (Most to Least)</option>
-                </select>
-            </div>
-            <div class="col-md-3 d-flex gap-2">
-                <button type="submit" class="btn btn-primary w-100">Filter</button>
-                <a href="arrears.php" class="btn btn-outline-secondary w-100">Reset</a>
-            </div>
-        </form>
-    </div>
-
     <?php if (empty($arrearsList)): ?>
         <div class="card table-card text-center py-5">
             <i class="fas fa-circle-check fa-3x text-success mb-3 d-block"></i>
             <p class="text-muted mb-0">
-                <?php echo $search !== '' ? 'No arrears match your search.' : 'No tenants currently in arrears. Everyone is up to date!'; ?>
+                No tenants currently in arrears. Everyone is up to date!
             </p>
         </div>
     <?php else: ?>
+        <?php $oneMonthCount = $tenantCount - $criticalCount; ?>
         <div class="card table-card">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h5 class="mb-0"><i class="fas fa-list me-2 text-danger"></i>Outstanding Balances</h5>
-                <span class="text-muted small"><?php echo count($arrearsList); ?> tenant(s)</span>
+            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="d-flex align-items-center gap-2">
+                    <h5 class="mb-0"><i class="fas fa-list me-2 text-danger"></i>Outstanding Balances</h5>
+                    <span class="text-muted small" id="arrearsResultCount">Showing <?php echo $tenantCount; ?> of
+                        <?php echo $tenantCount; ?> tenant(s)</span>
+                </div>
+                <select class="form-select form-select-sm w-auto" aria-label="Sort arrears"
+                    onchange="location.href='arrears.php?sort=' + encodeURIComponent(this.value)">
+                    <option value="owed" <?php echo selected($sort, 'owed'); ?>>Sort: Amount Owed (High–Low)</option>
+                    <option value="days" <?php echo selected($sort, 'days'); ?>>Sort: Days Overdue (Most–Least)</option>
+                </select>
             </div>
-            <div class="table-responsive">
-                <table class="table table-hover mb-0">
+
+            <div class="table-toolbar">
+                <form id="arrearsSearchForm" class="m-0">
+                    <div class="smart-search-group">
+                        <select id="arrearsSearchScope" class="smart-search-scope" aria-label="Search field">
+                            <option value="all">All Fields</option>
+                            <option value="tenant">Tenant</option>
+                            <option value="property">Property</option>
+                            <option value="unit">Unit</option>
+                            <option value="phone">Phone</option>
+                        </select>
+                        <i class="fas fa-search smart-search-icon"></i>
+                        <input type="text" id="arrearsSearchInput" class="smart-search-input"
+                            placeholder="Search tenant, property, unit or phone..." autocomplete="off">
+                        <kbd class="smart-search-kbd" id="arrearsSearchKbd" title="Press / to search">/</kbd>
+                        <button type="button" class="smart-search-clear d-none" id="arrearsSearchClear" title="Clear search"
+                            aria-label="Clear search">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                </form>
+
+                <div class="filter-chips" id="arrearsFilterChips">
+                    <button type="button" class="filter-chip active" data-chip="all">
+                        All <span class="filter-chip-count"><?php echo $tenantCount; ?></span>
+                    </button>
+                    <button type="button" class="filter-chip" data-chip="1">
+                        1 Month <span class="filter-chip-count"><?php echo $oneMonthCount; ?></span>
+                    </button>
+                    <button type="button" class="filter-chip" data-chip="2plus">
+                        2+ Months <span class="filter-chip-count"><?php echo $criticalCount; ?></span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="active-filter-bar d-none" id="arrearsActiveFilterBar"></div>
+
+            <div class="table-responsive" id="arrearsTableWrap">
+                <table class="table table-hover mb-0" id="arrearsTable">
                     <thead>
                         <tr>
                             <th>Property & Tenant</th>
@@ -171,15 +176,20 @@ page_header('');
                     <tbody>
                         <?php foreach ($arrearsList as $r):
                             $a = $r['arrears']; ?>
-                            <tr>
+                            <tr data-tenant="<?php echo h($r['tenant_name']); ?>"
+                                data-property="<?php echo h($r['property_name']); ?>"
+                                data-unit="<?php echo h($r['unit_name']); ?>" data-phone="<?php echo h($r['phone_no']); ?>"
+                                data-cycles="<?php echo (int) $a['cycles']; ?>">
                                 <td>
-                                    <div class="fw-bold"><?php echo h($r['tenant_name']); ?></div>
+                                    <div class="fw-bold" data-hl="tenant"><?php echo h($r['tenant_name']); ?></div>
                                     <div class="small text-muted">
-                                        <?php echo h($r['property_name'] . ' - ' . $r['unit_name']); ?>
+                                        <span data-hl="property"><?php echo h($r['property_name']); ?></span> -
+                                        <span data-hl="unit"><?php echo h($r['unit_name']); ?></span>
                                     </div>
                                 </td>
                                 <td class="small">
-                                    <div><i class="fas fa-phone me-1 text-muted"></i><?php echo h($r['phone_no']); ?></div>
+                                    <div><i class="fas fa-phone me-1 text-muted"></i><span
+                                            data-hl="phone"><?php echo h($r['phone_no']); ?></span></div>
                                     <?php if (!empty($r['email'])): ?>
                                         <div class="text-muted"><i class="fas fa-envelope me-1"></i><?php echo h($r['email']); ?>
                                         </div>
@@ -196,12 +206,14 @@ page_header('');
                                 <td><?php echo fmt_date($r['rent_due_date']); ?></td>
                                 <td class="fw-bold text-danger"><?php echo money($a['owed']); ?></td>
                                 <td class="text-end">
-                                    <div class="d-flex gap-2 justify-content-end">
-                                        <a href="payments.php" class="btn btn-outline-primary btn-sm rounded-pill px-3">
-                                            <i class="fas fa-receipt me-1"></i> Payments
+                                    <div class="d-flex gap-1 justify-content-end">
+                                        <a href="payments.php" class="btn-icon btn-icon-primary" data-bs-toggle="tooltip"
+                                            data-bs-placement="top" title="Record Payment" aria-label="Record Payment">
+                                            <i class="fas fa-receipt"></i>
                                         </a>
-                                        <a href="reminders.php" class="btn btn-outline-warning btn-sm rounded-pill px-3">
-                                            <i class="fas fa-bell me-1"></i> Remind
+                                        <a href="reminders.php" class="btn-icon btn-icon-danger" data-bs-toggle="tooltip"
+                                            data-bs-placement="top" title="Send Reminder" aria-label="Send Reminder">
+                                            <i class="fas fa-bell"></i>
                                         </a>
                                     </div>
                                 </td>
@@ -210,8 +222,55 @@ page_header('');
                     </tbody>
                 </table>
             </div>
+
+            <div class="card-body d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
+                id="arrearsLiveEmptyState">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:64px;height:64px;">
+                    <i class="fas fa-search text-primary fa-lg"></i>
+                </div>
+                <h6 class="fw-bold mb-1">No Matching Arrears</h6>
+                <p class="text-muted small mb-3">No tenants match your active search or overdue filter.</p>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="arrearsLiveResetBtn">Clear
+                    Filters</button>
+            </div>
         </div>
     <?php endif; ?>
 </div>
 
-<?php page_footer(); ?>
+<?php
+$arrearsJs = <<<'JS'
+document.addEventListener('DOMContentLoaded', function () {
+    if (!document.getElementById('arrearsTable')) return;
+    initSmartTable({
+        inputId: 'arrearsSearchInput',
+        scopeId: 'arrearsSearchScope',
+        clearId: 'arrearsSearchClear',
+        kbdId: 'arrearsSearchKbd',
+        activeBarId: 'arrearsActiveFilterBar',
+        countId: 'arrearsResultCount',
+        tableWrapId: 'arrearsTableWrap',
+        emptyStateId: 'arrearsLiveEmptyState',
+        resetBtnId: 'arrearsLiveResetBtn',
+        chipsId: 'arrearsFilterChips',
+        tableId: 'arrearsTable',
+        itemLabel: 'tenant(s)',
+        searchFields: ['tenant', 'property', 'unit', 'phone'],
+        placeholders: {
+            all: 'Search tenant, property, unit or phone...',
+            tenant: 'Search by tenant name...',
+            property: 'Search by property name...',
+            unit: 'Search by unit name...',
+            phone: 'Search by phone number...'
+        },
+        scopeLabels: { all: 'All', tenant: 'Tenant', property: 'Property', unit: 'Unit', phone: 'Phone' },
+        chipLabels: { '1': '1 Month', '2plus': '2+ Months' },
+        matchChip: function (row, chip) {
+            if (chip === 'all') return true;
+            var cycles = parseInt(row.dataset.cycles || '0', 10);
+            return chip === '2plus' ? cycles >= 2 : cycles < 2;
+        }
+    });
+});
+JS;
+page_footer($arrearsJs);

@@ -80,21 +80,14 @@ foreach ($leases_data as $row) {
     $leases[] = $row;
 }
 
-page_header('');
+page_header('Lease Agreements', '', [
+    'subtitle' => 'Monitor active tenancies, payment progress, and lease expirations.',
+    'actions' => '<a href="rent_out.php" class="btn btn-primary">'
+        . '<i class="fas fa-file-signature me-2"></i>Rent Out Property</a>',
+]);
 ?>
 
-
-
 <div class="container-fluid px-0">
-    <div class="sticky-page-header">
-        <div>
-            <h4 class="mb-0 fw-bold" style="color: #0f172a;">Lease Agreements</h4>
-            <p class="text-muted small mb-0">Monitor active tenancies, payment progress, and lease expirations.</p>
-        </div>
-        <a href="rent_out.php" class="btn btn-primary">
-            <i class="fas fa-file-signature me-2"></i>Rent Out Property
-        </a>
-    </div>
     <ul class="nav nav-tabs mb-4" id="leaseTabs">
         <li class="nav-item">
             <a class="nav-link <?php echo ($_GET['tab'] ?? 'active') === 'active' ? 'active' : ''; ?>"
@@ -119,12 +112,79 @@ page_header('');
             <p class="text-muted">No <?php echo strtolower($tab); ?> leases found.</p>
         </div>
     <?php else: ?>
+        <?php
+        $visibleTotal = count($visible);
+        $overdueCount = 0;
+        $dueSoonCount = 0;
+        $uptodateCount = 0;
+        $advanceCount = 0;
+        if ($tab === 'Active') {
+            foreach ($visible as $l) {
+                $a = $l['arrears'];
+                if ($a['owed'] > 0.004)
+                    $overdueCount++;
+                elseif ($a['owed'] < -0.004)
+                    $advanceCount++;
+                elseif ($l['rent_due_date'] === $today || ($l['rent_due_date'] && strtotime($l['rent_due_date']) - strtotime($today) <= 7 * 86400))
+                    $dueSoonCount++;
+                else
+                    $uptodateCount++;
+            }
+        }
+        ?>
         <div class="card table-card">
             <div class="card-header d-flex justify-content-between align-items-center">
                 <h5 class="mb-0"><i class="fas fa-list me-2 text-primary"></i><?php echo $tab; ?> Listings</h5>
+                <span class="text-muted small" id="leaseResultCount">Showing <?php echo $visibleTotal; ?> of
+                    <?php echo $visibleTotal; ?> lease(s)</span>
             </div>
-            <div class="table-responsive">
-                <table class="table table-hover mb-0">
+
+            <div class="table-toolbar">
+                <form id="leaseSearchForm" class="m-0">
+                    <div class="smart-search-group">
+                        <select id="leaseSearchScope" class="smart-search-scope" aria-label="Search field">
+                            <option value="all">All Fields</option>
+                            <option value="property">Property</option>
+                            <option value="unit">Unit</option>
+                            <option value="tenant">Tenant</option>
+                            <option value="phone">Phone</option>
+                        </select>
+                        <i class="fas fa-search smart-search-icon"></i>
+                        <input type="text" id="leaseSearchInput" class="smart-search-input"
+                            placeholder="Search property, unit, tenant or phone..." autocomplete="off">
+                        <kbd class="smart-search-kbd" id="leaseSearchKbd" title="Press / to search">/</kbd>
+                        <button type="button" class="smart-search-clear d-none" id="leaseSearchClear" title="Clear search"
+                            aria-label="Clear search">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                </form>
+
+                <?php if ($tab === 'Active'): ?>
+                    <div class="filter-chips" id="leaseFilterChips">
+                        <button type="button" class="filter-chip active" data-chip="all">
+                            All <span class="filter-chip-count"><?php echo $visibleTotal; ?></span>
+                        </button>
+                        <button type="button" class="filter-chip" data-chip="Overdue">
+                            Overdue <span class="filter-chip-count"><?php echo $overdueCount; ?></span>
+                        </button>
+                        <button type="button" class="filter-chip" data-chip="due">
+                            Due Soon <span class="filter-chip-count"><?php echo $dueSoonCount; ?></span>
+                        </button>
+                        <button type="button" class="filter-chip" data-chip="Up to date">
+                            Up to date <span class="filter-chip-count"><?php echo $uptodateCount; ?></span>
+                        </button>
+                        <button type="button" class="filter-chip" data-chip="Paid in Advance">
+                            Paid in Advance <span class="filter-chip-count"><?php echo $advanceCount; ?></span>
+                        </button>
+                    </div>
+                <?php endif; ?>
+            </div>
+
+            <div class="active-filter-bar d-none" id="leaseActiveFilterBar"></div>
+
+            <div class="table-responsive" id="leaseTableWrap">
+                <table class="table table-hover mb-0" id="leaseTable">
                     <thead>
                         <tr>
                             <th>Property & Unit</th>
@@ -150,15 +210,30 @@ page_header('');
                             $monthsRunning = max(0, (int) floor((strtotime($endFor) - strtotime($l['start_date'])) / (30.44 * 86400)));
 
                             $paidUpto = ($l['status'] === 'Active' && $l['rent_due_date']) ? $l['rent_due_date'] : null;
+                            $leaseStatus = '';
+                            if ($tab === 'Active') {
+                                if ($a['owed'] > 0.004)
+                                    $leaseStatus = 'Overdue';
+                                elseif ($a['owed'] < -0.004)
+                                    $leaseStatus = 'Paid in Advance';
+                                elseif ($l['rent_due_date'] === $today)
+                                    $leaseStatus = 'Due today';
+                                elseif ($l['rent_due_date'] && strtotime($l['rent_due_date']) - strtotime($today) <= 7 * 86400)
+                                    $leaseStatus = 'Due soon';
+                                else
+                                    $leaseStatus = 'Up to date';
+                            }
                             ?>
-                            <tr>
+                            <tr data-property="<?php echo h($l['property_name']); ?>"
+                                data-unit="<?php echo h($l['unit_name']); ?>" data-tenant="<?php echo h($l['tenant_name']); ?>"
+                                data-phone="<?php echo h($l['phone_no']); ?>" data-status="<?php echo h($leaseStatus); ?>">
                                 <td>
-                                    <div class="fw-bold"><?php echo h($l['property_name']); ?></div>
-                                    <div class="small text-muted"><?php echo h($l['unit_name']); ?></div>
+                                    <div class="fw-bold" data-hl="property"><?php echo h($l['property_name']); ?></div>
+                                    <div class="small text-muted" data-hl="unit"><?php echo h($l['unit_name']); ?></div>
                                 </td>
                                 <td>
-                                    <div class="fw-semibold"><?php echo h($l['tenant_name']); ?></div>
-                                    <div class="small text-muted"><?php echo h($l['phone_no']); ?></div>
+                                    <div class="fw-semibold" data-hl="tenant"><?php echo h($l['tenant_name']); ?></div>
+                                    <div class="small text-muted" data-hl="phone"><?php echo h($l['phone_no']); ?></div>
                                 </td>
                                 <td>
                                     <div class="fw-bold"><?php echo money($l['current_rent_display']); ?></div>
@@ -196,10 +271,13 @@ page_header('');
                                         ?>
                                     </td>
                                     <td class="text-end">
-                                        <button class="btn btn-outline-primary btn-sm rounded-pill px-3" data-bs-toggle="modal"
-                                            data-bs-target="#leaseModal<?php echo (int) $l['lease_id']; ?>">
-                                            <i class="fas fa-eye me-1"></i> View
-                                        </button>
+                                        <span data-bs-toggle="tooltip" data-bs-placement="top" title="View Lease">
+                                            <button type="button" class="btn-icon btn-icon-primary" data-bs-toggle="modal"
+                                                data-bs-target="#leaseModal<?php echo (int) $l['lease_id']; ?>"
+                                                aria-label="View Lease">
+                                                <i class="fas fa-eye"></i>
+                                            </button>
+                                        </span>
                                     </td>
                                 <?php else: ?>
                                     <td><?php echo fmt_date($l['move_out_date'] ?: $l['end_date']); ?></td>
@@ -210,6 +288,18 @@ page_header('');
                         <?php endforeach; ?>
                     </tbody>
                 </table>
+            </div>
+
+            <div class="card-body d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
+                id="leaseLiveEmptyState">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:64px;height:64px;">
+                    <i class="fas fa-search text-primary fa-lg"></i>
+                </div>
+                <h6 class="fw-bold mb-1">No Matching Leases</h6>
+                <p class="text-muted small mb-3">No leases match your active search or status filter.</p>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="leaseLiveResetBtn">Clear
+                    Filters</button>
             </div>
         </div>
     <?php endif; ?>
@@ -403,4 +493,38 @@ foreach ($leases as $l):
     </div>
 <?php endforeach; ?>
 
-<?php page_footer(); ?>
+<?php
+$isActiveTab = ($tab === 'Active');
+$leasesJs = "document.addEventListener('DOMContentLoaded', function () {\n"
+    . "    if (!document.getElementById('leaseTable')) return;\n"
+    . "    initSmartTable({\n"
+    . "        inputId: 'leaseSearchInput',\n"
+    . "        scopeId: 'leaseSearchScope',\n"
+    . "        clearId: 'leaseSearchClear',\n"
+    . "        kbdId: 'leaseSearchKbd',\n"
+    . "        activeBarId: 'leaseActiveFilterBar',\n"
+    . "        countId: 'leaseResultCount',\n"
+    . "        tableWrapId: 'leaseTableWrap',\n"
+    . "        emptyStateId: 'leaseLiveEmptyState',\n"
+    . "        resetBtnId: 'leaseLiveResetBtn',\n"
+    . ($isActiveTab ? "        chipsId: 'leaseFilterChips',\n" : "")
+    . "        tableId: 'leaseTable',\n"
+    . "        itemLabel: 'lease(s)',\n"
+    . "        searchFields: ['property', 'unit', 'tenant', 'phone'],\n"
+    . "        placeholders: {\n"
+    . "            all: 'Search property, unit, tenant or phone...',\n"
+    . "            property: 'Search by property name...',\n"
+    . "            unit: 'Search by unit name...',\n"
+    . "            tenant: 'Search by tenant name...',\n"
+    . "            phone: 'Search by phone number...'\n"
+    . "        },\n"
+    . "        scopeLabels: { all: 'All', property: 'Property', unit: 'Unit', tenant: 'Tenant', phone: 'Phone' }"
+    . ($isActiveTab ? ",\n        chipLabels: { 'Overdue': 'Overdue', 'due': 'Due Soon', 'Up to date': 'Up to date', 'Paid in Advance': 'Paid in Advance' },\n"
+        . "        matchChip: function (row, chip) {\n"
+        . "            if (chip === 'all') return true;\n"
+        . "            if (chip === 'due') return row.dataset.status === 'Due today' || row.dataset.status === 'Due soon';\n"
+        . "            return row.dataset.status === chip;\n"
+        . "        }\n" : "\n")
+    . "    });\n"
+    . "});";
+page_footer($leasesJs);

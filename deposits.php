@@ -313,32 +313,12 @@ WHEN d.status = 'Pending' AND l.status = 'Ended' THEN COALESCE(l.move_out_at, l.
 
 $highlightId = (int) ($_GET['highlight'] ?? 0);
 
-$extraStyle = '<style>
-    .reg-section-label {
-        font-size: 0.72rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        font-weight: 700;
-        color: #94a3b8;
-        margin: 1.25rem 0 0.75rem;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
-    .reg-section-label:first-of-type { margin-top: 0; }
-    .reg-section-label i { font-size: 0.8rem; color: #0d6efd; }
-</style>';
-
-page_header('', $extraStyle);
+page_header('Security Deposits', '', [
+    'subtitle' => 'Manage tenant deposits.',
+]);
 ?>
 
 <div class="container-fluid px-0">
-    <div class="sticky-page-header">
-        <div>
-            <h4 class="mb-0 fw-bold" style="color: #0f172a;">Security Deposits</h4>
-            <p class="text-muted small mb-0">Manage tenant deposits.</p>
-        </div>
-    </div>
 
     <?php if (!empty($pendingDepositRequests)): ?>
         <div class="card border-primary shadow-sm mb-4" id="pending-deposit-requests">
