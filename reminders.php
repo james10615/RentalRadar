@@ -202,24 +202,26 @@ $history = db_all(
     [$pg['per'], $pg['offset']]
 );
 
-page_header('');
+$headerActions = '';
+if (count($candidates) > 0) {
+    ob_start(); ?>
+    <form method="POST" action="reminders.php" class="m-0" onsubmit="return confirm('Send reminders to all eligible tenants now?');">
+        <?php echo csrf_field(); ?>
+        <button type="submit" name="send_bulk" class="btn btn-primary">
+            <i class="fas fa-paper-plane me-2"></i>Send All Eligible
+        </button>
+    </form>
+    <?php
+    $headerActions = ob_get_clean();
+}
+
+page_header('Rent Reminders', '', [
+    'subtitle' => 'Nudge tenants who are due soon or overdue.',
+    'actions'  => $headerActions,
+]);
 ?>
 
 <div class="container-fluid px-0">
-    <div class="sticky-page-header">
-        <div>
-            <h4 class="mb-0 fw-bold" style="color: #0f172a;">Rent Reminders</h4>
-            <p class="text-muted small mb-0">Nudge tenants who are due soon or overdue.</p>
-        </div>
-        <?php if (count($candidates) > 0): ?>
-            <form method="POST" action="reminders.php" onsubmit="return confirm('Send reminders to all eligible tenants now?');">
-                <?php echo csrf_field(); ?>
-                <button type="submit" name="send_bulk" class="btn btn-primary">
-                    <i class="fas fa-paper-plane me-2"></i>Send All Eligible
-                </button>
-            </form>
-        <?php endif; ?>
-    </div>
 
     <?php if (!$smsConfigured && !$emailConfigured): ?>
         <div class="alert alert-warning rounded-4 shadow-sm border-0 p-3 mb-4">

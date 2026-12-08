@@ -59,6 +59,11 @@ $year = isset($_GET['year']) ? (int) $_GET['year'] : (isset($years[0]) ? $years[
 
 $filterProperty = (int) ($_GET['property_id'] ?? 0);
 $filterCategory = clean($_GET['category'] ?? '');
+$q = trim((string) ($_GET['q'] ?? ''));
+$scope = trim((string) ($_GET['scope'] ?? 'all'));
+if (!in_array($scope, ['all', 'description', 'property', 'recorder'], true)) {
+    $scope = 'all';
+}
 
 $where = ["YEAR(e.expense_date) = ?"];
 $params = [$year];
@@ -74,10 +79,33 @@ if ($filterCategory !== '') {
     $params[] = $filterCategory;
     $types .= "s";
 }
+if ($q !== '') {
+    $like = "%$q%";
+    if ($scope === 'description') {
+        $where[] = "(e.description LIKE ? OR e.category LIKE ?)";
+        array_push($params, $like, $like);
+        $types .= "ss";
+    } elseif ($scope === 'property') {
+        $where[] = "(p.property_name LIKE ? OR p.unit_name LIKE ?)";
+        array_push($params, $like, $like);
+        $types .= "ss";
+    } elseif ($scope === 'recorder') {
+        $where[] = "CONCAT(u.first_name, ' ', u.surname) LIKE ?";
+        $params[] = $like;
+        $types .= "s";
+    } else {
+        $where[] = "(e.description LIKE ? OR e.category LIKE ? OR p.property_name LIKE ? OR p.unit_name LIKE ? OR CONCAT(u.first_name, ' ', u.surname) LIKE ?)";
+        array_push($params, $like, $like, $like, $like, $like);
+        $types .= "sssss";
+    }
+}
 $whereClause = implode(" AND ", $where);
 
 $total_count = (int) db_value(
-    "SELECT COUNT(*) FROM expenses e WHERE $whereClause",
+    "SELECT COUNT(*) FROM expenses e
+     LEFT JOIN properties p ON e.property_id = p.id
+     LEFT JOIN users u ON e.created_by = u.id_number
+     WHERE $whereClause",
     $types,
     $params
 );
@@ -127,36 +155,34 @@ $byProperty = db_all(
 );
 
 $allProperties = db_all("SELECT id, property_name, unit_name FROM properties ORDER BY property_name, unit_name");
+ob_start(); ?>
+<form method="GET" action="expenses.php" class="m-0">
+    <?php if ($filterProperty > 0): ?><input type="hidden" name="property_id" value="<?php echo $filterProperty; ?>"><?php endif; ?>
+    <?php if ($filterCategory !== ''): ?><input type="hidden" name="category" value="<?php echo h($filterCategory); ?>"><?php endif; ?>
+    <?php if ($q !== ''): ?><input type="hidden" name="q" value="<?php echo h($q); ?>"><?php endif; ?>
+    <?php if ($scope !== 'all'): ?><input type="hidden" name="scope" value="<?php echo h($scope); ?>"><?php endif; ?>
+    <select name="year" class="form-select form-select-sm" aria-label="Filter by year" onchange="this.form.submit()">
+        <?php if (!in_array($year, $years, true)): ?>
+            <option value="<?php echo (int) $year; ?>" selected><?php echo (int) $year; ?></option>
+        <?php endif; ?>
+        <?php foreach ($years as $y): ?>
+            <option value="<?php echo $y; ?>" <?php echo selected($y, $year); ?>><?php echo $y; ?></option>
+        <?php endforeach; ?>
+    </select>
+</form>
+<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addExpenseModal">
+    <i class="fas fa-plus me-2"></i>Add Expense
+</button>
+<?php
+$headerActions = ob_get_clean();
 
-$extraStyle = '<style>
-    .reg-section-label {
-        font-size: 0.72rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        font-weight: 700;
-        color: #94a3b8;
-        margin: 1.25rem 0 0.75rem;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
-    .reg-section-label:first-of-type { margin-top: 0; }
-    .reg-section-label i { font-size: 0.8rem; color: #0d6efd; }
-</style>';
-
-page_header('', $extraStyle);
+page_header('Expenses', '', [
+    'subtitle' => 'Track property costs and see your real net income.',
+    'actions'  => $headerActions,
+]);
 ?>
 
 <div class="container-fluid px-0">
-    <div class="sticky-page-header">
-        <div>
-            <h4 class="mb-0 fw-bold" style="color: #0f172a;">Expenses</h4>
-            <p class="text-muted small mb-0">Track property costs and see your real net income.</p>
-        </div>
-        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addExpenseModal">
-            <i class="fas fa-plus me-2"></i>Add Expense
-        </button>
-    </div>
 
     <div class="row g-3 mb-4">
         <div class="col-6 col-md-3">
@@ -195,45 +221,6 @@ page_header('', $extraStyle);
                 </div>
             </div>
         </div>
-    </div>
-
-    <div class="filter-card mb-4">
-        <form method="GET" action="expenses.php" class="row g-3 align-items-end">
-            <div class="col-md-3">
-                <label class="form-label small fw-bold">Year</label>
-                <select name="year" class="form-select" style="padding: 7px 12px;" onchange="this.form.submit()">
-                    <?php if (!in_array($year, $years, true)): ?>
-                        <option value="<?php echo (int) $year; ?>" selected><?php echo (int) $year; ?></option>
-                    <?php endif; ?>
-                    <?php foreach ($years as $y): ?>
-                        <option value="<?php echo $y; ?>" <?php echo selected($y, $year); ?>><?php echo $y; ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="col-md-4">
-                <label class="form-label small fw-bold">Property</label>
-                <select name="property_id" class="form-select" style="padding: 7px 12px;" onchange="this.form.submit()">
-                    <option value="0">All Properties</option>
-                    <?php foreach ($allProperties as $p): ?>
-                        <option value="<?php echo (int) $p['id']; ?>" <?php echo selected($filterProperty, $p['id']); ?>>
-                            <?php echo h($p['property_name'] . ' - ' . $p['unit_name']); ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="col-md-3">
-                <label class="form-label small fw-bold">Category</label>
-                <select name="category" class="form-select" style="padding: 7px 12px;" onchange="this.form.submit()">
-                    <option value="">All Categories</option>
-                    <?php foreach (expense_categories() as $c): ?>
-                        <option value="<?php echo h($c); ?>" <?php echo selected($filterCategory, $c); ?>><?php echo h($c); ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="col-md-2">
-                <a href="expenses.php" class="btn btn-outline-secondary w-100">Reset</a>
-            </div>
-        </form>
     </div>
 
     <div class="row g-4 mb-4">
@@ -284,13 +271,136 @@ page_header('', $extraStyle);
         </div>
     </div>
 
-    <div class="card table-card">
-        <div class="card-header d-flex justify-content-between align-items-center">
-            <h5 class="mb-0"><i class="fas fa-list me-2 text-primary"></i>Expense Records</h5>
-            <span class="text-muted small"><?php echo $total_count; ?> record(s)</span>
+    <div class="card table-card" id="expenseRecordsCard">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <h5 class="mb-0"><i class="fas fa-list me-2 text-primary"></i>Expense Records</h5>
+                <span class="badge bg-light text-dark border"><?php echo $total_count; ?> record(s)</span>
+            </div>
+            <form method="GET" action="expenses.php#expenseRecordsCard" class="m-0">
+                <input type="hidden" name="year" value="<?php echo (int) $year; ?>">
+                <?php if ($filterCategory !== ''): ?><input type="hidden" name="category" value="<?php echo h($filterCategory); ?>"><?php endif; ?>
+                <?php if ($q !== ''): ?><input type="hidden" name="q" value="<?php echo h($q); ?>"><?php endif; ?>
+                <?php if ($scope !== 'all'): ?><input type="hidden" name="scope" value="<?php echo h($scope); ?>"><?php endif; ?>
+                <select name="property_id" class="form-select form-select-sm" aria-label="Filter by property" onchange="this.form.submit()">
+                    <option value="0">All Properties</option>
+                    <?php foreach ($allProperties as $p): ?>
+                        <option value="<?php echo (int) $p['id']; ?>" <?php echo selected($filterProperty, $p['id']); ?>>
+                            <?php echo h($p['property_name'] . ' - ' . $p['unit_name']); ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </form>
         </div>
-        <div class="table-responsive">
-            <table class="table table-hover mb-0">
+
+        <div class="table-toolbar">
+            <form method="GET" action="expenses.php#expenseRecordsCard" id="expSearchForm" class="m-0">
+                <input type="hidden" name="year" value="<?php echo (int) $year; ?>">
+                <?php if ($filterProperty > 0): ?><input type="hidden" name="property_id" value="<?php echo $filterProperty; ?>"><?php endif; ?>
+                <?php if ($filterCategory !== ''): ?><input type="hidden" name="category" value="<?php echo h($filterCategory); ?>"><?php endif; ?>
+                <div class="smart-search-group">
+                    <select name="scope" id="expSearchScope" class="smart-search-scope" aria-label="Search field">
+                        <option value="all" <?php echo selected($scope, 'all'); ?>>All Fields</option>
+                        <option value="description" <?php echo selected($scope, 'description'); ?>>Description</option>
+                        <option value="property" <?php echo selected($scope, 'property'); ?>>Property</option>
+                        <option value="recorder" <?php echo selected($scope, 'recorder'); ?>>Recorded By</option>
+                    </select>
+                    <i class="fas fa-search smart-search-icon"></i>
+                    <input type="text" name="q" id="expSearchInput" class="smart-search-input"
+                        placeholder="Search expenses..." autocomplete="off" value="<?php echo h($q); ?>">
+                    <kbd class="smart-search-kbd <?php echo $q !== '' ? 'd-none' : ''; ?>" id="expSearchKbd"
+                        title="Press / to search">/</kbd>
+                    <button type="button" class="smart-search-clear <?php echo $q === '' ? 'd-none' : ''; ?>"
+                        id="expSearchClear" title="Clear search" aria-label="Clear search">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+            </form>
+
+            <div class="filter-chips">
+                <?php
+                $baseChipQuery = array_filter([
+                    'year' => $year,
+                    'property_id' => $filterProperty > 0 ? $filterProperty : '',
+                    'q' => $q,
+                    'scope' => $scope !== 'all' ? $scope : '',
+                ], fn($v) => $v !== '');
+                $allCatHref = 'expenses.php?' . http_build_query($baseChipQuery) . '#expenseRecordsCard';
+                ?>
+                <a href="<?php echo h($allCatHref); ?>"
+                    class="filter-chip text-decoration-none <?php echo $filterCategory === '' ? 'active' : ''; ?>">
+                    All Categories
+                </a>
+                <?php foreach (expense_categories() as $c):
+                    $cHref = 'expenses.php?' . http_build_query(array_merge($baseChipQuery, ['category' => $c])) . '#expenseRecordsCard';
+                    ?>
+                    <a href="<?php echo h($cHref); ?>"
+                        class="filter-chip text-decoration-none <?php echo $filterCategory === $c ? 'active' : ''; ?>">
+                        <?php echo h($c); ?>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+        </div>
+
+        <?php
+        $hasActive = ($q !== '' || $filterCategory !== '' || $filterProperty > 0);
+        if ($hasActive):
+            $scopeLabels = ['all' => 'All', 'description' => 'Description', 'property' => 'Property', 'recorder' => 'Recorded By'];
+            $noSearchHref = 'expenses.php?' . http_build_query(array_filter(['year' => $year, 'property_id' => $filterProperty > 0 ? $filterProperty : '', 'category' => $filterCategory], fn($v) => $v !== '')) . '#expenseRecordsCard';
+            $noCatHref = 'expenses.php?' . http_build_query($baseChipQuery) . '#expenseRecordsCard';
+            $noPropHref = 'expenses.php?' . http_build_query(array_filter(['year' => $year, 'category' => $filterCategory, 'q' => $q, 'scope' => $scope !== 'all' ? $scope : ''], fn($v) => $v !== '')) . '#expenseRecordsCard';
+            $propLabel = '';
+            if ($filterProperty > 0) {
+                foreach ($allProperties as $p) {
+                    if ((int) $p['id'] === $filterProperty) {
+                        $propLabel = $p['property_name'] . ' - ' . $p['unit_name'];
+                        break;
+                    }
+                }
+            }
+            ?>
+            <div class="active-filter-bar">
+                <span class="text-muted fw-semibold">Active:</span>
+                <?php if ($q !== ''): ?>
+                    <span class="active-pill">
+                        <?php echo h($scopeLabels[$scope]); ?>: "<?php echo h($q); ?>"
+                        <a href="<?php echo h($noSearchHref); ?>" class="text-decoration-none text-reset fw-bold" aria-label="Remove search">&times;</a>
+                    </span>
+                <?php endif; ?>
+                <?php if ($filterCategory !== ''): ?>
+                    <span class="active-pill">
+                        Category: <?php echo h($filterCategory); ?>
+                        <a href="<?php echo h($noCatHref); ?>" class="text-decoration-none text-reset fw-bold" aria-label="Remove category filter">&times;</a>
+                    </span>
+                <?php endif; ?>
+                <?php if ($propLabel !== ''): ?>
+                    <span class="active-pill">
+                        Property: <?php echo h($propLabel); ?>
+                        <a href="<?php echo h($noPropHref); ?>" class="text-decoration-none text-reset fw-bold" aria-label="Remove property filter">&times;</a>
+                    </span>
+                <?php endif; ?>
+                <a href="expenses.php?year=<?php echo (int) $year; ?>#expenseRecordsCard"
+                    class="btn btn-link btn-sm text-decoration-none p-0 ms-auto">Clear all</a>
+            </div>
+        <?php endif; ?>
+
+        <?php if (empty($expenses)): ?>
+            <div class="card-body d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:64px;height:64px;">
+                    <i class="fas fa-receipt text-primary fa-lg"></i>
+                </div>
+                <h6 class="fw-bold mb-1"><?php echo $hasActive ? 'No Matching Expenses' : 'No Expenses Recorded'; ?></h6>
+                <p class="text-muted small mb-3">
+                    <?php echo $hasActive ? 'No expenses match your current search or filters.' : 'Recorded expenses for ' . (int) $year . ' will appear here.'; ?>
+                </p>
+                <?php if ($hasActive): ?>
+                    <a href="expenses.php?year=<?php echo (int) $year; ?>#expenseRecordsCard" class="btn btn-sm btn-outline-secondary">Reset Filters</a>
+                <?php endif; ?>
+            </div>
+        <?php else: ?>
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
                 <thead>
                     <tr>
                         <th>Date</th>
@@ -303,9 +413,7 @@ page_header('', $extraStyle);
                     </tr>
                 </thead>
                 <tbody>
-                    <?php if (empty($expenses)): ?>
-                        <tr><td colspan="7" class="text-center py-5 text-muted">No expenses match these filters.</td></tr>
-                    <?php else: foreach ($expenses as $e): ?>
+                    <?php foreach ($expenses as $e): ?>
                         <tr>
                             <td><?php echo fmt_date($e['expense_date']); ?></td>
                             <td><span class="badge bg-light text-dark border"><?php echo h($e['category']); ?></span></td>
@@ -323,19 +431,24 @@ page_header('', $extraStyle);
                                 <form action="expenses.php" method="POST" class="d-inline">
                                     <?php echo csrf_field(); ?>
                                     <input type="hidden" name="delete_expense_id" value="<?php echo (int) $e['id']; ?>">
-                                    <button type="submit" class="btn btn-outline-danger btn-sm rounded-pill px-3"
+                                    <button type="submit" class="btn-icon btn-icon-danger"
+                                        data-bs-toggle="tooltip" data-bs-placement="top" title="Delete Expense"
+                                        aria-label="Delete Expense"
                                         onclick="return confirm('Remove this expense record?');">
                                         <i class="fas fa-trash-alt"></i>
                                     </button>
                                 </form>
                             </td>
                         </tr>
-                    <?php endforeach; endif; ?>
+                    <?php endforeach; ?>
                 </tbody>
             </table>
         </div>
+        <?php if ($pg['pages'] > 1): ?>
+            <div class="px-3 pt-3"><?php echo pagination_html($pg); ?></div>
+        <?php endif; ?>
+        <?php endif; ?>
     </div>
-    <?php echo pagination_html($pg); ?>
 </div>
 
 <div class="modal fade" id="addExpenseModal" tabindex="-1" aria-hidden="true">
@@ -406,4 +519,69 @@ page_header('', $extraStyle);
     </div>
 </div>
 
-<?php page_footer(); ?>
+<?php
+$expensesJs = <<<'JS'
+document.addEventListener('DOMContentLoaded', function () {
+    var eForm = document.getElementById('expSearchForm');
+    var eInput = document.getElementById('expSearchInput');
+    var eScope = document.getElementById('expSearchScope');
+    var eClear = document.getElementById('expSearchClear');
+    var eKbd = document.getElementById('expSearchKbd');
+
+    if (eForm && eInput) {
+        var eTimer;
+        var ePlaceholders = {
+            all: 'Search expenses...',
+            description: 'Search by description or category...',
+            property: 'Search by property or unit...',
+            recorder: 'Search by who recorded it...'
+        };
+        if (eScope && ePlaceholders[eScope.value]) {
+            eInput.placeholder = ePlaceholders[eScope.value];
+        }
+
+        function syncExpIndicators() {
+            var hasVal = eInput.value.trim() !== '';
+            if (eClear) eClear.classList.toggle('d-none', !hasVal);
+            if (eKbd) eKbd.classList.toggle('d-none', hasVal || document.activeElement === eInput);
+        }
+
+        eInput.addEventListener('focus', syncExpIndicators);
+        eInput.addEventListener('blur', syncExpIndicators);
+        eInput.addEventListener('input', function () {
+            syncExpIndicators();
+            clearTimeout(eTimer);
+            eTimer = setTimeout(function () {
+                eForm.submit();
+            }, 2000);
+        });
+
+        if (eScope) {
+            eScope.addEventListener('change', function () {
+                eInput.placeholder = ePlaceholders[eScope.value] || ePlaceholders.all;
+                if (eInput.value.trim() !== '') {
+                    eForm.submit();
+                } else {
+                    eInput.focus();
+                }
+            });
+        }
+
+        if (eClear) {
+            eClear.addEventListener('click', function () {
+                eInput.value = '';
+                eForm.submit();
+            });
+        }
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+            var tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+            if (tag === 'input' || tag === 'textarea' || tag === 'select' || document.querySelector('.modal.show')) return;
+            e.preventDefault();
+            eInput.focus();
+        });
+    }
+});
+JS;
+page_footer($expensesJs);

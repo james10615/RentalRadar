@@ -57,21 +57,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('login.php');
 }
 
-auth_header('Welcome Back', 420, true);
+auth_header('Sign in to your account', 430, true, 'fa-building');
 ?>
 
-<form method="POST" action="login.php">
+<div class="text-center mb-4">
+    <span class="auth-portal-pill">
+        <i class="fas fa-shield-halved me-1"></i> Admin &amp; Tenant Portal
+    </span>
+</div>
+
+<form method="POST" action="login.php" id="loginForm">
     <?php echo csrf_field(); ?>
 
     <div class="mb-3">
-        <label for="id_number" class="form-label">ID Number</label>
-        <input type="text" name="id_number" class="form-control" id="id_number" maxlength="8" autocomplete="username"
-            required autofocus placeholder="e.g. 12345678">
+        <label for="id_number" class="form-label small fw-semibold text-muted text-uppercase">ID Number</label>
+        <div class="auth-input-wrap">
+            <span class="auth-input-icon"><i class="fas fa-id-card"></i></span>
+            <input type="text" name="id_number" class="form-control" id="id_number" maxlength="8"
+                autocomplete="username" required autofocus placeholder="e.g. 12345678">
+        </div>
     </div>
 
     <div class="mb-4">
-        <label for="password" class="form-label">Password</label>
-        <div class="input-group">
+        <div class="d-flex justify-content-between align-items-center mb-1">
+            <label for="password" class="form-label small fw-semibold text-muted text-uppercase mb-0">Password</label>
+            <a href="forgot_password.php" class="small fw-semibold text-decoration-none">Forgot password?</a>
+        </div>
+        <div class="input-group auth-input-wrap">
+            <span class="auth-input-icon"><i class="fas fa-lock"></i></span>
             <input type="password" name="password" class="form-control" id="password" autocomplete="current-password"
                 required placeholder="••••••••">
             <button class="btn btn-outline-secondary pass-toggle-btn" type="button" title="Show / hide password"
@@ -81,12 +94,27 @@ auth_header('Welcome Back', 420, true);
         </div>
     </div>
 
-    <button type="submit" class="btn btn-primary w-100 mb-3">Sign In</button>
+    <button type="submit" class="btn btn-primary w-100 mb-3" id="loginSubmitBtn">
+        <span>Sign In</span>
+        <i class="fas fa-arrow-right ms-2"></i>
+    </button>
 
-    <div class="text-center">
-        <a href="forgot_password.php" class="text-muted small text-decoration-none" style="font-size: 0.85rem;">Forgot
-            your password?</a>
+    <div class="text-center text-muted small pt-2 border-top">
+        <i class="fas fa-lock me-1 opacity-75"></i> Protected session access
     </div>
 </form>
 
-<?php auth_footer(); ?>
+<?php
+$extraJs = <<<'JS'
+<script>
+document.getElementById('loginForm').addEventListener('submit', function () {
+    var btn = document.getElementById('loginSubmitBtn');
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>Signing in...';
+    }
+});
+</script>
+JS;
+auth_footer($extraJs);
+?>

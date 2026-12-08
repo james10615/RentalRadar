@@ -154,13 +154,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
 
             $closeNote = 'Tenant moved out on ' . fmt_date($moveOutDate) . ' - request closed automatically.';
             db_exec(
-                "UPDATE maintenance_requests
-                 SET status = 'Resolved',
-                     admin_notes = CONCAT_WS(' | ', NULLIF(admin_notes, ''), ?),
-                     tenant_seen = 1
-                 WHERE property_id = ? AND status IN ('Open', 'In Progress')",
+                "INSERT INTO maintenance_messages (request_id, sender, message)
+     SELECT id, 'system', ? FROM maintenance_requests WHERE property_id = ? AND status IN ('Open', 'In Progress')",
                 'si',
                 [$closeNote, $propertyId]
+            );
+            db_exec(
+                "UPDATE maintenance_requests SET status = 'Resolved', tenant_seen = 1
+     WHERE property_id = ? AND status IN ('Open', 'In Progress')",
+                'i',
+                [$propertyId]
             );
         });
 
@@ -220,16 +223,12 @@ $pagedMoveOutNotices = array_slice($moveOutNotices, ($noticePage - 1) * $notices
 
 $today = date('Y-m-d');
 
-page_header('');
+page_header('Tenancy Termination', '', [
+    'subtitle' => 'End an active lease and mark a property as available for new tenants.',
+]);
 ?>
 
 <div class="container-fluid px-0">
-    <div class="sticky-page-header">
-        <div>
-            <h4 class="mb-0 fw-bold" style="color: #0f172a;">Tenancy Termination</h4>
-            <p class="text-muted small mb-0">End an active lease and mark a property as available for new tenants.</p>
-        </div>
-    </div>
 
     <?php if (!empty($moveOutNotices)): ?>
         <div class="card border-primary shadow-sm mb-4" id="move-out-notices">

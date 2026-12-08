@@ -3,6 +3,10 @@ require_once 'helpers.php';
 require_admin();
 
 $search = trim((string) ($_GET['search'] ?? ''));
+$scope = trim((string) ($_GET['scope'] ?? 'all'));
+if (!in_array($scope, ['all', 'details', 'admin', 'action', 'ip'], true)) {
+    $scope = 'all';
+}
 $filter_action = trim((string) ($_GET['action'] ?? ''));
 
 $rangeOptions = [
@@ -21,12 +25,28 @@ $params = [];
 $types = "";
 
 if ($search !== '') {
-    $where[] = "(al.details LIKE ? OR u.first_name LIKE ? OR u.surname LIKE ?)";
     $term = "%$search%";
-    $params[] = $term;
-    $params[] = $term;
-    $params[] = $term;
-    $types .= "sss";
+    if ($scope === 'details') {
+        $where[] = "al.details LIKE ?";
+        $params[] = $term;
+        $types .= "s";
+    } elseif ($scope === 'admin') {
+        $where[] = "CONCAT(u.first_name, ' ', u.surname) LIKE ?";
+        $params[] = $term;
+        $types .= "s";
+    } elseif ($scope === 'action') {
+        $where[] = "al.action LIKE ?";
+        $params[] = $term;
+        $types .= "s";
+    } elseif ($scope === 'ip') {
+        $where[] = "al.ip LIKE ?";
+        $params[] = $term;
+        $types .= "s";
+    } else {
+        $where[] = "(al.details LIKE ? OR CONCAT(u.first_name, ' ', u.surname) LIKE ? OR al.action LIKE ? OR al.ip LIKE ?)";
+        array_push($params, $term, $term, $term, $term);
+        $types .= "ssss";
+    }
 }
 
 if ($filter_action !== '') {
@@ -69,7 +89,6 @@ page_header('System Activity Log');
 
 <div class="container-fluid px-0">
 
-    <!-- Quick Stats Row -->
     <div class="row g-3 mb-4">
         <div class="col-md-4">
             <div class="card log-kpi p-3">
@@ -100,19 +119,20 @@ page_header('System Activity Log');
         </div>
     </div>
 
-    <div class="filter-card mb-4">
-        <form method="GET" action="activity_log.php" class="row g-3 align-items-end">
-                        <div class="col-md-4">
-                <label class="form-label small fw-bold">Search Details or Admin</label>
-                <div class="input-group">
-                    <span class="input-group-text bg-white border-end-0"><i class="fas fa-search text-muted"></i></span>
-                    <input type="text" name="search" class="form-control border-start-0" style="padding: 7px 12px;"
-                        placeholder="Search keyword..." value="<?php echo h($search); ?>">
-                </div>
+    <div class="card table-card" id="activityLogCard">
+        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <h5 class="mb-0"><i class="fas fa-history me-2 text-primary"></i>Activity Timeline</h5>
+                <span class="badge bg-light text-dark border"><?php echo number_format($total_count); ?> entry(s)</span>
             </div>
-            <div class="col-md-3">
-                <label class="form-label small fw-bold">Filter by Action</label>
-                <select name="action" class="form-select" style="padding: 7px 12px;">
+            <form method="GET" action="activity_log.php#activityLogCard" class="m-0">
+                <input type="hidden" name="range" value="<?php echo h($range); ?>">
+                <?php if ($search !== ''): ?><input type="hidden" name="search"
+                        value="<?php echo h($search); ?>"><?php endif; ?>
+                <?php if ($scope !== 'all'): ?><input type="hidden" name="scope"
+                        value="<?php echo h($scope); ?>"><?php endif; ?>
+                <select name="action" class="form-select form-select-sm" aria-label="Filter by action"
+                    onchange="this.form.submit()">
                     <option value="">All System Actions</option>
                     <?php foreach ($unique_actions as $ua): ?>
                         <option value="<?php echo h($ua['action']); ?>" <?php echo selected($filter_action, $ua['action']); ?>>
@@ -120,46 +140,115 @@ page_header('System Activity Log');
                         </option>
                     <?php endforeach; ?>
                 </select>
-            </div>
-            <div class="col-md-3">
-                <label class="form-label small fw-bold">Time Range</label>
-                <select name="range" class="form-select" style="padding: 7px 12px;">
-                    <?php foreach ($rangeOptions as $key => $opt): ?>
-                        <option value="<?php echo h($key); ?>" <?php echo selected($range, $key); ?>><?php echo h($opt['label']); ?></option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="col-md-2 d-flex gap-2">
-                <button type="submit" class="btn btn-primary w-100">Filter</button>
-                <a href="activity_log.php" class="btn btn-outline-secondary w-100">Reset</a>
-            </div>
-        </form>
-    </div>
-
-    <div class="card table-card">
-        <div class="card-header d-flex justify-content-between align-items-center">
-            <h5 class="mb-0"><i class="fas fa-history me-2 text-primary"></i>Activity Timeline</h5>
+            </form>
         </div>
-        <div class="table-responsive">
-            <table class="table table-hover mb-0">
-                <thead>
-                    <tr>
-                        <th>Timestamp</th>
-                        <th>Administrator</th>
-                        <th>Action</th>
-                        <th>Details</th>
-                        <th class="text-end">IP Address</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php if (empty($logs)): ?>
+
+        <div class="table-toolbar">
+            <form method="GET" action="activity_log.php#activityLogCard" id="logSearchForm" class="m-0">
+                <input type="hidden" name="range" value="<?php echo h($range); ?>">
+                <?php if ($filter_action !== ''): ?><input type="hidden" name="action"
+                        value="<?php echo h($filter_action); ?>"><?php endif; ?>
+                <div class="smart-search-group">
+                    <select name="scope" id="logSearchScope" class="smart-search-scope" aria-label="Search field">
+                        <option value="all" <?php echo selected($scope, 'all'); ?>>All Fields</option>
+                        <option value="details" <?php echo selected($scope, 'details'); ?>>Details</option>
+                        <option value="admin" <?php echo selected($scope, 'admin'); ?>>Admin</option>
+                        <option value="action" <?php echo selected($scope, 'action'); ?>>Action</option>
+                        <option value="ip" <?php echo selected($scope, 'ip'); ?>>IP Address</option>
+                    </select>
+                    <i class="fas fa-search smart-search-icon"></i>
+                    <input type="text" name="search" id="logSearchInput" class="smart-search-input"
+                        placeholder="Search activity logs..." autocomplete="off" value="<?php echo h($search); ?>">
+                    <kbd class="smart-search-kbd <?php echo $search !== '' ? 'd-none' : ''; ?>" id="logSearchKbd"
+                        title="Press / to search">/</kbd>
+                    <button type="button" class="smart-search-clear <?php echo $search === '' ? 'd-none' : ''; ?>"
+                        id="logSearchClear" title="Clear search" aria-label="Clear search">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+            </form>
+
+            <div class="filter-chips">
+                <?php
+                $baseChipQuery = array_filter([
+                    'search' => $search,
+                    'scope' => $scope !== 'all' ? $scope : '',
+                    'action' => $filter_action,
+                ], fn($v) => $v !== '');
+                foreach ($rangeOptions as $key => $opt):
+                    $rHref = 'activity_log.php?' . http_build_query(array_merge($baseChipQuery, ['range' => $key])) . '#activityLogCard';
+                    ?>
+                    <a href="<?php echo h($rHref); ?>"
+                        class="filter-chip text-decoration-none <?php echo $range === $key ? 'active' : ''; ?>">
+                        <?php echo h($opt['label']); ?>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+        </div>
+
+        <?php
+        $hasActive = ($search !== '' || $filter_action !== '' || $range !== '7days');
+        if ($hasActive):
+            $scopeLabels = ['all' => 'All', 'details' => 'Details', 'admin' => 'Admin', 'action' => 'Action', 'ip' => 'IP'];
+            $noSearchHref = 'activity_log.php?' . http_build_query(array_filter(['range' => $range, 'action' => $filter_action], fn($v) => $v !== '')) . '#activityLogCard';
+            $noActionHref = 'activity_log.php?' . http_build_query(array_filter(['range' => $range, 'search' => $search, 'scope' => $scope !== 'all' ? $scope : ''], fn($v) => $v !== '')) . '#activityLogCard';
+            $noRangeHref = 'activity_log.php?' . http_build_query($baseChipQuery) . '#activityLogCard';
+            ?>
+            <div class="active-filter-bar">
+                <span class="text-muted fw-semibold">Active:</span>
+                <?php if ($search !== ''): ?>
+                    <span class="active-pill">
+                        <?php echo h($scopeLabels[$scope]); ?>: "<?php echo h($search); ?>"
+                        <a href="<?php echo h($noSearchHref); ?>" class="text-decoration-none text-reset fw-bold"
+                            aria-label="Remove search">&times;</a>
+                    </span>
+                <?php endif; ?>
+                <?php if ($filter_action !== ''): ?>
+                    <span class="active-pill">
+                        Action: <?php echo h(ucfirst(str_replace('_', ' ', $filter_action))); ?>
+                        <a href="<?php echo h($noActionHref); ?>" class="text-decoration-none text-reset fw-bold"
+                            aria-label="Remove action filter">&times;</a>
+                    </span>
+                <?php endif; ?>
+                <?php if ($range !== '7days'): ?>
+                    <span class="active-pill">
+                        Range: <?php echo h($rangeOptions[$range]['label']); ?>
+                        <a href="<?php echo h($noRangeHref); ?>" class="text-decoration-none text-reset fw-bold"
+                            aria-label="Reset range">&times;</a>
+                    </span>
+                <?php endif; ?>
+                <a href="activity_log.php#activityLogCard"
+                    class="btn btn-link btn-sm text-decoration-none p-0 ms-auto">Clear all</a>
+            </div>
+        <?php endif; ?>
+
+        <?php if (empty($logs)): ?>
+            <div class="card-body d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:64px;height:64px;">
+                    <i class="fas fa-history text-primary fa-lg"></i>
+                </div>
+                <h6 class="fw-bold mb-1"><?php echo $hasActive ? 'No Matching Entries' : 'No Activity Logs'; ?></h6>
+                <p class="text-muted small mb-3">
+                    <?php echo $hasActive ? 'No audit entries match your current search or filters.' : 'System activity entries will appear here.'; ?>
+                </p>
+                <?php if ($hasActive): ?>
+                    <a href="activity_log.php#activityLogCard" class="btn btn-sm btn-outline-secondary">Reset Filters</a>
+                <?php endif; ?>
+            </div>
+        <?php else: ?>
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead>
                         <tr>
-                            <td colspan="5" class="text-center py-5 text-muted">
-                                <i class="fas fa-folder-open fa-2x mb-3 d-block"></i>
-                                No activity logs found.
-                            </td>
+                            <th>Timestamp</th>
+                            <th>Administrator</th>
+                            <th>Action</th>
+                            <th>Details</th>
+                            <th class="text-end">IP Address</th>
                         </tr>
-                    <?php else: ?>
+                    </thead>
+                    <tbody>
                         <?php foreach ($logs as $log):
                             $action = $log['action'];
                             $badgeClass = 'action-generic';
@@ -196,14 +285,81 @@ page_header('System Activity Log');
                                 </td>
                             </tr>
                         <?php endforeach; ?>
-                    <?php endif; ?>
-                </tbody>
-            </table>
-        </div>
+                    </tbody>
+                </table>
+            </div>
+            <?php if ($pg['pages'] > 1): ?>
+                <div class="px-3 pt-3"><?php echo pagination_html($pg); ?></div>
+            <?php endif; ?>
+        <?php endif; ?>
     </div>
-
-    <?php echo pagination_html($pg); ?>
 
 </div>
 
-<?php page_footer(); ?>
+<?php
+$logJs = <<<'JS'
+document.addEventListener('DOMContentLoaded', function () {
+    var lForm = document.getElementById('logSearchForm');
+    var lInput = document.getElementById('logSearchInput');
+    var lScope = document.getElementById('logSearchScope');
+    var lClear = document.getElementById('logSearchClear');
+    var lKbd = document.getElementById('logSearchKbd');
+
+    if (lForm && lInput) {
+        var lTimer;
+        var lPlaceholders = {
+            all: 'Search activity logs...',
+            details: 'Search by log details...',
+            admin: 'Search by administrator name...',
+            action: 'Search by action name...',
+            ip: 'Search by IP address...'
+        };
+        if (lScope && lPlaceholders[lScope.value]) {
+            lInput.placeholder = lPlaceholders[lScope.value];
+        }
+
+        function syncLogIndicators() {
+            var hasVal = lInput.value.trim() !== '';
+            if (lClear) lClear.classList.toggle('d-none', !hasVal);
+            if (lKbd) lKbd.classList.toggle('d-none', hasVal || document.activeElement === lInput);
+        }
+
+        lInput.addEventListener('focus', syncLogIndicators);
+        lInput.addEventListener('blur', syncLogIndicators);
+        lInput.addEventListener('input', function () {
+            syncLogIndicators();
+            clearTimeout(lTimer);
+            lTimer = setTimeout(function () {
+                lForm.submit();
+            }, 2000);
+        });
+
+        if (lScope) {
+            lScope.addEventListener('change', function () {
+                lInput.placeholder = lPlaceholders[lScope.value] || lPlaceholders.all;
+                if (lInput.value.trim() !== '') {
+                    lForm.submit();
+                } else {
+                    lInput.focus();
+                }
+            });
+        }
+
+        if (lClear) {
+            lClear.addEventListener('click', function () {
+                lInput.value = '';
+                lForm.submit();
+            });
+        }
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+            var tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+            if (tag === 'input' || tag === 'textarea' || tag === 'select' || document.querySelector('.modal.show')) return;
+            e.preventDefault();
+            lInput.focus();
+        });
+    }
+});
+JS;
+page_footer($logJs);

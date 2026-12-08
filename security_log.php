@@ -38,17 +38,14 @@ function attempt_label($idNumber)
     }
     return h($idNumber);
 }
-
-page_header('');
+page_header('Login Security', '', [
+    'subtitle' => 'Failed sign-in, reset and registration attempts. Window: '
+                . LOGIN_LOCK_MINUTES . ' minute(s), limit: '
+                . MAX_LOGIN_ATTEMPTS . '/account, ' . (MAX_LOGIN_ATTEMPTS * 2) . '/IP.',
+]);
 ?>
 
 <div class="container-fluid px-0">
-    <div class="sticky-page-header">
-        <div>
-            <h4 class="mb-0 fw-bold" style="color: #0f172a;">Login Security</h4>
-            <p class="text-muted small mb-0">Failed sign-in, reset and registration attempts. Window: <?php echo LOGIN_LOCK_MINUTES; ?> minute(s), limit: <?php echo MAX_LOGIN_ATTEMPTS; ?>/account, <?php echo MAX_LOGIN_ATTEMPTS * 2; ?>/IP.</p>
-        </div>
-    </div>
 
     <div class="row g-3 mb-4">
         <div class="col-6 col-md-4">

@@ -224,7 +224,9 @@ foreach ($depositNotifs as $n) {
 }
 
 
-page_header('');
+page_header('My Deposit & Move-Out', '', [
+    'subtitle' => 'Track your deposit and communicate your plans securely.',
+]);
 
 $highlightId = clean($_GET['highlight'] ?? '');
 
@@ -235,12 +237,6 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
 ?>
 
 <div class="container-fluid px-0">
-    <div class="sticky-page-header">
-        <div>
-            <h4 class="mb-0 fw-bold">My Deposit & Move-Out</h4>
-            <p class="text-muted small mb-0">Track your deposit and communicate your plans securely.</p>
-        </div>
-    </div>
 
     <?php if (!$lease): ?>
         <div class="alert alert-info rounded-4 border-0 shadow-sm p-4">

@@ -4,7 +4,7 @@ require_admin();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_property'])) {
     csrf_verify();
-    
+
     $name = clean($_POST['property_name'] ?? '');
     $unit = clean($_POST['unit_name'] ?? '');
     $type = clean($_POST['property_type'] ?? '');
@@ -128,69 +128,105 @@ $properties = db_all(
     $params
 );
 
-$extraStyle = '<style>
-    .reg-section-label {
-        font-size: 0.72rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        font-weight: 700;
-        color: #94a3b8;
-        margin: 1.25rem 0 0.75rem;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
-    .reg-section-label:first-of-type { margin-top: 0; }
-    .reg-section-label i { font-size: 0.8rem; color: #0d6efd; }
-</style>';
-
-page_header('', $extraStyle);
+page_header('Property Portfolio', '', [
+    'subtitle' => 'Manage your units, pricing, and occupancy status.',
+    'actions' => '<button type="button" class="btn btn-primary btn-add" data-bs-toggle="modal" data-bs-target="#addPropertyModal">'
+        . '<i class="fas fa-plus me-2"></i>Add New Property</button>',
+]);
 ?>
 
 <div class="container-fluid px-0">
-    <div class="sticky-page-header">
-        <div>
-            <h4 class="mb-0 fw-bold" style="color: #0f172a;">Property Portfolio</h4>
-            <p class="text-muted small mb-0">Manage your units, pricing, and occupancy status.</p>
+
+    <?php
+    $totalCount = count($properties);
+    $occupiedCount = 0;
+    $unoccupiedCount = 0;
+    $arrearsCount = 0;
+    $today = date('Y-m-d');
+
+    foreach ($properties as &$p) {
+        $p['_occupied'] = $p['is_occupied'] === 'occupied';
+        $p['_arrears'] = null;
+        $p['_current_rent'] = (float) $p['rent'];
+        if ($p['_occupied'] && !empty($p['active_lease_id'])) {
+            $lid = (int) $p['active_lease_id'];
+            $p['_arrears'] = compute_arrears([
+                'rent_due_date' => $p['rent_due_date'],
+                'move_in_date' => $p['move_in_date'],
+                'lease_id' => $lid,
+                'base_rent' => (float) $p['rent'],
+            ], $today);
+            $p['_current_rent'] = rent_for_cycle($lid, $p['rent_due_date'] ?: $today, (float) $p['rent']);
+        }
+        $p['_has_arrears'] = $p['_occupied'] && $p['_arrears'] && $p['_arrears']['owed'] > 0.004;
+
+        if ($p['_occupied']) {
+            $occupiedCount++;
+        } else {
+            $unoccupiedCount++;
+        }
+        if ($p['_has_arrears']) {
+            $arrearsCount++;
+        }
+    }
+    unset($p);
+    ?>
+
+    <div class="card table-card">
+        <div class="card-header d-flex justify-content-between align-items-center">
+            <h5 class="mb-0"><i class="fas fa-building me-2 text-primary"></i>Property List</h5>
+            <span class="text-muted small" id="propResultCount">Showing <?php echo $totalCount; ?> of
+                <?php echo $totalCount; ?> unit(s)</span>
         </div>
-        <button type="button" class="btn btn-primary btn-add" data-bs-toggle="modal" data-bs-target="#addPropertyModal">
-            <i class="fas fa-plus me-2"></i>Add New Property
-        </button>
-    </div>
 
+        <?php if ($totalCount > 0): ?>
+            <div class="table-toolbar">
+                <form method="GET" action="properties.php" id="propSearchForm" class="m-0">
+                    <div class="smart-search-group">
+                        <select name="scope" id="propSearchScope" class="smart-search-scope" aria-label="Search field">
+                            <option value="all">All Fields</option>
+                            <option value="property">Property</option>
+                            <option value="unit">Unit</option>
+                            <option value="type">Type</option>
+                            <option value="address">Address</option>
+                            <option value="tenant">Tenant</option>
+                        </select>
+                        <i class="fas fa-search smart-search-icon"></i>
+                        <input type="text" name="search" id="propSearchInput" class="smart-search-input"
+                            placeholder="Search properties..." autocomplete="off" value="<?php echo h($search); ?>">
+                        <kbd class="smart-search-kbd" id="propSearchKbd" title="Press / to search">/</kbd>
+                        <button type="button" class="smart-search-clear d-none" id="propSearchClear" title="Clear search"
+                            aria-label="Clear search">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                </form>
 
-
-    <div class="filter-card mb-4">
-        <form method="GET" action="properties.php" class="row g-3 align-items-end">
-            <div class="col-md-6">
-                <label class="form-label small fw-bold">Search Name, Unit, Type or Tenant</label>
-                <input type="text" name="search" class="form-control" style="padding: 7px 12px;" placeholder="Search..." value="<?php echo h($search); ?>">
+                <div class="filter-chips" id="propFilterChips">
+                    <button type="button" class="filter-chip <?php echo $filterStatus === '' ? 'active' : ''; ?>"
+                        data-chip="all">
+                        All <span class="filter-chip-count"><?php echo $totalCount; ?></span>
+                    </button>
+                    <button type="button" class="filter-chip <?php echo $filterStatus === 'occupied' ? 'active' : ''; ?>"
+                        data-chip="occupied">
+                        Occupied <span class="filter-chip-count"><?php echo $occupiedCount; ?></span>
+                    </button>
+                    <button type="button" class="filter-chip <?php echo $filterStatus === 'un-occupied' ? 'active' : ''; ?>"
+                        data-chip="unoccupied">
+                        Un-occupied <span class="filter-chip-count"><?php echo $unoccupiedCount; ?></span>
+                    </button>
+                    <button type="button" class="filter-chip" data-chip="arrears">
+                        In Arrears <span class="filter-chip-count"><?php echo $arrearsCount; ?></span>
+                    </button>
+                </div>
             </div>
-            <div class="col-md-3">
-                <label class="form-label small fw-bold">Status</label>
-                <select name="status" class="form-select" style="padding: 7px 12px;">
-                    <option value="">All</option>
-                    <option value="occupied" <?php echo selected($filterStatus, 'occupied'); ?>>Occupied</option>
-                    <option value="un-occupied" <?php echo selected($filterStatus, 'un-occupied'); ?>>Un-occupied</option>
-                </select>
-            </div>
-            <div class="col-md-3 d-flex gap-2">
-                <button type="submit" class="btn btn-primary w-100">Filter</button>
-                <a href="properties.php" class="btn btn-outline-secondary w-100">Reset</a>
-            </div>
-        </form>
-    </div>
 
+            <div class="active-filter-bar d-none" id="propActiveFilterBar"></div>
+        <?php endif; ?>
 
-
-    <?php if (count($properties) > 0): ?>
-        <div class="card table-card">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h5 class="mb-0"><i class="fas fa-building me-2 text-primary"></i>Property List</h5>
-                <span class="text-muted small"><?php echo count($properties); ?> result(s)</span>
-            </div>
-            <div class="table-responsive">
-                <table class="table table-hover mb-0">
+        <?php if ($totalCount > 0): ?>
+            <div class="table-responsive" id="propTableWrap">
+                <table class="table table-hover mb-0" id="propTable">
                     <thead>
                         <tr>
                             <th class="text-muted">ID</th>
@@ -202,182 +238,94 @@ page_header('', $extraStyle);
                         </tr>
                     </thead>
                     <tbody>
-                        <?php
-                        $today = date('Y-m-d');
-                        foreach ($properties as &$p) {
-                            $p['_occupied'] = $p['is_occupied'] === 'occupied';
-                            $p['_arrears'] = null;
-                            $p['_current_rent'] = (float) $p['rent'];
-                            if ($p['_occupied'] && !empty($p['active_lease_id'])) {
-                                $lid = (int) $p['active_lease_id'];
-                                $p['_arrears'] = compute_arrears([
-                                    'rent_due_date' => $p['rent_due_date'],
-                                    'move_in_date' => $p['move_in_date'],
-                                    'lease_id' => $lid,
-                                    'base_rent' => (float) $p['rent'],
-                                ], $today);
-                                $p['_current_rent'] = rent_for_cycle($lid, $p['rent_due_date'] ?: $today, (float) $p['rent']);
-                            }
-                        }
-                        unset($p);
-                        foreach ($properties as $p):
+                        <?php foreach ($properties as $p):
                             $occupied = $p['_occupied'];
                             $arrears = $p['_arrears'];
                             $currentRentDisplay = $p['_current_rent'];
+                            $tenantName = trim((string) $p['tenant_name']);
                             ?>
-                            <tr>
+                            <tr data-property="<?php echo h($p['property_name']); ?>"
+                                data-unit="<?php echo h($p['unit_name']); ?>" data-type="<?php echo h($p['property_type']); ?>"
+                                data-address="<?php echo h($p['address']); ?>" data-tenant="<?php echo h($tenantName); ?>"
+                                data-occupied="<?php echo $occupied ? '1' : '0'; ?>"
+                                data-arrears="<?php echo $p['_has_arrears'] ? '1' : '0'; ?>">
                                 <td class="text-muted small"><?php echo (int) $p['id']; ?></td>
                                 <td>
-                                    <div class="fw-bold"><?php echo h($p['property_name']); ?></div>
-                                    <div class="small text-muted"><?php echo h($p['unit_name']); ?></div>
+                                    <div class="fw-bold" data-hl="property"><?php echo h($p['property_name']); ?></div>
+                                    <div class="small text-muted" data-hl="unit"><?php echo h($p['unit_name']); ?></div>
                                 </td>
                                 <td>
-                                    <div class="small"><strong>Type:</strong> <?php echo h($p['property_type']); ?></div>
-                                    <div class="small text-muted"><i class="fas fa-map-marker-alt me-1"></i> <?php echo h($p['address']); ?></div>
-                                    <div class="small text-muted"><i class="fas fa-expand-arrows-alt me-1"></i> <?php echo h($p['size']); ?> sqft</div>
+                                    <div class="small"><strong>Type:</strong> <span
+                                            data-hl="type"><?php echo h($p['property_type']); ?></span></div>
+                                    <div class="small text-muted"><i class="fas fa-map-marker-alt me-1"></i> <span
+                                            data-hl="address"><?php echo h($p['address']); ?></span></div>
+                                    <div class="small text-muted"><i class="fas fa-expand-arrows-alt me-1"></i>
+                                        <?php echo h($p['size']); ?> sqft</div>
                                 </td>
                                 <td>
-                                    <div class="fw-semibold"><?php echo money($currentRentDisplay); ?>/mo<?php echo ($occupied && (float) $currentRentDisplay !== (float) $p['rent']) ? ' <span class="badge bg-light text-dark border" style="font-size:0.6rem;">Updated</span>' : ''; ?></div>
+                                    <div class="fw-semibold">
+                                        <?php echo money($currentRentDisplay); ?>/mo<?php echo ($occupied && (float) $currentRentDisplay !== (float) $p['rent']) ? ' <span class="badge bg-light text-dark border" style="font-size:0.6rem;">Updated</span>' : ''; ?>
+                                    </div>
                                     <div class="small text-muted">Dep: <?php echo money($p['deposit']); ?></div>
                                 </td>
                                 <td>
                                     <?php if ($occupied): ?>
                                         <span class="badge badge-occupied">Occupied</span>
-                                        <?php if (trim((string) $p['tenant_name']) !== ''): ?>
-                                            <div class="small mt-1 fw-medium"><?php echo h($p['tenant_name']); ?></div>
+                                        <?php if ($tenantName !== ''): ?>
+                                            <div class="small mt-1 fw-medium" data-hl="tenant"><?php echo h($tenantName); ?></div>
                                         <?php endif; ?>
                                     <?php else: ?>
                                         <span class="badge badge-unoccupied">Un-occupied</span>
                                     <?php endif; ?>
                                 </td>
                                 <td class="text-end">
-                                    <div class="d-flex justify-content-end gap-2">
-                                        <button class="btn btn-outline-secondary btn-action" data-bs-toggle="modal" data-bs-target="#editPropertyModal<?php echo $p['id']; ?>">
-                                            <i class="fas fa-edit"></i> Edit
-                                        </button>
-                                        <form action="properties.php" method="POST" class="d-inline">
-                                            <?php echo csrf_field(); ?>
-                                            <input type="hidden" name="delete_property_id" value="<?php echo (int) $p['id']; ?>">
-                                            <button type="submit" class="btn btn-outline-danger btn-action"
-                                                <?php echo $occupied ? 'disabled title="Cannot delete occupied units"' : 'onclick="return confirm(\'Are you sure you want to delete this unit?\');"'; ?>>
-                                                <i class="fas fa-trash-alt"></i> Delete
+                                    <div class="d-flex justify-content-end align-items-center gap-1">
+                                        <span data-bs-toggle="tooltip" data-bs-placement="top" title="Edit">
+                                            <button type="button" class="btn-icon" data-bs-toggle="modal"
+                                                data-bs-target="#editPropertyModal<?php echo (int) $p['id']; ?>"
+                                                aria-label="Edit">
+                                                <i class="fas fa-pen"></i>
                                             </button>
-                                        </form>
+                                        </span>
+                                        <?php if ($occupied): ?>
+                                            <span data-bs-toggle="tooltip" data-bs-placement="top"
+                                                title="Cannot delete occupied units">
+                                                <span class="btn-icon disabled" aria-disabled="true"
+                                                    aria-label="Cannot delete occupied units">
+                                                    <i class="fas fa-trash-alt"></i>
+                                                </span>
+                                            </span>
+                                        <?php else: ?>
+                                            <form action="properties.php" method="POST" class="d-inline">
+                                                <?php echo csrf_field(); ?>
+                                                <input type="hidden" name="delete_property_id"
+                                                    value="<?php echo (int) $p['id']; ?>">
+                                                <button type="submit" class="btn-icon btn-icon-danger" data-bs-toggle="tooltip"
+                                                    data-bs-placement="top" title="Delete" aria-label="Delete"
+                                                    onclick="return confirm('Are you sure you want to delete this unit?');">
+                                                    <i class="fas fa-trash-alt"></i>
+                                                </button>
+                                            </form>
+                                        <?php endif; ?>
                                     </div>
                                 </td>
                             </tr>
-
                         <?php endforeach; ?>
                     </tbody>
                 </table>
             </div>
-        </div>
-        <?php foreach ($properties as $p):
-            $occupied = $p['_occupied'];
-            $arrears = $p['_arrears'];
-            $currentRentDisplay = $p['_current_rent'];
-        ?>
-    <div class="modal fade" id="editPropertyModal<?php echo $p['id']; ?>" tabindex="-1" aria-hidden="true">
-                                <div class="modal-dialog modal-lg">
-                                    <div class="modal-content">
-                                        <div class="modal-header">
-                                            <h5 class="modal-title fw-bold"><i class="fas fa-building me-2 text-primary"></i>Edit Property #<?php echo $p['id']; ?></h5>
-                                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                                        </div>
-                                        <div class="modal-body">
-                                            <?php echo render_modal_flash('editPropertyModal' . $p['id']); ?>
-                                            <form action="properties.php" method="POST">
-                                                <?php echo csrf_field(); ?>
-                                                <input type="hidden" name="property_id" value="<?php echo (int) $p['id']; ?>">
 
-                                                <div class="reg-section-label"><i class="fas fa-building"></i> Property Identity</div>
-                                                <div class="row g-3 mb-2">
-                                                    <div class="col-md-6">
-                                                        <label for="e_property_name_<?php echo $p['id']; ?>" class="form-label">Property Name</label>
-                                                        <input type="text" id="e_property_name_<?php echo $p['id']; ?>" class="form-control" name="property_name" value="<?php echo h($p['property_name']); ?>" required>
-                                                    </div>
-                                                    <div class="col-md-6">
-                                                        <label for="e_unit_name_<?php echo $p['id']; ?>" class="form-label">Unit Name</label>
-                                                        <input type="text" id="e_unit_name_<?php echo $p['id']; ?>" class="form-control" name="unit_name" value="<?php echo h($p['unit_name']); ?>" required>
-                                                    </div>
-                                                    <div class="col-md-6">
-                                                        <label for="e_property_type_<?php echo $p['id']; ?>" class="form-label">Property Type</label>
-                                                        <input type="text" id="e_property_type_<?php echo $p['id']; ?>" class="form-control" name="property_type" value="<?php echo h($p['property_type']); ?>" required>
-                                                    </div>
-                                                    <div class="col-md-6">
-                                                        <label for="e_address_<?php echo $p['id']; ?>" class="form-label">Address</label>
-                                                        <input type="text" id="e_address_<?php echo $p['id']; ?>" class="form-control" name="address" value="<?php echo h($p['address']); ?>" required>
-                                                    </div>
-                                                </div>
-
-                                                <div class="reg-section-label"><i class="fas fa-sack-dollar"></i> Size &amp; Pricing</div>
-                                                <div class="row g-3 mb-2">
-                                                    <div class="col-md-4">
-                                                        <label for="e_size_<?php echo $p['id']; ?>" class="form-label">Size (sqft)</label>
-                                                        <input type="number" id="e_size_<?php echo $p['id']; ?>" class="form-control" name="size" step="0.01" min="0" value="<?php echo h($p['size']); ?>" required>
-                                                    </div>
-                                                    <div class="col-md-4">
-                                                        <label for="e_rent_<?php echo $p['id']; ?>" class="form-label">Rent</label>
-                                                        <div class="input-group">
-                                                            <span class="input-group-text">Kshs</span>
-                                                            <input type="number" id="e_rent_<?php echo $p['id']; ?>" class="form-control" name="rent" step="0.01" min="0.01" value="<?php echo h($p['rent']); ?>" required>
-                                                        </div>
-                                                    </div>
-                                                    <div class="col-md-4">
-                                                        <label for="e_deposit_<?php echo $p['id']; ?>" class="form-label">Deposit</label>
-                                                        <div class="input-group">
-                                                            <span class="input-group-text">Kshs</span>
-                                                            <input type="number" id="e_deposit_<?php echo $p['id']; ?>" class="form-control" name="deposit" step="0.01" min="0" value="<?php echo h($p['deposit']); ?>" required>
-                                                        </div>
-                                                    </div>
-                                                </div>
-
-                                                <?php if ($occupied): ?>
-                                                    <div class="card mt-4 p-3 bg-light border-0 shadow-sm" style="border-radius:12px;">
-                                                        <h6 class="fw-bold mb-3"><i class="fas fa-user-check me-2"></i>Occupancy</h6>
-                                                                                                                <div class="row mb-3">
-                                                            <div class="col-sm-6">
-                                                                <div class="small text-muted">Current Tenant</div>
-                                                                <div class="fw-bold"><?php echo h($p['tenant_name']); ?></div>
-                                                            </div>
-                                                            <div class="col-sm-6">
-                                                                <div class="small text-muted">Current Rent</div>
-                                                                <div class="fw-bold"><?php echo money($currentRentDisplay); ?></div>
-                                                            </div>
-                                                        </div>
-                                                                                                                <div class="row mb-3">
-                                                            <div class="col-sm-6">
-                                                                <div class="small text-muted">Balance</div>
-                                                                <?php if ($arrears && $arrears['owed'] < -0.004): ?>
-                                                                    <div class="fw-bold text-success">
-                                                                        Advance: <?php echo money(abs($arrears['owed'])); ?>
-                                                                    </div>
-                                                                     <div class="small text-muted">For <?php echo date('M Y', strtotime($arrears['next_due'])); ?></div>
-                                                                <?php elseif ($arrears && $arrears['owed'] > 0.004): ?>
-                                                                    <div class="fw-bold text-danger"><?php echo money($arrears['owed']); ?></div>
-                                                                <?php else: ?>
-                                                                    <div class="fw-bold text-success">Clear</div>
-                                                                <?php endif; ?>
-                                                            </div>
-                                                        </div>
-                                                        <a href="move_out.php" class="btn btn-outline-warning btn-sm rounded-pill px-3">
-                                                            <i class="fas fa-door-open me-1"></i> Move Out This Tenant
-                                                        </a>
-                                                    </div>
-                                                <?php endif; ?>
-
-                                                <div class="text-end mt-4">
-                                                    <button type="button" class="btn btn-light me-2" data-bs-dismiss="modal">Cancel</button>
-                                                    <button type="submit" name="update_property" class="btn btn-primary px-4">Update Property</button>
-                                                </div>
-                                            </form>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-        <?php endforeach; ?>
-    <?php else: ?>
-        <div class="card table-card">
+            <div class="card-body d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
+                id="propLiveEmptyState">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:64px;height:64px;">
+                    <i class="fas fa-search text-primary fa-lg"></i>
+                </div>
+                <h6 class="fw-bold mb-1">No Matching Properties</h6>
+                <p class="text-muted small mb-3">No properties match your active search or filter criteria.</p>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="propLiveResetBtn">Clear Filters</button>
+            </div>
+        <?php else: ?>
             <div class="card-body d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
                 <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
                     style="width:64px;height:64px;">
@@ -392,14 +340,134 @@ page_header('', $extraStyle);
                     <p class="text-muted small mb-3">Add your first property unit to start managing rentals.</p>
                 <?php endif; ?>
             </div>
-        </div>
-    <?php endif; ?>
+        <?php endif; ?>
+    </div>
+    <?php foreach ($properties as $p):
+        $occupied = $p['_occupied'];
+        $arrears = $p['_arrears'];
+        $currentRentDisplay = $p['_current_rent'];
+        ?>
+        <div class="modal fade" id="editPropertyModal<?php echo $p['id']; ?>" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title fw-bold"><i class="fas fa-building me-2 text-primary"></i>Edit Property
+                            #<?php echo $p['id']; ?></h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <?php echo render_modal_flash('editPropertyModal' . $p['id']); ?>
+                        <form action="properties.php" method="POST">
+                            <?php echo csrf_field(); ?>
+                            <input type="hidden" name="property_id" value="<?php echo (int) $p['id']; ?>">
 
-        <div class="modal fade" id="addPropertyModal" tabindex="-1" aria-hidden="true">
+                            <div class="reg-section-label"><i class="fas fa-building"></i> Property Identity</div>
+                            <div class="row g-3 mb-2">
+                                <div class="col-md-6">
+                                    <label for="e_property_name_<?php echo $p['id']; ?>" class="form-label">Property
+                                        Name</label>
+                                    <input type="text" id="e_property_name_<?php echo $p['id']; ?>" class="form-control"
+                                        name="property_name" value="<?php echo h($p['property_name']); ?>" required>
+                                </div>
+                                <div class="col-md-6">
+                                    <label for="e_unit_name_<?php echo $p['id']; ?>" class="form-label">Unit Name</label>
+                                    <input type="text" id="e_unit_name_<?php echo $p['id']; ?>" class="form-control"
+                                        name="unit_name" value="<?php echo h($p['unit_name']); ?>" required>
+                                </div>
+                                <div class="col-md-6">
+                                    <label for="e_property_type_<?php echo $p['id']; ?>" class="form-label">Property
+                                        Type</label>
+                                    <input type="text" id="e_property_type_<?php echo $p['id']; ?>" class="form-control"
+                                        name="property_type" value="<?php echo h($p['property_type']); ?>" required>
+                                </div>
+                                <div class="col-md-6">
+                                    <label for="e_address_<?php echo $p['id']; ?>" class="form-label">Address</label>
+                                    <input type="text" id="e_address_<?php echo $p['id']; ?>" class="form-control"
+                                        name="address" value="<?php echo h($p['address']); ?>" required>
+                                </div>
+                            </div>
+
+                            <div class="reg-section-label"><i class="fas fa-sack-dollar"></i> Size &amp; Pricing</div>
+                            <div class="row g-3 mb-2">
+                                <div class="col-md-4">
+                                    <label for="e_size_<?php echo $p['id']; ?>" class="form-label">Size (sqft)</label>
+                                    <input type="number" id="e_size_<?php echo $p['id']; ?>" class="form-control"
+                                        name="size" step="0.01" min="0" value="<?php echo h($p['size']); ?>" required>
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="e_rent_<?php echo $p['id']; ?>" class="form-label">Rent</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text">Kshs</span>
+                                        <input type="number" id="e_rent_<?php echo $p['id']; ?>" class="form-control"
+                                            name="rent" step="0.01" min="0.01" value="<?php echo h($p['rent']); ?>"
+                                            required>
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <label for="e_deposit_<?php echo $p['id']; ?>" class="form-label">Deposit</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text">Kshs</span>
+                                        <input type="number" id="e_deposit_<?php echo $p['id']; ?>" class="form-control"
+                                            name="deposit" step="0.01" min="0" value="<?php echo h($p['deposit']); ?>"
+                                            required>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <?php if ($occupied): ?>
+                                <div class="card mt-4 p-3 bg-light border-0 shadow-sm" style="border-radius:12px;">
+                                    <h6 class="fw-bold mb-3"><i class="fas fa-user-check me-2"></i>Occupancy</h6>
+                                    <div class="row mb-3">
+                                        <div class="col-sm-6">
+                                            <div class="small text-muted">Current Tenant</div>
+                                            <div class="fw-bold"><?php echo h($p['tenant_name']); ?></div>
+                                        </div>
+                                        <div class="col-sm-6">
+                                            <div class="small text-muted">Current Rent</div>
+                                            <div class="fw-bold"><?php echo money($currentRentDisplay); ?></div>
+                                        </div>
+                                    </div>
+                                    <div class="row mb-3">
+                                        <div class="col-sm-6">
+                                            <div class="small text-muted">Balance</div>
+                                            <?php if ($arrears && $arrears['owed'] < -0.004): ?>
+                                                <div class="fw-bold text-success">
+                                                    Advance: <?php echo money(abs($arrears['owed'])); ?>
+                                                </div>
+                                                <div class="small text-muted">For
+                                                    <?php echo date('M Y', strtotime($arrears['next_due'])); ?>
+                                                </div>
+                                            <?php elseif ($arrears && $arrears['owed'] > 0.004): ?>
+                                                <div class="fw-bold text-danger"><?php echo money($arrears['owed']); ?></div>
+                                            <?php else: ?>
+                                                <div class="fw-bold text-success">Clear</div>
+                                            <?php endif; ?>
+                                        </div>
+                                    </div>
+                                    <a href="move_out.php" class="btn btn-outline-warning btn-sm rounded-pill px-3">
+                                        <i class="fas fa-door-open me-1"></i> Move Out This Tenant
+                                    </a>
+                                </div>
+                            <?php endif; ?>
+
+                            <div class="text-end mt-4">
+                                <button type="button" class="btn btn-light me-2" data-bs-dismiss="modal">Cancel</button>
+                                <button type="submit" name="update_property" class="btn btn-primary px-4">Update
+                                    Property</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    <?php endforeach; ?>
+
+    <div class="modal fade" id="addPropertyModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg">
             <div class="modal-content">
                 <div class="modal-header">
-                    <h5 class="modal-title fw-bold"><i class="fas fa-building-circle-check me-2 text-primary"></i>Add New Property</h5>
+                    <h5 class="modal-title fw-bold"><i class="fas fa-building-circle-check me-2 text-primary"></i>Add
+                        New Property</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
@@ -412,33 +480,38 @@ page_header('', $extraStyle);
                             <div class="col-md-6">
                                 <label for="p_property_name" class="form-label">Property Name</label>
                                 <div class="input-group">
-                                    <span class="input-group-text bg-white border-end-0"><i class="fas fa-signature text-muted"></i></span>
-                                    <input type="text" id="p_property_name" class="form-control border-start-0 ps-0" name="property_name"
-                                        maxlength="255" required placeholder="e.g. Sunrise Apartments">
+                                    <span class="input-group-text bg-white border-end-0"><i
+                                            class="fas fa-signature text-muted"></i></span>
+                                    <input type="text" id="p_property_name" class="form-control border-start-0 ps-0"
+                                        name="property_name" maxlength="255" required
+                                        placeholder="e.g. Sunrise Apartments">
                                 </div>
                             </div>
                             <div class="col-md-6">
                                 <label for="p_unit_name" class="form-label">Unit Name/Number</label>
                                 <div class="input-group">
-                                    <span class="input-group-text bg-white border-end-0"><i class="fas fa-door-closed text-muted"></i></span>
-                                    <input type="text" id="p_unit_name" class="form-control border-start-0 ps-0" name="unit_name"
-                                        maxlength="255" required placeholder="e.g. Unit A1">
+                                    <span class="input-group-text bg-white border-end-0"><i
+                                            class="fas fa-door-closed text-muted"></i></span>
+                                    <input type="text" id="p_unit_name" class="form-control border-start-0 ps-0"
+                                        name="unit_name" maxlength="255" required placeholder="e.g. Unit A1">
                                 </div>
                             </div>
                             <div class="col-md-6">
                                 <label for="p_property_type" class="form-label">Property Type</label>
                                 <div class="input-group">
-                                    <span class="input-group-text bg-white border-end-0"><i class="fas fa-house text-muted"></i></span>
-                                    <input type="text" id="p_property_type" class="form-control border-start-0 ps-0" name="property_type"
-                                        maxlength="255" placeholder="e.g. 2 Bedroom" required>
+                                    <span class="input-group-text bg-white border-end-0"><i
+                                            class="fas fa-house text-muted"></i></span>
+                                    <input type="text" id="p_property_type" class="form-control border-start-0 ps-0"
+                                        name="property_type" maxlength="255" placeholder="e.g. 2 Bedroom" required>
                                 </div>
                             </div>
                             <div class="col-md-6">
                                 <label for="p_address" class="form-label">Physical Address</label>
                                 <div class="input-group">
-                                    <span class="input-group-text bg-white border-end-0"><i class="fas fa-map-marker-alt text-muted"></i></span>
-                                    <input type="text" id="p_address" class="form-control border-start-0 ps-0" name="address"
-                                        required placeholder="e.g. 123 Main St, Nairobi">
+                                    <span class="input-group-text bg-white border-end-0"><i
+                                            class="fas fa-map-marker-alt text-muted"></i></span>
+                                    <input type="text" id="p_address" class="form-control border-start-0 ps-0"
+                                        name="address" required placeholder="e.g. 123 Main St, Nairobi">
                                 </div>
                             </div>
                         </div>
@@ -447,20 +520,23 @@ page_header('', $extraStyle);
                         <div class="row g-3 mb-2">
                             <div class="col-md-4">
                                 <label for="p_size" class="form-label">Size (sqft)</label>
-                                <input type="number" id="p_size" class="form-control" name="size" step="0.01" min="0" required>
+                                <input type="number" id="p_size" class="form-control" name="size" step="0.01" min="0"
+                                    required>
                             </div>
                             <div class="col-md-4">
                                 <label for="p_rent" class="form-label">Monthly Rent</label>
                                 <div class="input-group">
                                     <span class="input-group-text">Kshs</span>
-                                    <input type="number" id="p_rent" class="form-control" name="rent" step="0.01" min="0.01" required>
+                                    <input type="number" id="p_rent" class="form-control" name="rent" step="0.01"
+                                        min="0.01" required>
                                 </div>
                             </div>
                             <div class="col-md-4">
                                 <label for="p_deposit" class="form-label">Security Deposit</label>
                                 <div class="input-group">
                                     <span class="input-group-text">Kshs</span>
-                                    <input type="number" id="p_deposit" class="form-control" name="deposit" step="0.01" min="0" required>
+                                    <input type="number" id="p_deposit" class="form-control" name="deposit" step="0.01"
+                                        min="0" required>
                                 </div>
                             </div>
                         </div>
@@ -478,4 +554,52 @@ page_header('', $extraStyle);
     </div>
 </div>
 
-<?php page_footer(); ?>
+<?php
+$propSearchJs = <<<'JS'
+document.addEventListener('DOMContentLoaded', function () {
+    initSmartTable({
+        inputId: 'propSearchInput',
+        scopeId: 'propSearchScope',
+        clearId: 'propSearchClear',
+        kbdId: 'propSearchKbd',
+        activeBarId: 'propActiveFilterBar',
+        countId: 'propResultCount',
+        tableWrapId: 'propTableWrap',
+        emptyStateId: 'propLiveEmptyState',
+        resetBtnId: 'propLiveResetBtn',
+        chipsId: 'propFilterChips',
+        tableId: 'propTable',
+        itemLabel: 'unit(s)',
+        searchFields: ['property', 'unit', 'type', 'address', 'tenant'],
+        placeholders: {
+            all: 'Search property, unit, type, address or tenant...',
+            property: 'Search by property name...',
+            unit: 'Search by unit name/number...',
+            type: 'Search by property type (e.g. 2 Bedroom)...',
+            address: 'Search by address...',
+            tenant: 'Search by current tenant name...'
+        },
+        scopeLabels: {
+            all: 'All',
+            property: 'Property',
+            unit: 'Unit',
+            type: 'Type',
+            address: 'Address',
+            tenant: 'Tenant'
+        },
+        chipLabels: {
+            occupied: 'Occupied',
+            unoccupied: 'Un-occupied',
+            arrears: 'In Arrears'
+        },
+        matchChip: function (row, chip) {
+            if (chip === 'occupied') return row.dataset.occupied === '1';
+            if (chip === 'unoccupied') return row.dataset.occupied === '0';
+            if (chip === 'arrears') return row.dataset.arrears === '1';
+            return true;
+        }
+    });
+});
+JS;
+page_footer($propSearchJs);
+?>

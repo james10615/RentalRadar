@@ -162,37 +162,15 @@ $tenants = db_all(
 
 $inactiveCount = (int) db_value("SELECT COUNT(*) FROM users WHERE role = 'tenant' AND is_active = 0");
 
-$extraStyle = '<style>
-    .reg-section-label {
-        font-size: 0.72rem;
-        text-transform: uppercase;
-        letter-spacing: 0.08em;
-        font-weight: 700;
-        color: #94a3b8;
-        margin: 1.25rem 0 0.75rem;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-    }
-    .reg-section-label:first-of-type { margin-top: 0; }
-    .reg-section-label i { font-size: 0.8rem; color: #0d6efd; }
-</style>';
 
-page_header('', $extraStyle);
+page_header('Tenant Directory', '', [
+    'subtitle' => 'Manage your registered tenants and their account details.',
+    'actions' => '<button type="button" class="btn btn-primary btn-add" data-bs-toggle="modal" data-bs-target="#registerTenantModal">'
+        . '<i class="fas fa-plus me-2"></i>Add New Tenant</button>',
+]);
 ?>
 
 <div class="container-fluid px-0">
-    <div class="sticky-page-header">
-        <div>
-            <h4 class="mb-0 fw-bold" style="color: #0f172a;">Tenant Directory</h4>
-            <p class="text-muted small mb-0">Manage your registered tenants and their account details.</p>
-        </div>
-        <button type="button" class="btn btn-primary btn-add" data-bs-toggle="modal"
-            data-bs-target="#registerTenantModal">
-            <i class="fas fa-plus me-2"></i>Add New Tenant
-        </button>
-    </div>
-
     <ul class="nav nav-tabs mb-4" id="tenantTabs">
         <li class="nav-item">
             <a class="nav-link <?php echo $tab === 'active' ? 'active' : ''; ?>"
@@ -206,27 +184,84 @@ page_header('', $extraStyle);
         </li>
     </ul>
 
-    <div class="filter-card mb-4">
-        <form method="GET" action="tenant_registration.php" class="row g-3 align-items-end">
-            <input type="hidden" name="tab" value="<?php echo h($tab); ?>">
-            <div class="col-md-9">
-                <label class="form-label small fw-bold">Search Name, ID, Phone or Email</label>
-                <input type="text" name="search" class="form-control" placeholder="Search..." style="padding: 7px 12px;"
-                    value="<?php echo h($search); ?>">
-            </div>
-            <div class="col-md-3 d-flex gap-2">
-                <button type="submit" class="btn btn-primary w-100">Search</button>
-                <a href="tenant_registration.php?tab=<?php echo h($tab); ?>"
-                    class="btn btn-outline-secondary w-100">Reset</a>
-            </div>
-        </form>
-    </div>
+    <?php
+    $totalCount = count($tenants);
+    $unassignedCount = 0;
+    $assignedCount = 0;
+    $noEmailCount = 0;
+    foreach ($tenants as $t) {
+        if ((int) $t['homes'] === 0) {
+            $unassignedCount++;
+        } else {
+            $assignedCount++;
+        }
+        if (trim((string) $t['email']) === '') {
+            $noEmailCount++;
+        }
+    }
+    ?>
 
     <div class="card table-card">
         <div class="card-header d-flex justify-content-between align-items-center">
             <h5 class="mb-0"><i class="fas fa-users me-2 text-primary"></i>Registered Tenants</h5>
-            <span class="text-muted small"><?php echo count($tenants); ?> result(s)</span>
+            <span class="text-muted small" id="tenantResultCount">Showing
+                <?php echo $totalCount; ?> of
+                <?php echo $totalCount; ?> tenant(s)
+            </span>
         </div>
+
+        <?php if (!empty($tenants)): ?>
+            <div class="table-toolbar">
+                <form method="GET" action="tenant_registration.php" id="tenantSearchForm" class="m-0">
+                    <input type="hidden" name="tab" value="<?php echo h($tab); ?>">
+                    <div class="smart-search-group">
+                        <select name="scope" id="tenantSearchScope" class="smart-search-scope" aria-label="Search field">
+                            <option value="all">All Fields</option>
+                            <option value="name">Name</option>
+                            <option value="id">ID Number</option>
+                            <option value="phone">Phone</option>
+                            <option value="email">Email</option>
+                        </select>
+                        <i class="fas fa-search smart-search-icon"></i>
+                        <input type="text" name="search" id="tenantSearchInput" class="smart-search-input"
+                            placeholder="Search tenants..." autocomplete="off" value="<?php echo h($search); ?>">
+                        <kbd class="smart-search-kbd" id="tenantSearchKbd" title="Press / to search">/</kbd>
+                        <button type="button" class="smart-search-clear d-none" id="tenantSearchClear" title="Clear search"
+                            aria-label="Clear search">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                </form>
+
+                <?php if ($tab === 'active'): ?>
+                    <div class="filter-chips" id="tenantFilterChips">
+                        <button type="button" class="filter-chip active" data-chip="all">
+                            All <span class="filter-chip-count">
+                                <?php echo $totalCount; ?>
+                            </span>
+                        </button>
+                        <button type="button" class="filter-chip" data-chip="unassigned">
+                            Unassigned <span class="filter-chip-count">
+                                <?php echo $unassignedCount; ?>
+                            </span>
+                        </button>
+                        <button type="button" class="filter-chip" data-chip="assigned">
+                            Assigned <span class="filter-chip-count">
+                                <?php echo $assignedCount; ?>
+                            </span>
+                        </button>
+                        <button type="button" class="filter-chip" data-chip="no-email">
+                            Missing Email <span class="filter-chip-count">
+                                <?php echo $noEmailCount; ?>
+                            </span>
+                        </button>
+                    </div>
+                <?php endif; ?>
+            </div>
+
+            <div class="active-filter-bar d-none" id="activeFilterBar"></div>
+        <?php endif; ?>
+
         <?php if (empty($tenants)): ?>
             <div class="card-body d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
                 <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
@@ -247,8 +282,8 @@ page_header('', $extraStyle);
                 <?php endif; ?>
             </div>
         <?php else: ?>
-            <div class="table-responsive">
-                <table class="table table-hover mb-0">
+            <div class="table-responsive" id="tenantTableWrap">
+                <table class="table table-hover mb-0" id="tenantTable">
                     <thead>
                         <tr>
                             <th>ID Number</th>
@@ -259,49 +294,77 @@ page_header('', $extraStyle);
                         </tr>
                     </thead>
                     <tbody>
-                        <?php foreach ($tenants as $t): ?>
-                            <tr class="align-middle">
-                                <td class="fw-semibold"><?php echo h($t['id_number']); ?></td>
-                                <td><?php echo h(trim($t['first_name'] . ' ' . $t['surname'] . ' ' . $t['lastname'])); ?></td>
+                        <?php foreach ($tenants as $t):
+                            $fullName = trim($t['first_name'] . ' ' . $t['surname'] . ' ' . $t['lastname']);
+                            $hasEmail = trim((string) $t['email']) !== '';
+                            $homes = (int) $t['homes'];
+                            ?>
+                            <tr class="align-middle tenant-row" data-id="<?php echo h($t['id_number']); ?>"
+                                data-name="<?php echo h($fullName); ?>" data-phone="<?php echo h($t['phone_no']); ?>"
+                                data-email="<?php echo h($t['email'] ?? ''); ?>" data-homes="<?php echo $homes; ?>"
+                                data-no-email="<?php echo $hasEmail ? '0' : '1'; ?>">
+                                <td class="fw-semibold" data-hl="id">
+                                    <?php echo h($t['id_number']); ?>
+                                </td>
+                                <td data-hl="name">
+                                    <?php echo h($fullName); ?>
+                                </td>
                                 <td>
                                     <div class="small"><i class="fas fa-phone me-1 text-muted"></i>
-                                        <?php echo h($t['phone_no']); ?></div>
+                                        <span data-hl="phone">
+                                            <?php echo h($t['phone_no']); ?>
+                                        </span>
+                                    </div>
                                     <div class="small text-muted"><i class="fas fa-envelope me-1"></i>
-                                        <?php echo h($t['email'] ?: 'No email'); ?></div>
+                                        <span data-hl="email"
+                                            data-fallback="No email"><?php echo h($t['email'] ?: 'No email'); ?></span>
+                                    </div>
                                 </td>
-                                <td class="text-center"><span
-                                        class="badge bg-light text-dark border"><?php echo (int) $t['homes']; ?> Home(s)</span>
-                                </td>
+                                <td class="text-center"><span class="badge bg-light text-dark border">
+                                        <?php echo $homes; ?> Home(s)
+                                    </span></td>
                                 <td class="text-end">
-                                    <div class="d-flex justify-content-end gap-2">
+                                    <div class="d-flex justify-content-end align-items-center gap-1">
                                         <?php if ($tab === 'inactive'): ?>
                                             <form action="tenant_registration.php" method="POST" class="d-inline">
                                                 <?php echo csrf_field(); ?>
                                                 <input type="hidden" name="id_number" value="<?php echo h($t['id_number']); ?>">
-                                                <button type="submit" name="activate_tenant"
-                                                    class="btn btn-outline-success btn-action"
+                                                <button type="submit" name="activate_tenant" class="btn-icon btn-icon-success"
+                                                    data-bs-toggle="tooltip" data-bs-placement="top" title="Activate"
+                                                    aria-label="Activate"
                                                     onclick="return confirm('Reactivate this tenant? They will be able to log in again.');">
-                                                    <i class="fas fa-user-check me-1"></i> Activate
+                                                    <i class="fas fa-user-check"></i>
                                                 </button>
                                             </form>
                                         <?php else: ?>
-                                            <?php if ((int) $t['homes'] === 0): ?>
+                                            <?php if ($homes === 0): ?>
                                                 <a href="rent_out.php?tenant_id=<?php echo urlencode($t['id_number']); ?>"
-                                                    class="btn btn-outline-primary btn-action">
-                                                    <i class="fas fa-home me-1"></i> Rent
+                                                    class="btn-icon btn-icon-primary" data-bs-toggle="tooltip" data-bs-placement="top"
+                                                    title="Rent Unit" aria-label="Rent Unit">
+                                                    <i class="fas fa-home"></i>
                                                 </a>
+                                            <?php else: ?>
+                                                <span data-bs-toggle="tooltip" data-bs-placement="top" title="Already Assigned a Unit">
+                                                    <span class="btn-icon disabled" aria-disabled="true"
+                                                        aria-label="Already Assigned a Unit">
+                                                        <i class="fas fa-home"></i>
+                                                    </span>
+                                                </span>
                                             <?php endif; ?>
-                                            <button type="button" class="btn btn-outline-secondary btn-action"
-                                                data-bs-toggle="modal"
-                                                data-bs-target="#editTenantModal<?php echo h($t['id_number']); ?>">
-                                                <i class="fas fa-edit me-1"></i> Edit
-                                            </button>
+                                            <span data-bs-toggle="tooltip" data-bs-placement="top" title="Edit">
+                                                <button type="button" class="btn-icon" data-bs-toggle="modal"
+                                                    data-bs-target="#editTenantModal<?php echo h($t['id_number']); ?>"
+                                                    aria-label="Edit">
+                                                    <i class="fas fa-pen"></i>
+                                                </button>
+                                            </span>
                                             <form action="delete_tenant.php" method="POST" class="d-inline">
                                                 <?php echo csrf_field(); ?>
                                                 <input type="hidden" name="id_number" value="<?php echo h($t['id_number']); ?>">
-                                                <button type="submit" class="btn btn-outline-danger btn-action"
+                                                <button type="submit" class="btn-icon btn-icon-danger" data-bs-toggle="tooltip"
+                                                    data-bs-placement="top" title="Deactivate" aria-label="Deactivate"
                                                     onclick="return confirm('Deactivate this tenant?');">
-                                                    <i class="fas fa-trash-alt me-1"></i> Delete
+                                                    <i class="fas fa-trash-alt"></i>
                                                 </button>
                                             </form>
                                         <?php endif; ?>
@@ -311,6 +374,17 @@ page_header('', $extraStyle);
                         <?php endforeach; ?>
                     </tbody>
                 </table>
+            </div>
+
+            <div class="card-body d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
+                id="liveEmptyState">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:64px;height:64px;">
+                    <i class="fas fa-search text-primary fa-lg"></i>
+                </div>
+                <h6 class="fw-bold mb-1">No Matching Tenants</h6>
+                <p class="text-muted small mb-3">No tenants match your active search or filter criteria.</p>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="liveResetBtn">Clear Filters</button>
             </div>
         <?php endif; ?>
     </div>
@@ -503,5 +577,40 @@ page_header('', $extraStyle);
 </div>
 
 <?php
-page_footer();
+$searchJs = <<<'JS'
+document.addEventListener('DOMContentLoaded', function () {
+    initSmartTable({
+        inputId: 'tenantSearchInput',
+        scopeId: 'tenantSearchScope',
+        clearId: 'tenantSearchClear',
+        kbdId: 'tenantSearchKbd',
+        activeBarId: 'activeFilterBar',
+        countId: 'tenantResultCount',
+        tableWrapId: 'tenantTableWrap',
+        emptyStateId: 'liveEmptyState',
+        resetBtnId: 'liveResetBtn',
+        chipsId: 'tenantFilterChips',
+        tableId: 'tenantTable',
+        itemLabel: 'tenant(s)',
+        searchFields: ['id', 'name', 'phone', 'email'],
+        placeholders: {
+            all: 'Search name, ID, phone or email...',
+            name: 'Search by tenant name...',
+            id: 'Search by 8-digit ID number...',
+            phone: 'Search by phone (+254...)...',
+            email: 'Search by email address...'
+        },
+        scopeLabels: { all: 'All', name: 'Name', id: 'ID', phone: 'Phone', email: 'Email' },
+        chipLabels: { unassigned: 'Unassigned', assigned: 'Assigned', 'no-email': 'Missing Email' },
+        matchChip: function (row, chip) {
+            var homes = parseInt(row.dataset.homes || '0', 10);
+            if (chip === 'unassigned') return homes === 0;
+            if (chip === 'assigned') return homes > 0;
+            if (chip === 'no-email') return row.dataset.noEmail === '1';
+            return true;
+        }
+    });
+});
+JS;
+page_footer($searchJs);
 ?>
