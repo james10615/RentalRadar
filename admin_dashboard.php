@@ -264,7 +264,6 @@ page_header('Admin Dashboard', $extraHead);
         </div>
     <?php endforeach; ?>
 
-    <!-- Unified Action Center -->
     <div class="action-center-bar mb-4 <?php echo $totalActionCount > 0 ? 'has-items' : 'is-clear'; ?>">
         <div class="action-center-head">
             <span class="action-center-dot"></span>
@@ -287,8 +286,8 @@ page_header('Admin Dashboard', $extraHead);
                         <?php if (!empty($item['dismiss_maint'])): ?>
                             <form method="POST" action="admin_dashboard.php" class="m-0 d-inline">
                                 <?php echo csrf_field(); ?>
-                                <button type="submit" name="dismiss_maintenance" class="action-dismiss-btn"
-                                    data-bs-toggle="tooltip" title="Dismiss maintenance alert" aria-label="Dismiss maintenance alert">
+                                <button type="submit" name="dismiss_maintenance" class="action-dismiss-btn" data-bs-toggle="tooltip"
+                                    title="Dismiss maintenance alert" aria-label="Dismiss maintenance alert">
                                     <i class="fas fa-times"></i>
                                 </button>
                             </form>
@@ -299,10 +298,7 @@ page_header('Admin Dashboard', $extraHead);
         <?php endif; ?>
     </div>
 
-    <!-- Modern Bento KPI Grid -->
     <div class="row g-3 g-xl-4 mb-4">
-
-        <!-- KPI 1: Occupancy -->
         <div class="col-12 col-sm-6 col-xl-3">
             <div class="bento-kpi h-100">
                 <div class="bento-kpi-top">
@@ -310,7 +306,8 @@ page_header('Admin Dashboard', $extraHead);
                     <span class="bento-kpi-icon tone-primary"><i class="fas fa-building"></i></span>
                 </div>
                 <div class="bento-kpi-hero">
-                    <span class="bento-kpi-value tabular-nums"><?php echo number_format($occupiedProperties); ?><span class="bento-kpi-denom">/<?php echo number_format($totalProperties); ?></span></span>
+                    <span class="bento-kpi-value tabular-nums"><?php echo number_format($occupiedProperties); ?><span
+                            class="bento-kpi-denom">/<?php echo number_format($totalProperties); ?></span></span>
                     <span class="trend-pill tone-primary"><?php echo $occupancyRate; ?>%</span>
                 </div>
                 <div class="bento-progress mt-3">
@@ -323,7 +320,6 @@ page_header('Admin Dashboard', $extraHead);
             </div>
         </div>
 
-        <!-- KPI 2: Rent Collected -->
         <div class="col-12 col-sm-6 col-xl-3">
             <div class="bento-kpi h-100">
                 <div class="bento-kpi-top">
@@ -349,7 +345,6 @@ page_header('Admin Dashboard', $extraHead);
             </div>
         </div>
 
-        <!-- KPI 3: Taxes Collected -->
         <div class="col-12 col-sm-6 col-xl-3">
             <div class="bento-kpi h-100">
                 <div class="bento-kpi-top">
@@ -366,7 +361,8 @@ page_header('Admin Dashboard', $extraHead);
                     <?php endif; ?>
                 </div>
                 <div class="bento-progress mt-3">
-                    <div class="bento-progress-fill bg-warning" style="width: <?php echo min(100, $effectiveTaxRate * 4); ?>%;"></div>
+                    <div class="bento-progress-fill bg-warning"
+                        style="width: <?php echo min(100, $effectiveTaxRate * 4); ?>%;"></div>
                 </div>
                 <div class="bento-kpi-foot">
                     <span>Eff. Rate: <strong><?php echo $effectiveTaxRate; ?>%</strong></span>
@@ -375,7 +371,6 @@ page_header('Admin Dashboard', $extraHead);
             </div>
         </div>
 
-        <!-- KPI 4: Quick Actions Bento -->
         <div class="col-12 col-sm-6 col-xl-3">
             <div class="bento-kpi bento-actions-card h-100">
                 <div class="bento-kpi-top mb-2">
@@ -404,7 +399,6 @@ page_header('Admin Dashboard', $extraHead);
         </div>
     </div>
 
-    <!-- Analytics Row -->
     <div class="row g-3 g-xl-4 mb-4">
         <div class="col-12 col-xl-8">
             <div class="bento-panel h-100">
@@ -437,21 +431,23 @@ page_header('Admin Dashboard', $extraHead);
                     </div>
                 </div>
                 <div class="bento-kpi-foot pt-2 border-top mt-2">
-                    <span><i class="fas fa-circle text-primary me-1" style="font-size:.55rem;"></i> Occupied: <strong><?php echo number_format($occupiedProperties); ?></strong></span>
-                    <span><i class="fas fa-circle text-secondary me-1 opacity-50" style="font-size:.55rem;"></i> Vacant: <strong><?php echo number_format($vacantProperties); ?></strong></span>
+                    <span><i class="fas fa-circle text-primary me-1" style="font-size:.55rem;"></i> Occupied:
+                        <strong><?php echo number_format($occupiedProperties); ?></strong></span>
+                    <span><i class="fas fa-circle text-secondary me-1 opacity-50" style="font-size:.55rem;"></i> Vacant:
+                        <strong><?php echo number_format($vacantProperties); ?></strong></span>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- Split Tables Row -->
     <div class="row g-3 g-xl-4">
         <div class="col-12 col-xl-7">
             <div class="bento-panel p-0 overflow-hidden h-100">
                 <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
                     <div class="d-flex align-items-center gap-2">
                         <h6 class="mb-0 fw-bold"><i class="fas fa-list-ul me-2 text-primary"></i>Property Status</h6>
-                        <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill"><?php echo number_format($totalProperties); ?></span>
+                        <span
+                            class="badge bg-primary bg-opacity-10 text-primary rounded-pill"><?php echo number_format($totalProperties); ?></span>
                     </div>
                     <div class="d-flex align-items-center gap-2">
                         <div class="filter-chips" id="dashPropFilter">
@@ -465,7 +461,8 @@ page_header('Admin Dashboard', $extraHead);
                 <div class="card-body p-0">
                     <?php if (empty($properties)): ?>
                         <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
-                            <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3" style="width:56px;height:56px;">
+                            <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                                style="width:56px;height:56px;">
                                 <i class="fas fa-building text-primary"></i>
                             </div>
                             <h6 class="fw-bold mb-1">No Properties Found</h6>
@@ -490,7 +487,8 @@ page_header('Admin Dashboard', $extraHead);
                                         ?>
                                         <tr data-status="<?php echo $isOccupied ? 'occupied' : 'vacant'; ?>">
                                             <td>
-                                                <div class="fw-semibold text-dark"><?php echo h($property['property_name']); ?></div>
+                                                <div class="fw-semibold text-dark"><?php echo h($property['property_name']); ?>
+                                                </div>
                                                 <div class="small text-muted"><?php echo h($property['unit_name']); ?></div>
                                             </td>
                                             <td>
@@ -523,13 +521,15 @@ page_header('Admin Dashboard', $extraHead);
         <div class="col-12 col-xl-5">
             <div class="bento-panel p-0 overflow-hidden h-100">
                 <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0">
-                    <h6 class="mb-0 fw-bold"><i class="fas fa-history me-2 text-primary"></i>Recent Approved Payments</h6>
+                    <h6 class="mb-0 fw-bold"><i class="fas fa-history me-2 text-primary"></i>Recent Approved Payments
+                    </h6>
                     <a href="payments.php" class="btn btn-sm btn-link text-decoration-none p-0">View All</a>
                 </div>
                 <div class="card-body p-0">
                     <?php if (empty($recentPayments)): ?>
                         <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
-                            <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3" style="width:56px;height:56px;">
+                            <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                                style="width:56px;height:56px;">
                                 <i class="fas fa-receipt text-primary"></i>
                             </div>
                             <h6 class="fw-bold mb-1">No Approved Payments</h6>
@@ -552,9 +552,12 @@ page_header('Admin Dashboard', $extraHead);
                                         <tr class="align-middle">
                                             <td>
                                                 <div class="d-flex align-items-center gap-2">
-                                                    <span class="mini-avatar tone-success"><?php echo h($initialsOf($tName)); ?></span>
+                                                    <span
+                                                        class="mini-avatar tone-success"><?php echo h($initialsOf($tName)); ?></span>
                                                     <div class="min-w-0">
-                                                        <div class="fw-semibold text-truncate" style="max-width: 140px;"><?php echo h($tName); ?></div>
+                                                        <div class="fw-semibold text-truncate" style="max-width: 140px;">
+                                                            <?php echo h($tName); ?>
+                                                        </div>
                                                         <div class="small text-muted text-truncate" style="max-width: 140px;">
                                                             <?php echo h($payment['property_name'] . ' - ' . $payment['unit_name']); ?>
                                                         </div>
@@ -562,7 +565,9 @@ page_header('Admin Dashboard', $extraHead);
                                                 </div>
                                             </td>
                                             <td>
-                                                <div class="fw-bold text-success tabular-nums"><?php echo money($payment['amount_paid']); ?></div>
+                                                <div class="fw-bold text-success tabular-nums">
+                                                    <?php echo money($payment['amount_paid']); ?>
+                                                </div>
                                                 <?php echo status_badge($payment['payment_status']); ?>
                                             </td>
                                             <td class="small text-muted text-nowrap text-end tabular-nums">
@@ -589,7 +594,6 @@ $vacCount = (int) $vacantProperties;
 
 $extraJs = <<<JS
 document.addEventListener('DOMContentLoaded', function () {
-    // Property filter chips
     var chipWrap = document.getElementById('dashPropFilter');
     if (chipWrap) {
         var rows = document.querySelectorAll('#dashPropTable tbody tr');

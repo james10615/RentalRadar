@@ -157,11 +157,15 @@ $byProperty = db_all(
 $allProperties = db_all("SELECT id, property_name, unit_name FROM properties ORDER BY property_name, unit_name");
 ob_start(); ?>
 <form method="GET" action="expenses.php" class="m-0">
-    <?php if ($filterProperty > 0): ?><input type="hidden" name="property_id" value="<?php echo $filterProperty; ?>"><?php endif; ?>
-    <?php if ($filterCategory !== ''): ?><input type="hidden" name="category" value="<?php echo h($filterCategory); ?>"><?php endif; ?>
+    <?php if ($filterProperty > 0): ?><input type="hidden" name="property_id"
+            value="<?php echo $filterProperty; ?>"><?php endif; ?>
+    <?php if ($filterCategory !== ''): ?><input type="hidden" name="category"
+            value="<?php echo h($filterCategory); ?>"><?php endif; ?>
     <?php if ($q !== ''): ?><input type="hidden" name="q" value="<?php echo h($q); ?>"><?php endif; ?>
     <?php if ($scope !== 'all'): ?><input type="hidden" name="scope" value="<?php echo h($scope); ?>"><?php endif; ?>
-    <select name="year" class="form-select form-select-sm" aria-label="Filter by year" onchange="this.form.submit()">
+    <select name="year" class="form-select rounded-pill w-auto pe-5"
+        style="background-position: right 1rem center; padding: .5rem 2.5rem .5rem 1rem; line-height: 1.5;"
+        aria-label="Filter by year" onchange="this.form.submit()">
         <?php if (!in_array($year, $years, true)): ?>
             <option value="<?php echo (int) $year; ?>" selected><?php echo (int) $year; ?></option>
         <?php endif; ?>
@@ -170,54 +174,81 @@ ob_start(); ?>
         <?php endforeach; ?>
     </select>
 </form>
-<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addExpenseModal">
-    <i class="fas fa-plus me-2"></i>Add Expense
+<a href="taxes.php?year=<?php echo (int) $year; ?>" class="btn tax-header-control tax-header-btn no-print">
+    <i class="fas fa-calculator text-warning"></i><span>Taxes</span>
+</a>
+<button type="button" class="btn tax-header-control tax-header-btn-primary no-print" data-bs-toggle="modal"
+    data-bs-target="#addExpenseModal">
+    <i class="fas fa-plus"></i><span>Add Expense</span>
 </button>
 <?php
 $headerActions = ob_get_clean();
 
 page_header('Expenses', '', [
     'subtitle' => 'Track property costs and see your real net income.',
-    'actions'  => $headerActions,
+    'actions' => $headerActions,
 ]);
 ?>
 
 <div class="container-fluid px-0">
 
-    <div class="row g-3 mb-4">
+    <div class="row g-3 g-xl-4 mb-4">
         <div class="col-6 col-md-3">
-            <div class="card kpi-card p-3">
-                <div class="card-body">
-                    <div class="kpi-icon bg-danger text-white"><i class="fas fa-receipt"></i></div>
-                    <div class="kpi-label">Expenses This Month</div>
-                    <div class="kpi-value"><?php echo money($monthlyTotal); ?></div>
+            <div class="bento-kpi h-100">
+                <div class="bento-kpi-top">
+                    <span class="bento-kpi-title">Expenses This Month</span>
+                    <span class="bento-kpi-icon tone-danger"><i class="fas fa-receipt"></i></span>
+                </div>
+                <div class="bento-kpi-hero">
+                    <span class="bento-kpi-value text-danger tabular-nums"><?php echo money($monthlyTotal); ?></span>
+                </div>
+                <div class="bento-kpi-foot">
+                    <span><?php echo date('F Y'); ?></span>
                 </div>
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="card kpi-card p-3">
-                <div class="card-body">
-                    <div class="kpi-icon bg-warning text-dark"><i class="fas fa-calendar-alt"></i></div>
-                    <div class="kpi-label"><?php echo (int) $year; ?> Total</div>
-                    <div class="kpi-value"><?php echo money($yearlyTotal); ?></div>
+            <div class="bento-kpi h-100">
+                <div class="bento-kpi-top">
+                    <span class="bento-kpi-title"><?php echo (int) $year; ?> Total</span>
+                    <span class="bento-kpi-icon tone-warning"><i class="fas fa-calendar-alt"></i></span>
+                </div>
+                <div class="bento-kpi-hero">
+                    <span class="bento-kpi-value text-warning tabular-nums"><?php echo money($yearlyTotal); ?></span>
+                </div>
+                <div class="bento-kpi-foot">
+                    <span>Across <strong><?php echo count($byCategory); ?></strong>
+                        categor<?php echo count($byCategory) === 1 ? 'y' : 'ies'; ?></span>
                 </div>
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="card kpi-card p-3">
-                <div class="card-body">
-                    <div class="kpi-icon bg-dark text-white"><i class="fas fa-wallet"></i></div>
-                    <div class="kpi-label">Lifetime Expenses</div>
-                    <div class="kpi-value"><?php echo money($allTimeExpenses); ?></div>
+            <div class="bento-kpi h-100">
+                <div class="bento-kpi-top">
+                    <span class="bento-kpi-title">Lifetime Expenses</span>
+                    <span class="bento-kpi-icon tone-primary"><i class="fas fa-wallet"></i></span>
+                </div>
+                <div class="bento-kpi-hero">
+                    <span class="bento-kpi-value tabular-nums"><?php echo money($allTimeExpenses); ?></span>
+                </div>
+                <div class="bento-kpi-foot">
+                    <span>All-time recorded costs</span>
                 </div>
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="card kpi-card p-3 border-start border-4 <?php echo $netIncome >= 0 ? 'border-success' : 'border-danger'; ?>">
-                <div class="card-body">
-                    <div class="kpi-icon <?php echo $netIncome >= 0 ? 'bg-success' : 'bg-danger'; ?> text-white"><i class="fas fa-chart-line"></i></div>
-                    <div class="kpi-label">Net Income (Lifetime)</div>
-                    <div class="kpi-value <?php echo $netIncome >= 0 ? 'text-success' : 'text-danger'; ?>"><?php echo money($netIncome); ?></div>
+            <div class="bento-kpi h-100">
+                <div class="bento-kpi-top">
+                    <span class="bento-kpi-title">Net Income (Lifetime)</span>
+                    <span class="bento-kpi-icon <?php echo $netIncome >= 0 ? 'tone-success' : 'tone-danger'; ?>"><i
+                            class="fas fa-chart-line"></i></span>
+                </div>
+                <div class="bento-kpi-hero">
+                    <span
+                        class="bento-kpi-value <?php echo $netIncome >= 0 ? 'text-success' : 'text-danger'; ?> tabular-nums"><?php echo money($netIncome); ?></span>
+                </div>
+                <div class="bento-kpi-foot">
+                    <span>Revenue: <strong><?php echo money($allTimeRevenue); ?></strong></span>
                 </div>
             </div>
         </div>
@@ -225,64 +256,121 @@ page_header('Expenses', '', [
 
     <div class="row g-4 mb-4">
         <div class="col-lg-6">
-            <div class="card table-card h-100">
-                <div class="card-header"><h5 class="mb-0"><i class="fas fa-tags me-2 text-primary"></i>By Category (<?php echo (int) $year; ?>)</h5></div>
-                <div class="table-responsive">
-                    <table class="table table-hover mb-0">
-                        <thead><tr><th>Category</th><th>Count</th><th class="text-end">Total</th></tr></thead>
-                        <tbody>
-                            <?php if (empty($byCategory)): ?>
-                                <tr><td colspan="3" class="text-center py-4 text-muted small">No expenses recorded for <?php echo (int) $year; ?>.</td></tr>
-                            <?php else: foreach ($byCategory as $c): ?>
-                                <tr>
-                                    <td class="fw-semibold"><?php echo h($c['category']); ?></td>
-                                    <td><?php echo (int) $c['cnt']; ?></td>
-                                    <td class="text-end fw-bold text-danger"><?php echo money($c['total']); ?></td>
-                                </tr>
-                            <?php endforeach; endif; ?>
-                        </tbody>
-                    </table>
+            <div class="bento-panel p-0 overflow-hidden h-100">
+                <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
+                    <div class="d-flex align-items-center gap-2">
+                        <h6 class="mb-0 fw-bold"><i class="fas fa-tags me-2 text-primary"></i>By Category &mdash;
+                            <?php echo (int) $year; ?>
+                        </h6>
+                        <span
+                            class="badge bg-primary bg-opacity-10 text-primary rounded-pill"><?php echo count($byCategory); ?>
+                            categor<?php echo count($byCategory) === 1 ? 'y' : 'ies'; ?></span>
+                    </div>
                 </div>
+                <?php if (empty($byCategory)): ?>
+                    <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+                        <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                            style="width:56px;height:56px;">
+                            <i class="fas fa-tags text-primary"></i>
+                        </div>
+                        <h6 class="fw-bold mb-1">No Expenses Yet</h6>
+                        <p class="text-muted small mb-0">No expenses recorded for <?php echo (int) $year; ?>.</p>
+                    </div>
+                <?php else: ?>
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Category</th>
+                                    <th>Count</th>
+                                    <th class="text-end">Total</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($byCategory as $c): ?>
+                                    <tr>
+                                        <td class="fw-semibold"><?php echo h($c['category']); ?></td>
+                                        <td class="tabular-nums"><?php echo (int) $c['cnt']; ?></td>
+                                        <td class="text-end fw-bold text-danger tabular-nums"><?php echo money($c['total']); ?>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
             </div>
         </div>
         <div class="col-lg-6">
-            <div class="card table-card h-100">
-                <div class="card-header"><h5 class="mb-0"><i class="fas fa-building me-2 text-primary"></i>By Property (<?php echo (int) $year; ?>)</h5></div>
-                <div class="table-responsive">
-                    <table class="table table-hover mb-0">
-                        <thead><tr><th>Property</th><th>Count</th><th class="text-end">Total</th></tr></thead>
-                        <tbody>
-                            <?php if (empty($byProperty)): ?>
-                                <tr><td colspan="3" class="text-center py-4 text-muted small">No expenses recorded for <?php echo (int) $year; ?>.</td></tr>
-                            <?php else: foreach ($byProperty as $p): ?>
-                                <tr>
-                                    <td>
-                                        <div class="fw-semibold"><?php echo h($p['property_name']); ?></div>
-                                        <?php if ($p['unit_name']): ?><div class="small text-muted"><?php echo h($p['unit_name']); ?></div><?php endif; ?>
-                                    </td>
-                                    <td><?php echo (int) $p['cnt']; ?></td>
-                                    <td class="text-end fw-bold text-danger"><?php echo money($p['total']); ?></td>
-                                </tr>
-                            <?php endforeach; endif; ?>
-                        </tbody>
-                    </table>
+            <div class="bento-panel p-0 overflow-hidden h-100">
+                <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
+                    <div class="d-flex align-items-center gap-2">
+                        <h6 class="mb-0 fw-bold"><i class="fas fa-building me-2 text-primary"></i>By Property &mdash;
+                            <?php echo (int) $year; ?>
+                        </h6>
+                        <span
+                            class="badge bg-primary bg-opacity-10 text-primary rounded-pill"><?php echo count($byProperty); ?>
+                            propert<?php echo count($byProperty) === 1 ? 'y' : 'ies'; ?></span>
+                    </div>
                 </div>
+                <?php if (empty($byProperty)): ?>
+                    <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+                        <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                            style="width:56px;height:56px;">
+                            <i class="fas fa-building text-primary"></i>
+                        </div>
+                        <h6 class="fw-bold mb-1">No Expenses Yet</h6>
+                        <p class="text-muted small mb-0">No expenses recorded for <?php echo (int) $year; ?>.</p>
+                    </div>
+                <?php else: ?>
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Property</th>
+                                    <th>Count</th>
+                                    <th class="text-end">Total</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($byProperty as $p): ?>
+                                    <tr>
+                                        <td>
+                                            <div class="fw-semibold"><?php echo h($p['property_name']); ?></div>
+                                            <?php if ($p['unit_name']): ?>
+                                                <div class="small text-muted"><?php echo h($p['unit_name']); ?></div><?php endif; ?>
+                                        </td>
+                                        <td class="tabular-nums"><?php echo (int) $p['cnt']; ?></td>
+                                        <td class="text-end fw-bold text-danger tabular-nums"><?php echo money($p['total']); ?>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
             </div>
         </div>
     </div>
 
-    <div class="card table-card" id="expenseRecordsCard">
-        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div class="bento-panel p-0 overflow-hidden" id="expenseRecordsCard">
+        <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
             <div class="d-flex align-items-center gap-2">
-                <h5 class="mb-0"><i class="fas fa-list me-2 text-primary"></i>Expense Records</h5>
-                <span class="badge bg-light text-dark border"><?php echo $total_count; ?> record(s)</span>
+                <h6 class="mb-0 fw-bold"><i class="fas fa-list me-2 text-primary"></i>Expense Records</h6>
+                <span
+                    class="badge bg-primary bg-opacity-10 text-primary rounded-pill"><?php echo number_format($total_count); ?>
+                    record(s)</span>
             </div>
             <form method="GET" action="expenses.php#expenseRecordsCard" class="m-0">
                 <input type="hidden" name="year" value="<?php echo (int) $year; ?>">
-                <?php if ($filterCategory !== ''): ?><input type="hidden" name="category" value="<?php echo h($filterCategory); ?>"><?php endif; ?>
+                <?php if ($filterCategory !== ''): ?><input type="hidden" name="category"
+                        value="<?php echo h($filterCategory); ?>"><?php endif; ?>
                 <?php if ($q !== ''): ?><input type="hidden" name="q" value="<?php echo h($q); ?>"><?php endif; ?>
-                <?php if ($scope !== 'all'): ?><input type="hidden" name="scope" value="<?php echo h($scope); ?>"><?php endif; ?>
-                <select name="property_id" class="form-select form-select-sm" aria-label="Filter by property" onchange="this.form.submit()">
+                <?php if ($scope !== 'all'): ?><input type="hidden" name="scope"
+                        value="<?php echo h($scope); ?>"><?php endif; ?>
+                <select name="property_id" class="form-select form-select-sm rounded-pill w-auto pe-5"
+                    style="background-position: right 1rem center;" aria-label="Filter by property"
+                    onchange="this.form.submit()">
                     <option value="0">All Properties</option>
                     <?php foreach ($allProperties as $p): ?>
                         <option value="<?php echo (int) $p['id']; ?>" <?php echo selected($filterProperty, $p['id']); ?>>
@@ -293,11 +381,13 @@ page_header('Expenses', '', [
             </form>
         </div>
 
-        <div class="table-toolbar">
+        <div class="table-toolbar no-print">
             <form method="GET" action="expenses.php#expenseRecordsCard" id="expSearchForm" class="m-0">
                 <input type="hidden" name="year" value="<?php echo (int) $year; ?>">
-                <?php if ($filterProperty > 0): ?><input type="hidden" name="property_id" value="<?php echo $filterProperty; ?>"><?php endif; ?>
-                <?php if ($filterCategory !== ''): ?><input type="hidden" name="category" value="<?php echo h($filterCategory); ?>"><?php endif; ?>
+                <?php if ($filterProperty > 0): ?><input type="hidden" name="property_id"
+                        value="<?php echo $filterProperty; ?>"><?php endif; ?>
+                <?php if ($filterCategory !== ''): ?><input type="hidden" name="category"
+                        value="<?php echo h($filterCategory); ?>"><?php endif; ?>
                 <div class="smart-search-group">
                     <select name="scope" id="expSearchScope" class="smart-search-scope" aria-label="Search field">
                         <option value="all" <?php echo selected($scope, 'all'); ?>>All Fields</option>
@@ -331,7 +421,7 @@ page_header('Expenses', '', [
                     class="filter-chip text-decoration-none <?php echo $filterCategory === '' ? 'active' : ''; ?>">
                     All Categories
                 </a>
-                <?php foreach (expense_categories() as $c):
+                <?php foreach (array_slice(expense_categories(), 0, 3) as $c):
                     $cHref = 'expenses.php?' . http_build_query(array_merge($baseChipQuery, ['category' => $c])) . '#expenseRecordsCard';
                     ?>
                     <a href="<?php echo h($cHref); ?>"
@@ -364,19 +454,22 @@ page_header('Expenses', '', [
                 <?php if ($q !== ''): ?>
                     <span class="active-pill">
                         <?php echo h($scopeLabels[$scope]); ?>: "<?php echo h($q); ?>"
-                        <a href="<?php echo h($noSearchHref); ?>" class="text-decoration-none text-reset fw-bold" aria-label="Remove search">&times;</a>
+                        <a href="<?php echo h($noSearchHref); ?>" class="text-decoration-none text-reset fw-bold"
+                            aria-label="Remove search">&times;</a>
                     </span>
                 <?php endif; ?>
                 <?php if ($filterCategory !== ''): ?>
                     <span class="active-pill">
                         Category: <?php echo h($filterCategory); ?>
-                        <a href="<?php echo h($noCatHref); ?>" class="text-decoration-none text-reset fw-bold" aria-label="Remove category filter">&times;</a>
+                        <a href="<?php echo h($noCatHref); ?>" class="text-decoration-none text-reset fw-bold"
+                            aria-label="Remove category filter">&times;</a>
                     </span>
                 <?php endif; ?>
                 <?php if ($propLabel !== ''): ?>
                     <span class="active-pill">
                         Property: <?php echo h($propLabel); ?>
-                        <a href="<?php echo h($noPropHref); ?>" class="text-decoration-none text-reset fw-bold" aria-label="Remove property filter">&times;</a>
+                        <a href="<?php echo h($noPropHref); ?>" class="text-decoration-none text-reset fw-bold"
+                            aria-label="Remove property filter">&times;</a>
                     </span>
                 <?php endif; ?>
                 <a href="expenses.php?year=<?php echo (int) $year; ?>#expenseRecordsCard"
@@ -385,9 +478,9 @@ page_header('Expenses', '', [
         <?php endif; ?>
 
         <?php if (empty($expenses)): ?>
-            <div class="card-body d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+            <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
                 <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
-                    style="width:64px;height:64px;">
+                    style="width:56px;height:56px;">
                     <i class="fas fa-receipt text-primary fa-lg"></i>
                 </div>
                 <h6 class="fw-bold mb-1"><?php echo $hasActive ? 'No Matching Expenses' : 'No Expenses Recorded'; ?></h6>
@@ -395,58 +488,60 @@ page_header('Expenses', '', [
                     <?php echo $hasActive ? 'No expenses match your current search or filters.' : 'Recorded expenses for ' . (int) $year . ' will appear here.'; ?>
                 </p>
                 <?php if ($hasActive): ?>
-                    <a href="expenses.php?year=<?php echo (int) $year; ?>#expenseRecordsCard" class="btn btn-sm btn-outline-secondary">Reset Filters</a>
+                    <a href="expenses.php?year=<?php echo (int) $year; ?>#expenseRecordsCard"
+                        class="btn btn-sm btn-outline-secondary">Reset Filters</a>
                 <?php endif; ?>
             </div>
         <?php else: ?>
             <div class="table-responsive">
                 <table class="table table-hover mb-0">
-                <thead>
-                    <tr>
-                        <th>Date</th>
-                        <th>Category</th>
-                        <th>Property</th>
-                        <th>Description</th>
-                        <th>Recorded By</th>
-                        <th class="text-end">Amount</th>
-                        <th class="text-end">Action</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($expenses as $e): ?>
+                    <thead>
                         <tr>
-                            <td><?php echo fmt_date($e['expense_date']); ?></td>
-                            <td><span class="badge bg-light text-dark border"><?php echo h($e['category']); ?></span></td>
-                            <td>
-                                <?php if ($e['property_name']): ?>
-                                    <div class="small fw-semibold"><?php echo h($e['property_name'] . ' - ' . $e['unit_name']); ?></div>
-                                <?php else: ?>
-                                    <span class="text-muted small italic">General</span>
-                                <?php endif; ?>
-                            </td>
-                            <td class="small text-muted"><?php echo h($e['description'] ?: '—'); ?></td>
-                            <td class="small"><?php echo h($e['recorded_by'] ?: '—'); ?></td>
-                            <td class="text-end fw-bold text-danger"><?php echo money($e['amount']); ?></td>
-                            <td class="text-end">
-                                <form action="expenses.php" method="POST" class="d-inline">
-                                    <?php echo csrf_field(); ?>
-                                    <input type="hidden" name="delete_expense_id" value="<?php echo (int) $e['id']; ?>">
-                                    <button type="submit" class="btn-icon btn-icon-danger"
-                                        data-bs-toggle="tooltip" data-bs-placement="top" title="Delete Expense"
-                                        aria-label="Delete Expense"
-                                        onclick="return confirm('Remove this expense record?');">
-                                        <i class="fas fa-trash-alt"></i>
-                                    </button>
-                                </form>
-                            </td>
+                            <th>Date</th>
+                            <th>Category</th>
+                            <th>Property</th>
+                            <th>Description</th>
+                            <th>Recorded By</th>
+                            <th class="text-end">Amount</th>
+                            <th class="text-end">Action</th>
                         </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
-        </div>
-        <?php if ($pg['pages'] > 1): ?>
-            <div class="px-3 pt-3"><?php echo pagination_html($pg); ?></div>
-        <?php endif; ?>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($expenses as $e): ?>
+                            <tr>
+                                <td><?php echo fmt_date($e['expense_date']); ?></td>
+                                <td><span class="badge bg-light text-dark border"><?php echo h($e['category']); ?></span></td>
+                                <td>
+                                    <?php if ($e['property_name']): ?>
+                                        <div class="small fw-semibold">
+                                            <?php echo h($e['property_name'] . ' - ' . $e['unit_name']); ?>
+                                        </div>
+                                    <?php else: ?>
+                                        <span class="text-muted small italic">General</span>
+                                    <?php endif; ?>
+                                </td>
+                                <td class="small text-muted"><?php echo h($e['description'] ?: '—'); ?></td>
+                                <td class="small"><?php echo h($e['recorded_by'] ?: '—'); ?></td>
+                                <td class="text-end fw-bold text-danger"><?php echo money($e['amount']); ?></td>
+                                <td class="text-end">
+                                    <form action="expenses.php" method="POST" class="d-inline">
+                                        <?php echo csrf_field(); ?>
+                                        <input type="hidden" name="delete_expense_id" value="<?php echo (int) $e['id']; ?>">
+                                        <button type="submit" class="btn-icon btn-icon-danger" data-bs-toggle="tooltip"
+                                            data-bs-placement="top" title="Delete Expense" aria-label="Delete Expense"
+                                            onclick="return confirm('Remove this expense record?');">
+                                            <i class="fas fa-trash-alt"></i>
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <?php if ($pg['pages'] > 1): ?>
+                <div class="px-4 py-3 border-top"><?php echo pagination_html($pg); ?></div>
+            <?php endif; ?>
         <?php endif; ?>
     </div>
 </div>
@@ -493,18 +588,21 @@ page_header('Expenses', '', [
                             <label for="exp_amount" class="form-label">Amount (Kshs)</label>
                             <div class="input-group">
                                 <span class="input-group-text">Kshs</span>
-                                <input type="number" id="exp_amount" name="amount" class="form-control" step="0.01" min="0.01" required placeholder="0.00">
+                                <input type="number" id="exp_amount" name="amount" class="form-control" step="0.01"
+                                    min="0.01" required placeholder="0.00">
                             </div>
                         </div>
                         <div class="col-md-6">
                             <label for="exp_date" class="form-label">Expense Date</label>
-                            <input type="date" id="exp_date" name="expense_date" class="form-control" value="<?php echo date('Y-m-d'); ?>" max="<?php echo date('Y-m-d'); ?>" required>
+                            <input type="date" id="exp_date" name="expense_date" class="form-control"
+                                value="<?php echo date('Y-m-d'); ?>" max="<?php echo date('Y-m-d'); ?>" required>
                         </div>
                     </div>
 
                     <div class="mb-2">
                         <label for="exp_description" class="form-label">Description</label>
-                        <textarea id="exp_description" name="description" class="form-control" rows="2" maxlength="255" placeholder="Optional - e.g. Plumber callout for unit A1"></textarea>
+                        <textarea id="exp_description" name="description" class="form-control" rows="2" maxlength="255"
+                            placeholder="Optional - e.g. Plumber callout for unit A1"></textarea>
                     </div>
 
                     <div class="text-end mt-4">

@@ -3,7 +3,6 @@ require_once 'helpers.php';
 require_tenant();
 
 $me = current_user_id();
-
 $prop = db_one(
     "SELECT p.id, p.property_name, p.unit_name
      FROM properties p
@@ -22,7 +21,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mark_read'])) {
     exit;
 }
 
-// --- New request ---
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_request'])) {
     csrf_verify();
     $title = ucfirst(mb_substr(clean($_POST['title'] ?? ''), 0, 150));
@@ -49,7 +47,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_request'])) {
     redirect('tenant_maintenance.php');
 }
 
-// --- Reply / reopen ---
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_message'])) {
     csrf_verify();
     $id = (int) ($_POST['request_id'] ?? 0);
@@ -85,7 +82,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_message'])) {
     redirect('tenant_maintenance.php' . (isset($_GET['page']) ? '?page=' . (int) $_GET['page'] : ''));
 }
 
-// --- List ---
 $pg = paginate((int) db_value("SELECT COUNT(*) FROM maintenance_requests WHERE tenant_id = ?", 's', [$me]), 10);
 $requests = db_all(
     "SELECT r.*,
@@ -104,13 +100,12 @@ page_header('Maintenance', '', [
     'subtitle' => $prop
         ? 'Reporting for ' . $prop['property_name'] . ' - ' . $prop['unit_name']
         : 'You need an active lease to request repairs.',
-    'actions' => '<button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#newRequest"'
-        . ($prop ? '' : ' disabled') . '><i class="fas fa-plus me-1"></i> New Request</button>',
+    'actions' => '<button type="button" class="btn tax-header-control tax-header-btn-primary no-print" data-bs-toggle="modal" data-bs-target="#newRequest"'
+        . ($prop ? '' : ' disabled') . '><i class="fas fa-plus"></i><span>New Request</span></button>',
 ]);
 ?>
 
 <div class="container-fluid px-0">
-
     <div class="card table-card">
         <div class="card-body p-0">
             <?php if (empty($requests)): ?>

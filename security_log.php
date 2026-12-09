@@ -40,49 +40,81 @@ function attempt_label($idNumber)
 }
 page_header('Login Security', '', [
     'subtitle' => 'Failed sign-in, reset and registration attempts. Window: '
-                . LOGIN_LOCK_MINUTES . ' minute(s), limit: '
-                . MAX_LOGIN_ATTEMPTS . '/account, ' . (MAX_LOGIN_ATTEMPTS * 2) . '/IP.',
+        . LOGIN_LOCK_MINUTES . ' minute(s), limit: '
+        . MAX_LOGIN_ATTEMPTS . '/account, ' . (MAX_LOGIN_ATTEMPTS * 2) . '/IP.',
 ]);
 ?>
 
 <div class="container-fluid px-0">
 
-    <div class="row g-3 mb-4">
-        <div class="col-6 col-md-4">
-            <div class="card kpi-card p-3">
-                <div class="card-body">
-                    <div class="kpi-icon bg-danger text-white"><i class="fas fa-ban"></i></div>
-                    <div class="kpi-label">IPs Currently Locked Out</div>
-                    <div class="kpi-value"><?php echo count($lockedIps); ?></div>
+    <div class="row g-3 g-xl-4 mb-4">
+        <div class="col-12 col-sm-4">
+            <div class="bento-kpi h-100">
+                <div class="bento-kpi-top">
+                    <span class="bento-kpi-title">IPs Currently Locked Out</span>
+                    <span class="bento-kpi-icon tone-danger"><i class="fas fa-ban"></i></span>
+                </div>
+                <div class="bento-kpi-hero">
+                    <span class="bento-kpi-value tabular-nums"><?php echo count($lockedIps); ?></span>
+                </div>
+                <div class="bento-kpi-foot">
+                    <span>Window: <strong><?php echo LOGIN_LOCK_MINUTES; ?> min</strong></span>
+                    <span>Limit: <strong><?php echo MAX_LOGIN_ATTEMPTS * 2; ?>/IP</strong></span>
                 </div>
             </div>
         </div>
-        <div class="col-6 col-md-4">
-            <div class="card kpi-card p-3">
-                <div class="card-body">
-                    <div class="kpi-icon bg-warning text-dark"><i class="fas fa-user-lock"></i></div>
-                    <div class="kpi-label">Accounts Currently Locked Out</div>
-                    <div class="kpi-value"><?php echo count($lockedIds); ?></div>
+        <div class="col-12 col-sm-4">
+            <div class="bento-kpi h-100">
+                <div class="bento-kpi-top">
+                    <span class="bento-kpi-title">Accounts Currently Locked Out</span>
+                    <span class="bento-kpi-icon tone-warning"><i class="fas fa-user-lock"></i></span>
+                </div>
+                <div class="bento-kpi-hero">
+                    <span class="bento-kpi-value tabular-nums"><?php echo count($lockedIds); ?></span>
+                </div>
+                <div class="bento-kpi-foot">
+                    <span>Window: <strong><?php echo LOGIN_LOCK_MINUTES; ?> min</strong></span>
+                    <span>Limit: <strong><?php echo MAX_LOGIN_ATTEMPTS; ?>/account</strong></span>
                 </div>
             </div>
         </div>
-        <div class="col-6 col-md-4">
-            <div class="card kpi-card p-3">
-                <div class="card-body">
-                    <div class="kpi-icon bg-primary text-white"><i class="fas fa-list"></i></div>
-                    <div class="kpi-label">Total Logged Attempts</div>
-                    <div class="kpi-value"><?php echo number_format($total); ?></div>
+        <div class="col-12 col-sm-4">
+            <div class="bento-kpi h-100">
+                <div class="bento-kpi-top">
+                    <span class="bento-kpi-title">Total Logged Attempts</span>
+                    <span class="bento-kpi-icon tone-primary"><i class="fas fa-list"></i></span>
+                </div>
+                <div class="bento-kpi-hero">
+                    <span class="bento-kpi-value tabular-nums"><?php echo number_format($total); ?></span>
+                </div>
+                <div class="bento-kpi-foot">
+                    <span>All-time failed sign-in attempts</span>
                 </div>
             </div>
         </div>
     </div>
 
     <?php if (!empty($lockedIps) || !empty($lockedIds)): ?>
-        <div class="card table-card mb-4">
-            <div class="card-header"><h5 class="mb-0 text-danger"><i class="fas fa-triangle-exclamation me-2"></i>Currently Locked Out</h5></div>
+        <div class="bento-panel mb-4 p-0 overflow-hidden">
+            <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
+                <div class="d-flex align-items-center gap-2">
+                    <h6 class="mb-0 fw-bold"><i class="fas fa-triangle-exclamation me-2 text-danger"></i>Currently Locked
+                        Out</h6>
+                    <span
+                        class="badge bg-danger bg-opacity-10 text-danger rounded-pill"><?php echo count($lockedIps) + count($lockedIds); ?>
+                        locked</span>
+                </div>
+            </div>
             <div class="table-responsive">
                 <table class="table table-hover mb-0">
-                    <thead><tr><th>Type</th><th>Identifier</th><th>Attempts</th><th>Last Attempt</th></tr></thead>
+                    <thead>
+                        <tr>
+                            <th>Type</th>
+                            <th>Identifier</th>
+                            <th>Attempts</th>
+                            <th>Last Attempt</th>
+                        </tr>
+                    </thead>
                     <tbody>
                         <?php foreach ($lockedIps as $l): ?>
                             <tr>
@@ -106,26 +138,56 @@ page_header('Login Security', '', [
         </div>
     <?php endif; ?>
 
-    <div class="card table-card">
-        <div class="card-header"><h5 class="mb-0"><i class="fas fa-history me-2 text-primary"></i>Recent Attempts</h5></div>
-        <div class="table-responsive">
-            <table class="table table-hover mb-0">
-                <thead><tr><th>Time</th><th>IP Address</th><th>Target</th></tr></thead>
-                <tbody>
-                    <?php if (empty($attempts)): ?>
-                        <tr><td colspan="3" class="text-center py-5 text-muted">No failed attempts logged.</td></tr>
-                    <?php else: foreach ($attempts as $a): ?>
-                        <tr>
-                            <td class="small text-nowrap"><?php echo date('d M Y, H:i:s', strtotime($a['attempted_at'])); ?></td>
-                            <td class="font-monospace small"><?php echo h($a['ip']); ?></td>
-                            <td><?php echo attempt_label($a['id_number']); ?></td>
-                        </tr>
-                    <?php endforeach; endif; ?>
-                </tbody>
-            </table>
+    <div class="bento-panel p-0 overflow-hidden">
+        <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <h6 class="mb-0 fw-bold"><i class="fas fa-history me-2 text-primary"></i>Recent Attempts</h6>
+                <span
+                    class="badge bg-primary bg-opacity-10 text-primary rounded-pill"><?php echo number_format($total); ?>
+                    logged</span>
+            </div>
         </div>
+
+        <?php if (empty($attempts)): ?>
+            <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:56px;height:56px;">
+                    <i class="fas fa-shield-halved text-primary"></i>
+                </div>
+                <h6 class="fw-bold mb-1">No Failed Attempts</h6>
+                <p class="text-muted small mb-0">Failed sign-in, reset and registration attempts will appear here.</p>
+            </div>
+        <?php else: ?>
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead>
+                        <tr>
+                            <th>Time</th>
+                            <th>IP Address</th>
+                            <th>Target</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($attempts as $a): ?>
+                            <tr>
+                                <td class="small text-nowrap tabular-nums">
+                                    <?php echo date('d M Y, H:i:s', strtotime($a['attempted_at'])); ?>
+                                </td>
+                                <td class="font-monospace small"><?php echo h($a['ip']); ?></td>
+                                <td><?php echo attempt_label($a['id_number']); ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <?php if ($pg['pages'] > 1): ?>
+                <div class="px-4 py-3 border-top">
+                    <?php echo pagination_html($pg); ?>
+                </div>
+            <?php endif; ?>
+        <?php endif; ?>
     </div>
-    <?php echo pagination_html($pg); ?>
+</div>
 </div>
 
 <?php page_footer(); ?>

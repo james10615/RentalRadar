@@ -63,7 +63,6 @@ $total = (int) db_value(
     $params
 );
 $pg = paginate($total);
-
 $newPaymentIds = [];
 $notifRows = db_all(
     "SELECT link FROM tenant_notifications WHERE tenant_id = ? AND is_read = 0 AND type = 'payment_approved'",
@@ -100,14 +99,17 @@ $highlightId = clean($_GET['highlight'] ?? '');
 ?>
 
 <div class="container-fluid px-0">
-
-    <div class="card table-card payment-card" id="tenantPaymentsCard">
-        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <h5 class="mb-0"><i class="fas fa-receipt me-2 text-primary"></i>My Receipts</h5>
-            <span class="badge bg-light text-dark border"><?php echo $total; ?> receipt(s)</span>
+    <div class="bento-panel p-0 overflow-hidden" id="tenantPaymentsCard">
+        <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <h6 class="mb-0 fw-bold"><i class="fas fa-receipt me-2 text-primary"></i>My Receipts</h6>
+                <span
+                    class="badge bg-primary bg-opacity-10 text-primary rounded-pill"><?php echo number_format($total); ?>
+                    receipt(s)</span>
+            </div>
         </div>
 
-        <div class="table-toolbar">
+        <div class="table-toolbar no-print">
             <form method="GET" action="tenant_payments.php" id="tpSearchForm" class="m-0">
                 <?php if ($statusFilter !== 'all'): ?>
                     <input type="hidden" name="status" value="<?php echo h($statusFilter); ?>">
@@ -179,10 +181,10 @@ $highlightId = clean($_GET['highlight'] ?? '');
         <?php endif; ?>
 
         <?php if (empty($payments)): ?>
-            <div class="card-body d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+            <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
                 <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
-                    style="width:64px;height:64px;">
-                    <i class="fas fa-receipt text-primary fa-lg"></i>
+                    style="width:56px;height:56px;">
+                    <i class="fas fa-receipt text-primary"></i>
                 </div>
                 <h6 class="fw-bold mb-1"><?php echo $hasActive ? 'No Matching Receipts' : 'No Payment History'; ?></h6>
                 <p class="text-muted small mb-3">
@@ -214,10 +216,10 @@ $highlightId = clean($_GET['highlight'] ?? '');
                                         <?php echo receipt_no($p['receipt_id']); ?>
                                     </span></td>
                                 <td>
-                                    <div class="fw-semibold">
+                                    <div class="fw-semibold tabular-nums">
                                         <?php echo date('d M Y', strtotime($p['payment_date'])); ?>
                                     </div>
-                                    <div class="small text-muted">
+                                    <div class="small text-muted tabular-nums">
                                         <?php echo date('H:i', strtotime($p['created_at'])); ?>
                                     </div>
                                 </td>
@@ -230,7 +232,7 @@ $highlightId = clean($_GET['highlight'] ?? '');
                                     </div>
                                 </td>
                                 <td>
-                                    <div class="small">
+                                    <div class="small tabular-nums">
                                         <?php echo fmt_date($p['from_due']); ?> &rarr;
                                         <?php echo fmt_date($p['to_due']); ?>
                                     </div>
@@ -238,7 +240,7 @@ $highlightId = clean($_GET['highlight'] ?? '');
                                         <?php echo (int) $p['cycle_count']; ?> month(s)
                                     </div>
                                 </td>
-                                <td class="fw-bold">
+                                <td class="fw-bold tabular-nums">
                                     <?php echo money($p['total_amount']); ?>
                                     <?php if (in_array((int) $p['receipt_id'], $newPaymentIds, true)): ?>
                                         <span class="badge bg-success rounded-pill ms-1">New</span>
@@ -274,17 +276,13 @@ $highlightId = clean($_GET['highlight'] ?? '');
                 </table>
             </div>
             <?php if ($pg['pages'] > 1): ?>
-                <div class="px-3 pt-3">
+                <div class="px-4 py-3 border-top">
                     <?php echo pagination_html($pg); ?>
                 </div>
             <?php endif; ?>
         <?php endif; ?>
     </div>
 </div>
-
-
-
-
 
 <?php
 $scrollTargetId = '';
