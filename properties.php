@@ -130,8 +130,8 @@ $properties = db_all(
 
 page_header('Property Portfolio', '', [
     'subtitle' => 'Manage your units, pricing, and occupancy status.',
-    'actions' => '<button type="button" class="btn btn-primary btn-add" data-bs-toggle="modal" data-bs-target="#addPropertyModal">'
-        . '<i class="fas fa-plus me-2"></i>Add New Property</button>',
+    'actions' => '<button type="button" class="btn tax-header-control tax-header-btn-primary no-print" data-bs-toggle="modal" data-bs-target="#addPropertyModal">'
+        . '<i class="fas fa-plus"></i><span>Add New Property</span></button>',
 ]);
 ?>
 

@@ -208,6 +208,10 @@ if (!in_array($payScope, ['all', 'receipt', 'tenant', 'property', 'ref'], true))
 }
 $payMethod = trim((string) ($_GET['pmethod'] ?? ''));
 
+$tab = $_GET['tab'] ?? 'status';
+if (!in_array($tab, ['status', 'history'], true))
+    $tab = 'status';
+
 $payWhere = "r.received_by IS NOT NULL";
 $payParams = [];
 $payTypes = "";
@@ -326,203 +330,27 @@ if (($_GET['export'] ?? '') === 'history') {
         $rows
     );
 }
-page_header('Current Collections', '', [
-    'subtitle' => 'Only approved payments affect these balances.',
-]);
+$tabBaseQuery = array_filter([
+    'psearch' => $paySearch,
+    'pscope' => $payScope !== 'all' ? $payScope : '',
+    'pmethod' => $payMethod,
+], fn($v) => $v !== '');
+
+$statusTabUrl = 'payments.php?' . http_build_query(array_merge($tabBaseQuery, ['tab' => 'status']));
+$historyTabUrl = 'payments.php?' . http_build_query(array_merge($tabBaseQuery, ['tab' => 'history'])) . '#approvedHistoryCard';
+
+ob_start();
 ?>
-
-<div class="container-fluid px-0">
-    <?php if (count($pendingReceipts) > 0): ?>
-        <div class="alert alert-warning rounded-4 shadow-sm border-0 p-4 mb-5">
-            <div class="d-flex justify-content-between align-items-center mb-3">
-                <h5 class="mb-0 fw-bold text-dark"><i class="fas fa-clock me-2"></i> Pending Approvals</h5>
-                <span class="badge bg-danger"><?php echo count($pendingReceipts); ?> waiting</span>
-            </div>
-            <div class="table-responsive">
-                <table class="table table-sm table-hover bg-white rounded-3">
-                    <thead class="table-light">
-                        <tr>
-                            <th>Tenant</th>
-                            <th>Property</th>
-                            <th>Amount</th>
-                            <th>Date</th>
-                            <th class="text-end">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody class="align-middle">
-                        <?php foreach ($pendingReceipts as $pr): ?>
-                            <tr>
-                                <td><?php echo h($pr['tenant_name']); ?></td>
-                                <td><?php echo h($pr['property_name'] . ' - ' . $pr['unit_name']); ?></td>
-                                <td class="fw-bold"><?php echo money($pr['total']); ?></td>
-                                <td><?php echo fmt_date($pr['payment_date']); ?></td>
-                                <td class="text-end">
-                                    <div class="d-flex gap-2 justify-content-end">
-                                        <button class="btn btn-success btn-sm rounded-pill px-3" data-bs-toggle="modal"
-                                            data-bs-target="#approveModal<?php echo $pr['id']; ?>">
-                                            <i class="fas fa-check me-1"></i> Approve
-                                        </button>
-                                        <button class="btn btn-danger btn-sm rounded-pill px-3" data-bs-toggle="modal"
-                                            data-bs-target="#declineModal<?php echo $pr['id']; ?>">
-                                            <i class="fas fa-times me-1"></i> Decline
-                                        </button>
-                                    </div>
-                                </td>
-
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-        </div>
-    <?php endif; ?>
-
-
-
-    <?php if (count($rentals) === 0): ?>
-        <div class="alert alert-info rounded-4 text-center py-4">No rented properties.</div>
-    <?php else: ?>
-
-        <?php
-        $rentalTotal = count($rentals);
-        $overdueCount = 0;
-        $uptodateCount = 0;
-        $advanceCount = 0;
-        foreach ($rentals as $r) {
-            $st = rental_status($r['arrears'], $today);
-            if ($st === 'Overdue')
-                $overdueCount++;
-            elseif ($st === 'Paid in Advance')
-                $advanceCount++;
-            else
-                $uptodateCount++;
-        }
-        ?>
-
-        <div class="card table-card">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h5 class="mb-0"><i class="fas fa-wallet me-2 text-primary"></i>Payment Status</h5>
-                <span class="text-muted small" id="statusResultCount">Showing <?php echo $rentalTotal; ?> of
-                    <?php echo $rentalTotal; ?> unit(s)</span>
-            </div>
-
-            <div class="table-toolbar">
-                <form id="statusSearchForm" class="m-0">
-                    <div class="smart-search-group">
-                        <select id="statusSearchScope" class="smart-search-scope" aria-label="Search field">
-                            <option value="all">All Fields</option>
-                            <option value="property">Property</option>
-                            <option value="unit">Unit</option>
-                            <option value="tenant">Tenant</option>
-                        </select>
-                        <i class="fas fa-search smart-search-icon"></i>
-                        <input type="text" id="statusSearchInput" class="smart-search-input"
-                            placeholder="Search property, unit or tenant..." autocomplete="off">
-                        <kbd class="smart-search-kbd" id="statusSearchKbd" title="Press / to search">/</kbd>
-                        <button type="button" class="smart-search-clear d-none" id="statusSearchClear" title="Clear search"
-                            aria-label="Clear search">
-                            <i class="fas fa-times"></i>
-                        </button>
-                    </div>
-                </form>
-
-                <div class="filter-chips" id="statusFilterChips">
-                    <button type="button" class="filter-chip active" data-chip="all">
-                        All <span class="filter-chip-count"><?php echo $rentalTotal; ?></span>
-                    </button>
-                    <button type="button" class="filter-chip" data-chip="Overdue">
-                        Overdue <span class="filter-chip-count"><?php echo $overdueCount; ?></span>
-                    </button>
-                    <button type="button" class="filter-chip" data-chip="Up to date">
-                        Up to date <span class="filter-chip-count"><?php echo $uptodateCount; ?></span>
-                    </button>
-                    <button type="button" class="filter-chip" data-chip="Paid in Advance">
-                        Paid in Advance <span class="filter-chip-count"><?php echo $advanceCount; ?></span>
-                    </button>
-                </div>
-            </div>
-
-            <div class="active-filter-bar d-none" id="statusActiveFilterBar"></div>
-
-            <div class="table-responsive" id="statusTableWrap">
-                <table class="table table-hover mb-0" id="statusTable">
-                    <thead>
-                        <tr>
-                            <th>Property & Unit</th>
-                            <th>Tenant</th>
-                            <th class="d-none-mobile">Rent</th>
-                            <th class="d-none-mobile">Next Due</th>
-                            <th>Balance</th>
-                            <th class="d-none-mobile">Total Owed</th>
-                            <th>Status</th>
-                            <th class="text-end">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody class="align-middle">
-                        <?php foreach ($rentals as $r):
-                            $a = $r['arrears'];
-                            $st = rental_status($a, $today);
-                            ?>
-                            <tr data-property="<?php echo h($r['property_name']); ?>"
-                                data-unit="<?php echo h($r['unit_name']); ?>" data-tenant="<?php echo h($r['tenant_name']); ?>"
-                                data-status="<?php echo h($st); ?>">
-                                <td>
-                                    <div class="fw-bold" data-hl="property"><?php echo h($r['property_name']); ?></div>
-                                    <div class="small text-muted" data-hl="unit"><?php echo h($r['unit_name']); ?></div>
-                                </td>
-                                <td data-hl="tenant"><?php echo h($r['tenant_name']); ?></td>
-                                <td class="d-none-mobile"><?php echo money($a['current_rent']); ?></td>
-                                <td class="d-none-mobile"><?php echo fmt_date($a['next_due']); ?></td>
-                                <td>
-                                    <?php if ($a['current_balance'] < -0.004): ?>
-                                        <span class="balance-credit">Credit: <?php echo money(abs($a['current_balance'])); ?></span>
-                                    <?php elseif ($a['current_balance'] > 0.004): ?>
-                                        <span class="balance-debt"><?php echo money($a['current_balance']); ?></span>
-                                    <?php else: ?>
-                                        <span class="balance-clear">Clear</span>
-                                    <?php endif; ?>
-                                    <div class="small text-muted"><?php echo date('M Y', strtotime($a['next_due'])); ?></div>
-                                </td>
-                                <td class="d-none-mobile">
-                                    <?php if ($a['owed'] < -0.004): ?>
-                                        <span class="balance-credit">Credit: <?php echo money(abs($a['owed'])); ?></span>
-                                    <?php elseif ($a['owed'] > 0.004): ?>
-                                        <span class="balance-debt"><?php echo money($a['owed']); ?></span>
-                                    <?php else: ?>
-                                        <span class="balance-clear">Clear</span>
-                                    <?php endif; ?>
-                                </td>
-                                <td><?php echo status_badge($st); ?></td>
-                                <td class="text-end">
-                                    <span data-bs-toggle="tooltip" data-bs-placement="top" title="Record Payment">
-                                        <button type="button" class="btn-icon btn-icon-primary" data-bs-toggle="modal"
-                                            data-bs-target="#paymentModal<?php echo (int) $r['id']; ?>"
-                                            aria-label="Record Payment">
-                                            <i class="fas fa-receipt"></i>
-                                        </button>
-                                    </span>
-                                </td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-
-            <div class="card-body d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
-                id="statusLiveEmptyState">
-                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
-                    style="width:64px;height:64px;">
-                    <i class="fas fa-search text-primary fa-lg"></i>
-                </div>
-                <h6 class="fw-bold mb-1">No Matching Units</h6>
-                <p class="text-muted small mb-3">No rentals match your active search or status filter.</p>
-                <button type="button" class="btn btn-sm btn-outline-secondary" id="statusLiveResetBtn">Clear
-                    Filters</button>
-            </div>
-        </div>
-    <?php endif; ?>
-
-    <?php
+<div class="report-seg-tabs">
+    <a href="<?php echo h($statusTabUrl); ?>" class="report-seg-btn <?php echo $tab === 'status' ? 'active' : ''; ?>">
+        <i class="fas fa-wallet me-1"></i> Payment Status
+    </a>
+    <a href="<?php echo h($historyTabUrl); ?>" class="report-seg-btn <?php echo $tab === 'history' ? 'active' : ''; ?>">
+        <i class="fas fa-history me-1"></i> Approved History
+    </a>
+</div>
+<?php
+if ($tab === 'history') {
     $exportParams = array_filter([
         'psearch' => $paySearch,
         'pscope' => $payScope !== 'all' ? $payScope : '',
@@ -530,308 +358,535 @@ page_header('Current Collections', '', [
         'export' => 'history',
     ], fn($v) => $v !== '');
     ?>
+    <a href="?<?php echo h(http_build_query($exportParams)); ?>" class="tax-header-control tax-header-btn-primary">
+        <i class="fas fa-download me-1"></i> Export CSV
+    </a>
+    <?php
+}
+$headerActions = ob_get_clean();
 
-    <div class="card table-card mt-5" id="approvedHistoryCard">
-        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <div class="d-flex align-items-center gap-2">
-                <h5 class="mb-0"><i class="fas fa-history me-2 text-primary"></i>Approved History</h5>
-                <span class="badge bg-light text-dark border"><?php echo $total; ?> receipt(s)</span>
-            </div>
-            <a href="?<?php echo h(http_build_query($exportParams)); ?>"
-                class="btn btn-sm btn-outline-success rounded-pill px-3">
-                <i class="fas fa-download me-1"></i> Export CSV
-            </a>
-        </div>
+page_header('Payments', '', [
+    'subtitle' => $tab === 'history'
+        ? 'Review and export approved receipts.'
+        : 'Only approved payments affect these balances.',
+    'actions' => $headerActions,
+]);
+?>
 
-        <div class="table-toolbar">
-            <form method="GET" action="payments.php#approvedHistoryCard" id="historySearchForm" class="m-0">
-                <?php if ($payMethod !== ''): ?>
-                    <input type="hidden" name="pmethod" value="<?php echo h($payMethod); ?>">
-                <?php endif; ?>
-                <div class="smart-search-group">
-                    <select name="pscope" id="historySearchScope" class="smart-search-scope" aria-label="Search field">
-                        <option value="all" <?php echo selected($payScope, 'all'); ?>>All Fields</option>
-                        <option value="receipt" <?php echo selected($payScope, 'receipt'); ?>>Receipt #</option>
-                        <option value="tenant" <?php echo selected($payScope, 'tenant'); ?>>Tenant</option>
-                        <option value="property" <?php echo selected($payScope, 'property'); ?>>Property</option>
-                        <option value="ref" <?php echo selected($payScope, 'ref'); ?>>Ref Code</option>
-                    </select>
-                    <i class="fas fa-search smart-search-icon"></i>
-                    <input type="text" name="psearch" id="historySearchInput" class="smart-search-input"
-                        placeholder="Search approved receipts..." autocomplete="off"
-                        value="<?php echo h($paySearch); ?>">
-                    <button type="button" class="smart-search-clear <?php echo $paySearch === '' ? 'd-none' : ''; ?>"
-                        id="historySearchClear" title="Clear search" aria-label="Clear search">
-                        <i class="fas fa-times"></i>
-                    </button>
+<div class="container-fluid px-0">
+    <?php if ($tab === 'status'): ?>
+        <?php if (count($pendingReceipts) > 0): ?>
+            <div class="bento-panel mb-5 border-start border-4 border-warning">
+                <div class="bento-panel-head">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="rounded-circle bg-warning bg-opacity-10 d-flex align-items-center justify-content-center"
+                            style="width:32px;height:32px;">
+                            <i class="fas fa-clock text-warning"></i>
+                        </span>
+                        <h6 class="mb-0 fw-bold">Pending Approvals</h6>
+                        <span class="badge rounded-pill bg-danger"><?php echo count($pendingReceipts); ?> waiting</span>
+                    </div>
                 </div>
-            </form>
-
-            <div class="filter-chips">
-                <?php
-                $baseChipQuery = array_filter([
-                    'psearch' => $paySearch,
-                    'pscope' => $payScope !== 'all' ? $payScope : '',
-                ], fn($v) => $v !== '');
-                $allChipHref = 'payments.php' . ($baseChipQuery ? '?' . http_build_query($baseChipQuery) : '') . '#approvedHistoryCard';
-                ?>
-                <a href="<?php echo h($allChipHref); ?>"
-                    class="filter-chip text-decoration-none <?php echo $payMethod === '' ? 'active' : ''; ?>">
-                    All Methods
-                </a>
-                <?php foreach (payment_methods() as $m):
-                    $mQuery = array_merge($baseChipQuery, ['pmethod' => $m]);
-                    $mHref = 'payments.php?' . http_build_query($mQuery) . '#approvedHistoryCard';
-                    ?>
-                    <a href="<?php echo h($mHref); ?>"
-                        class="filter-chip text-decoration-none <?php echo $payMethod === $m ? 'active' : ''; ?>">
-                        <?php echo h($m); ?>
-                    </a>
-                <?php endforeach; ?>
-            </div>
-        </div>
-
-        <?php if ($paySearch !== '' || $payMethod !== ''):
-            $scopeLabels = ['all' => 'All', 'receipt' => 'Receipt #', 'tenant' => 'Tenant', 'property' => 'Property', 'ref' => 'Ref Code'];
-            $noSearchHref = 'payments.php' . ($payMethod !== '' ? '?pmethod=' . urlencode($payMethod) : '') . '#approvedHistoryCard';
-            $noMethodHref = 'payments.php' . ($baseChipQuery ? '?' . http_build_query($baseChipQuery) : '') . '#approvedHistoryCard';
-            ?>
-            <div class="active-filter-bar">
-                <span class="text-muted fw-semibold">Active:</span>
-                <?php if ($paySearch !== ''): ?>
-                    <span class="active-pill">
-                        <?php echo h($scopeLabels[$payScope]); ?>: "<?php echo h($paySearch); ?>"
-                        <a href="<?php echo h($noSearchHref); ?>" class="text-decoration-none text-reset fw-bold"
-                            aria-label="Remove search">&times;</a>
-                    </span>
-                <?php endif; ?>
-                <?php if ($payMethod !== ''): ?>
-                    <span class="active-pill">
-                        Method: <?php echo h($payMethod); ?>
-                        <a href="<?php echo h($noMethodHref); ?>" class="text-decoration-none text-reset fw-bold"
-                            aria-label="Remove method filter">&times;</a>
-                    </span>
-                <?php endif; ?>
-                <a href="payments.php#approvedHistoryCard"
-                    class="btn btn-link btn-sm text-decoration-none p-0 ms-auto">Clear all</a>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover mb-0">
+                        <thead>
+                            <tr>
+                                <th>Tenant</th>
+                                <th>Property</th>
+                                <th>Amount</th>
+                                <th>Date</th>
+                                <th class="text-end">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody class="align-middle">
+                            <?php foreach ($pendingReceipts as $pr): ?>
+                                <tr>
+                                    <td><?php echo h($pr['tenant_name']); ?></td>
+                                    <td><?php echo h($pr['property_name'] . ' - ' . $pr['unit_name']); ?></td>
+                                    <td class="fw-bold"><?php echo money($pr['total']); ?></td>
+                                    <td><?php echo fmt_date($pr['payment_date']); ?></td>
+                                    <td class="text-end">
+                                        <div class="d-flex gap-2 justify-content-end">
+                                            <button class="btn btn-success btn-sm rounded-pill px-3" data-bs-toggle="modal"
+                                                data-bs-target="#approveModal<?php echo $pr['id']; ?>">
+                                                <i class="fas fa-check me-1"></i> Approve
+                                            </button>
+                                            <button class="btn btn-danger btn-sm rounded-pill px-3" data-bs-toggle="modal"
+                                                data-bs-target="#declineModal<?php echo $pr['id']; ?>">
+                                                <i class="fas fa-times me-1"></i> Decline
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
             </div>
         <?php endif; ?>
 
-        <?php if (count($allPayments) === 0): ?>
-            <div class="card-body d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
-                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
-                    style="width:64px;height:64px;">
-                    <i class="fas fa-receipt text-primary fa-lg"></i>
+
+
+        <?php if (count($rentals) === 0): ?>
+            <div class="bento-panel">
+                <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+                    <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                        style="width:64px;height:64px;">
+                        <i class="fas fa-wallet text-primary fa-lg"></i>
+                    </div>
+                    <h6 class="fw-bold mb-1">No Rented Properties</h6>
+                    <p class="text-muted small mb-0">Rented units will appear here once a lease is active.</p>
                 </div>
-                <h6 class="fw-bold mb-1">
-                    <?php echo ($paySearch !== '' || $payMethod !== '') ? 'No Matching Receipts' : 'No Approved Payment History'; ?>
-                </h6>
-                <p class="text-muted small mb-3">
-                    <?php echo ($paySearch !== '' || $payMethod !== '') ? 'No approved receipts match your current search or method filter.' : 'Approved receipts will appear here once recorded.'; ?>
-                </p>
-                <?php if ($paySearch !== '' || $payMethod !== ''): ?>
-                    <a href="payments.php#approvedHistoryCard" class="btn btn-sm btn-outline-secondary">Reset Filters</a>
-                <?php endif; ?>
             </div>
         <?php else: ?>
-            <div class="table-responsive">
-                <table class="table table-hover mb-0">
-                    <thead>
-                        <tr>
-                            <th>Receipt</th>
-                            <th>Date & Time</th>
-                            <th>Tenant & Property</th>
-                            <th>Covers</th>
-                            <th>Total Paid</th>
-                            <th>Method</th>
-                            <th class="text-end">Action</th>
-                        </tr>
-                    </thead>
-                    <tbody class="align-middle">
-                        <?php foreach ($allPayments as $p): ?>
+
+            <?php
+            $rentalTotal = count($rentals);
+            $overdueCount = 0;
+            $uptodateCount = 0;
+            $advanceCount = 0;
+            foreach ($rentals as $r) {
+                $st = rental_status($r['arrears'], $today);
+                if ($st === 'Overdue')
+                    $overdueCount++;
+                elseif ($st === 'Paid in Advance')
+                    $advanceCount++;
+                else
+                    $uptodateCount++;
+            }
+            ?>
+
+            <div class="bento-panel">
+                <div class="bento-panel-head">
+                    <div class="d-flex align-items-center gap-2">
+                        <h6 class="mb-0 fw-bold"><i class="fas fa-wallet me-2 text-primary"></i>Payment Status</h6>
+                        <span class="badge rounded-pill bg-primary bg-opacity-10 text-primary" id="statusResultCount">Showing
+                            <?php echo $rentalTotal; ?> of <?php echo $rentalTotal; ?> unit(s)</span>
+                    </div>
+                </div>
+
+                <div class="table-toolbar no-print">
+                    <form id="statusSearchForm" class="m-0">
+                        <div class="smart-search-group">
+                            <select id="statusSearchScope" class="smart-search-scope" aria-label="Search field">
+                                <option value="all">All Fields</option>
+                                <option value="property">Property</option>
+                                <option value="unit">Unit</option>
+                                <option value="tenant">Tenant</option>
+                            </select>
+                            <i class="fas fa-search smart-search-icon"></i>
+                            <input type="text" id="statusSearchInput" class="smart-search-input"
+                                placeholder="Search property, unit or tenant..." autocomplete="off">
+                            <kbd class="smart-search-kbd" id="statusSearchKbd" title="Press / to search">/</kbd>
+                            <button type="button" class="smart-search-clear d-none" id="statusSearchClear" title="Clear search"
+                                aria-label="Clear search">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                    </form>
+
+                    <div class="filter-chips" id="statusFilterChips">
+                        <button type="button" class="filter-chip active" data-chip="all">
+                            All <span class="filter-chip-count"><?php echo $rentalTotal; ?></span>
+                        </button>
+                        <button type="button" class="filter-chip" data-chip="Overdue">
+                            Overdue <span class="filter-chip-count"><?php echo $overdueCount; ?></span>
+                        </button>
+                        <button type="button" class="filter-chip" data-chip="Up to date">
+                            Up to date <span class="filter-chip-count"><?php echo $uptodateCount; ?></span>
+                        </button>
+                        <button type="button" class="filter-chip" data-chip="Paid in Advance">
+                            Paid in Advance <span class="filter-chip-count"><?php echo $advanceCount; ?></span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="active-filter-bar d-none" id="statusActiveFilterBar"></div>
+
+                <div class="table-responsive" id="statusTableWrap">
+                    <table class="table table-hover mb-0" id="statusTable">
+                        <thead>
                             <tr>
-                                <td><span class="receipt-no"><?php echo receipt_no($p['receipt_id']); ?></span></td>
-                                <td class="small"><?php echo date('d M Y, H:i', strtotime($p['created_at'])); ?></td>
-                                <td>
-                                    <div class="fw-semibold"><?php echo h($p['tenant_name'] ?? 'Unknown'); ?></div>
-                                    <div class="small text-muted">
-                                        <?php echo h(trim($p['property_name'] . ' ' . $p['unit_name'])); ?>
-                                        <?php if (!empty($p['reference_code'])): ?>
-                                            &bull; <span class="font-monospace"><?php echo h($p['reference_code']); ?></span>
-                                        <?php endif; ?>
-                                    </div>
-                                </td>
-                                <td><?php echo fmt_date($p['from_due']); ?> &rarr; <?php echo fmt_date($p['to_due']); ?></td>
-                                <td class="fw-bold"><?php echo money($p['total_paid']); ?></td>
-                                <td><?php echo h($p['payment_method']); ?></td>
-                                <td class="text-end">
-                                    <a href="receipt.php?id=<?php echo (int) $p['receipt_id']; ?>" target="_blank"
-                                        class="btn-icon btn-icon-primary" data-bs-toggle="tooltip" data-bs-placement="top"
-                                        title="Print Receipt" aria-label="Print Receipt">
-                                        <i class="fas fa-print"></i>
-                                    </a>
-                                </td>
+                                <th>Property & Unit</th>
+                                <th>Tenant</th>
+                                <th class="d-none-mobile">Rent</th>
+                                <th class="d-none-mobile">Next Due</th>
+                                <th>Balance</th>
+                                <th class="d-none-mobile">Total Owed</th>
+                                <th>Status</th>
+                                <th class="text-end">Action</th>
                             </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
+                        </thead>
+                        <tbody class="align-middle">
+                            <?php foreach ($rentals as $r):
+                                $a = $r['arrears'];
+                                $st = rental_status($a, $today);
+                                ?>
+                                <tr data-property="<?php echo h($r['property_name']); ?>"
+                                    data-unit="<?php echo h($r['unit_name']); ?>" data-tenant="<?php echo h($r['tenant_name']); ?>"
+                                    data-status="<?php echo h($st); ?>">
+                                    <td>
+                                        <div class="fw-bold" data-hl="property"><?php echo h($r['property_name']); ?></div>
+                                        <div class="small text-muted" data-hl="unit"><?php echo h($r['unit_name']); ?></div>
+                                    </td>
+                                    <td data-hl="tenant"><?php echo h($r['tenant_name']); ?></td>
+                                    <td class="d-none-mobile"><?php echo money($a['current_rent']); ?></td>
+                                    <td class="d-none-mobile"><?php echo fmt_date($a['next_due']); ?></td>
+                                    <td>
+                                        <?php if ($a['current_balance'] < -0.004): ?>
+                                            <span class="balance-credit">Credit: <?php echo money(abs($a['current_balance'])); ?></span>
+                                        <?php elseif ($a['current_balance'] > 0.004): ?>
+                                            <span class="balance-debt"><?php echo money($a['current_balance']); ?></span>
+                                        <?php else: ?>
+                                            <span class="balance-clear">Clear</span>
+                                        <?php endif; ?>
+                                        <div class="small text-muted"><?php echo date('M Y', strtotime($a['next_due'])); ?></div>
+                                    </td>
+                                    <td class="d-none-mobile">
+                                        <?php if ($a['owed'] < -0.004): ?>
+                                            <span class="balance-credit">Credit: <?php echo money(abs($a['owed'])); ?></span>
+                                        <?php elseif ($a['owed'] > 0.004): ?>
+                                            <span class="balance-debt"><?php echo money($a['owed']); ?></span>
+                                        <?php else: ?>
+                                            <span class="balance-clear">Clear</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td><?php echo status_badge($st); ?></td>
+                                    <td class="text-end">
+                                        <span data-bs-toggle="tooltip" data-bs-placement="top" title="Record Payment">
+                                            <button type="button" class="btn-icon btn-icon-primary" data-bs-toggle="modal"
+                                                data-bs-target="#paymentModal<?php echo (int) $r['id']; ?>"
+                                                aria-label="Record Payment">
+                                                <i class="fas fa-receipt"></i>
+                                            </button>
+                                        </span>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
+                    id="statusLiveEmptyState">
+                    <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                        style="width:64px;height:64px;">
+                        <i class="fas fa-search text-primary fa-lg"></i>
+                    </div>
+                    <h6 class="fw-bold mb-1">No Matching Units</h6>
+                    <p class="text-muted small mb-3">No rentals match your active search or status filter.</p>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="statusLiveResetBtn">Clear
+                        Filters</button>
+                </div>
             </div>
-            <?php if ($pg['pages'] > 1): ?>
-                <div class="px-3 pt-3">
-                    <?php echo pagination_html($pg); ?>
+        <?php endif; ?>
+    <?php endif; // $tab === 'status' ?>
+
+    <?php if ($tab === 'history'): ?>
+        <div class="bento-panel" id="approvedHistoryCard">
+            <div class="bento-panel-head">
+                <div class="d-flex align-items-center gap-2">
+                    <h6 class="mb-0 fw-bold"><i class="fas fa-history me-2 text-primary"></i>Approved History</h6>
+                    <span class="badge rounded-pill bg-primary bg-opacity-10 text-primary"><?php echo $total; ?>
+                        receipt(s)</span>
+                </div>
+            </div>
+
+            <div class="table-toolbar no-print">
+                <form method="GET" action="payments.php#approvedHistoryCard" id="historySearchForm" class="m-0">
+                    <input type="hidden" name="tab" value="history">
+                    <?php if ($payMethod !== ''): ?>
+                        <input type="hidden" name="pmethod" value="<?php echo h($payMethod); ?>">
+                    <?php endif; ?>
+                    <div class="smart-search-group">
+                        <select name="pscope" id="historySearchScope" class="smart-search-scope" aria-label="Search field">
+                            <option value="all" <?php echo selected($payScope, 'all'); ?>>All Fields</option>
+                            <option value="receipt" <?php echo selected($payScope, 'receipt'); ?>>Receipt #</option>
+                            <option value="tenant" <?php echo selected($payScope, 'tenant'); ?>>Tenant</option>
+                            <option value="property" <?php echo selected($payScope, 'property'); ?>>Property</option>
+                            <option value="ref" <?php echo selected($payScope, 'ref'); ?>>Ref Code</option>
+                        </select>
+                        <i class="fas fa-search smart-search-icon"></i>
+                        <input type="text" name="psearch" id="historySearchInput" class="smart-search-input"
+                            placeholder="Search approved receipts..." autocomplete="off"
+                            value="<?php echo h($paySearch); ?>">
+                        <button type="button" class="smart-search-clear <?php echo $paySearch === '' ? 'd-none' : ''; ?>"
+                            id="historySearchClear" title="Clear search" aria-label="Clear search">
+                            <i class="fas fa-times"></i>
+                        </button>
+                    </div>
+                </form>
+
+                <div class="filter-chips">
+                    <?php
+                    $baseChipQuery = array_filter([
+                        'tab' => 'history',
+                        'psearch' => $paySearch,
+                        'pscope' => $payScope !== 'all' ? $payScope : '',
+                    ], fn($v) => $v !== '');
+                    $allChipHref = 'payments.php?' . http_build_query($baseChipQuery) . '#approvedHistoryCard';
+                    ?>
+                    <a href="<?php echo h($allChipHref); ?>"
+                        class="filter-chip text-decoration-none <?php echo $payMethod === '' ? 'active' : ''; ?>">
+                        All Methods
+                    </a>
+                    <?php foreach (payment_methods() as $m):
+                        $mQuery = array_merge($baseChipQuery, ['pmethod' => $m]);
+                        $mHref = 'payments.php?' . http_build_query($mQuery) . '#approvedHistoryCard';
+                        ?>
+                        <a href="<?php echo h($mHref); ?>"
+                            class="filter-chip text-decoration-none <?php echo $payMethod === $m ? 'active' : ''; ?>">
+                            <?php echo h($m); ?>
+                        </a>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+
+            <?php if ($paySearch !== '' || $payMethod !== ''):
+                $scopeLabels = ['all' => 'All', 'receipt' => 'Receipt #', 'tenant' => 'Tenant', 'property' => 'Property', 'ref' => 'Ref Code'];
+                $noSearchParams = array_filter(['tab' => 'history', 'pmethod' => $payMethod], fn($v) => $v !== '');
+                $noSearchHref = 'payments.php?' . http_build_query($noSearchParams) . '#approvedHistoryCard';
+                $noMethodHref = 'payments.php' . ($baseChipQuery ? '?' . http_build_query($baseChipQuery) : '') . '#approvedHistoryCard';
+                ?>
+                <div class="active-filter-bar">
+                    <span class="text-muted fw-semibold">Active:</span>
+                    <?php if ($paySearch !== ''): ?>
+                        <span class="active-pill">
+                            <?php echo h($scopeLabels[$payScope]); ?>: "<?php echo h($paySearch); ?>"
+                            <a href="<?php echo h($noSearchHref); ?>" class="text-decoration-none text-reset fw-bold"
+                                aria-label="Remove search">&times;</a>
+                        </span>
+                    <?php endif; ?>
+                    <?php if ($payMethod !== ''): ?>
+                        <span class="active-pill">
+                            Method: <?php echo h($payMethod); ?>
+                            <a href="<?php echo h($noMethodHref); ?>" class="text-decoration-none text-reset fw-bold"
+                                aria-label="Remove method filter">&times;</a>
+                        </span>
+                    <?php endif; ?>
+                    <a href="payments.php?tab=history#approvedHistoryCard"
+                        class="btn btn-link btn-sm text-decoration-none p-0 ms-auto">Clear all</a>
                 </div>
             <?php endif; ?>
-        <?php endif; ?>
-    </div>
 
-    <?php foreach ($rentals as $r):
-        $pid = (int) $r['id'];
-        $a = $r['arrears']; ?>
-        <div class="modal fade" id="paymentModal<?php echo $pid; ?>" tabindex="-1" aria-hidden="true">
-            <div class="modal-dialog modal-lg">
-                <div class="modal-content">
-                    <div class="modal-header">
-                        <h5 class="modal-title fw-bold"><i
-                                class="fas fa-receipt me-2 text-primary"></i><?php echo h($r['property_name'] . ' - ' . $r['unit_name']); ?>
-                        </h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            <?php if (count($allPayments) === 0): ?>
+                <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+                    <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                        style="width:64px;height:64px;">
+                        <i class="fas fa-receipt text-primary fa-lg"></i>
                     </div>
-                    <div class="modal-body">
-                        <?php echo render_modal_flash('paymentModal' . $pid); ?>
-                        <div class="alert alert-info small mb-4 border-0 rounded-3">
-                            <i class="fas fa-circle-info me-2"></i>Tenant:
-                            <strong><?php echo h($r['tenant_name']); ?></strong>
-                            &bull; Current balance (<?php echo date('M Y', strtotime($a['next_due'])); ?>):
-                            <strong class="<?php echo $a['current_balance'] > 0.004 ? 'text-danger' : 'text-success'; ?>">
-                                <?php echo money($a['current_balance']); ?>
-                            </strong>
-                        </div>
-                        <form method="POST" action="payments.php">
-                            <?php echo csrf_field(); ?>
-                            <input type="hidden" name="property_id" value="<?php echo $pid; ?>">
+                    <h6 class="fw-bold mb-1">
+                        <?php echo ($paySearch !== '' || $payMethod !== '') ? 'No Matching Receipts' : 'No Approved Payment History'; ?>
+                    </h6>
+                    <p class="text-muted small mb-3">
+                        <?php echo ($paySearch !== '' || $payMethod !== '') ? 'No approved receipts match your current search or method filter.' : 'Approved receipts will appear here once recorded.'; ?>
+                    </p>
+                    <?php if ($paySearch !== '' || $payMethod !== ''): ?>
+                        <a href="payments.php?tab=history#approvedHistoryCard" class="btn btn-sm btn-outline-secondary">Reset
+                            Filters</a>
+                    <?php endif; ?>
+                </div>
+            <?php else: ?>
+                <div class="table-responsive">
+                    <table class="table table-hover mb-0">
+                        <thead>
+                            <tr>
+                                <th>Receipt</th>
+                                <th>Date & Time</th>
+                                <th>Tenant & Property</th>
+                                <th>Covers</th>
+                                <th>Total Paid</th>
+                                <th>Method</th>
+                                <th class="text-end">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody class="align-middle">
+                            <?php foreach ($allPayments as $p): ?>
+                                <tr>
+                                    <td><span class="receipt-no"><?php echo receipt_no($p['receipt_id']); ?></span></td>
+                                    <td class="small"><?php echo date('d M Y, H:i', strtotime($p['created_at'])); ?></td>
+                                    <td>
+                                        <div class="fw-semibold"><?php echo h($p['tenant_name'] ?? 'Unknown'); ?></div>
+                                        <div class="small text-muted">
+                                            <?php echo h(trim($p['property_name'] . ' ' . $p['unit_name'])); ?>
+                                            <?php if (!empty($p['reference_code'])): ?>
+                                                &bull; <span class="font-monospace"><?php echo h($p['reference_code']); ?></span>
+                                            <?php endif; ?>
+                                        </div>
+                                    </td>
+                                    <td><?php echo fmt_date($p['from_due']); ?> &rarr; <?php echo fmt_date($p['to_due']); ?>
+                                    </td>
+                                    <td class="fw-bold"><?php echo money($p['total_paid']); ?></td>
+                                    <td><?php echo h($p['payment_method']); ?></td>
+                                    <td class="text-end">
+                                        <a href="receipt.php?id=<?php echo (int) $p['receipt_id']; ?>" target="_blank"
+                                            class="btn-icon btn-icon-primary" data-bs-toggle="tooltip" data-bs-placement="top"
+                                            title="Print Receipt" aria-label="Print Receipt">
+                                            <i class="fas fa-print"></i>
+                                        </a>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+                <?php if ($pg['pages'] > 1): ?>
+                    <div class="px-3 pt-3">
+                        <?php echo pagination_html($pg); ?>
+                    </div>
+                <?php endif; ?>
+            <?php endif; ?>
+        </div>
+    <?php endif; // $tab === 'history' ?>
 
-                            <div class="reg-section-label"><i class="fas fa-money-bill-wave"></i> Payment Details</div>
-                            <div class="row g-3 mb-2">
-                                <div class="col-md-6">
-                                    <label for="pay_amount_<?php echo $pid; ?>" class="form-label">Amount to Pay</label>
-                                    <div class="input-group">
-                                        <span class="input-group-text">Kshs</span>
-                                        <input type="number" id="pay_amount_<?php echo $pid; ?>" class="form-control"
-                                            name="payment_amount" step="0.01" min="0.01" required placeholder="0.00">
+    <?php if ($tab === 'status'): ?>
+        <?php foreach ($rentals as $r):
+            $pid = (int) $r['id'];
+            $a = $r['arrears']; ?>
+            <div class="modal fade" id="paymentModal<?php echo $pid; ?>" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-lg">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <h5 class="modal-title fw-bold"><i
+                                    class="fas fa-receipt me-2 text-primary"></i><?php echo h($r['property_name'] . ' - ' . $r['unit_name']); ?>
+                            </h5>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                        </div>
+                        <div class="modal-body">
+                            <?php echo render_modal_flash('paymentModal' . $pid); ?>
+                            <div class="alert alert-info small mb-4 border-0 rounded-3">
+                                <i class="fas fa-circle-info me-2"></i>Tenant:
+                                <strong><?php echo h($r['tenant_name']); ?></strong>
+                                &bull; Current balance (<?php echo date('M Y', strtotime($a['next_due'])); ?>):
+                                <strong class="<?php echo $a['current_balance'] > 0.004 ? 'text-danger' : 'text-success'; ?>">
+                                    <?php echo money($a['current_balance']); ?>
+                                </strong>
+                            </div>
+                            <form method="POST" action="payments.php">
+                                <?php echo csrf_field(); ?>
+                                <input type="hidden" name="property_id" value="<?php echo $pid; ?>">
+
+                                <div class="reg-section-label"><i class="fas fa-money-bill-wave"></i> Payment Details</div>
+                                <div class="row g-3 mb-2">
+                                    <div class="col-md-6">
+                                        <label for="pay_amount_<?php echo $pid; ?>" class="form-label">Amount to Pay</label>
+                                        <div class="input-group">
+                                            <span class="input-group-text">Kshs</span>
+                                            <input type="number" id="pay_amount_<?php echo $pid; ?>" class="form-control"
+                                                name="payment_amount" step="0.01" min="0.01" required placeholder="0.00">
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label for="pay_date_<?php echo $pid; ?>" class="form-label">Payment Date</label>
+                                        <input type="date" id="pay_date_<?php echo $pid; ?>" class="form-control"
+                                            name="payment_date" value="<?php echo $today; ?>" max="<?php echo $today; ?>"
+                                            required>
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label for="pay_method_<?php echo $pid; ?>" class="form-label">Method</label>
+                                        <select id="pay_method_<?php echo $pid; ?>" class="form-select" name="payment_method">
+                                            <?php foreach (payment_methods() as $m): ?>
+                                                <option value="<?php echo h($m); ?>"><?php echo h($m); ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-4" id="pay_ref_wrap_<?php echo $pid; ?>" style="display: none;">
+                                        <label for="pay_ref_<?php echo $pid; ?>" class="form-label">Trans. Code</label>
+                                        <input type="text" id="pay_ref_<?php echo $pid; ?>" class="form-control"
+                                            name="reference_code" placeholder="SJK...">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label for="pay_tax_<?php echo $pid; ?>" class="form-label">Tax Rate (%)</label>
+                                        <input type="number" id="pay_tax_<?php echo $pid; ?>" class="form-control"
+                                            name="tax_rate" value="<?php echo h(DEFAULT_TAX_RATE); ?>" min="0" max="100"
+                                            step="0.01" required>
+                                    </div>
+                                    <div class="col-12">
+                                        <label for="pay_remarks_<?php echo $pid; ?>" class="form-label">Remarks</label>
+                                        <input type="text" id="pay_remarks_<?php echo $pid; ?>" class="form-control"
+                                            name="remarks" placeholder="Optional">
                                     </div>
                                 </div>
-                                <div class="col-md-6">
-                                    <label for="pay_date_<?php echo $pid; ?>" class="form-label">Payment Date</label>
-                                    <input type="date" id="pay_date_<?php echo $pid; ?>" class="form-control"
-                                        name="payment_date" value="<?php echo $today; ?>" max="<?php echo $today; ?>"
-                                        required>
-                                </div>
-                                <div class="col-md-4">
-                                    <label for="pay_method_<?php echo $pid; ?>" class="form-label">Method</label>
-                                    <select id="pay_method_<?php echo $pid; ?>" class="form-select" name="payment_method">
-                                        <?php foreach (payment_methods() as $m): ?>
-                                            <option value="<?php echo h($m); ?>"><?php echo h($m); ?></option>
-                                        <?php endforeach; ?>
-                                    </select>
-                                </div>
-                                <div class="col-md-4" id="pay_ref_wrap_<?php echo $pid; ?>" style="display: none;">
-                                    <label for="pay_ref_<?php echo $pid; ?>" class="form-label">Trans. Code</label>
-                                    <input type="text" id="pay_ref_<?php echo $pid; ?>" class="form-control"
-                                        name="reference_code" placeholder="SJK...">
-                                </div>
-                                <div class="col-md-4">
-                                    <label for="pay_tax_<?php echo $pid; ?>" class="form-label">Tax Rate (%)</label>
-                                    <input type="number" id="pay_tax_<?php echo $pid; ?>" class="form-control"
-                                        name="tax_rate" value="<?php echo h(DEFAULT_TAX_RATE); ?>" min="0" max="100"
-                                        step="0.01" required>
-                                </div>
-                                <div class="col-12">
-                                    <label for="pay_remarks_<?php echo $pid; ?>" class="form-label">Remarks</label>
-                                    <input type="text" id="pay_remarks_<?php echo $pid; ?>" class="form-control"
-                                        name="remarks" placeholder="Optional">
-                                </div>
+
+                                <button type="submit" name="make_payment" class="btn btn-primary w-100 py-2 fw-bold mt-3">
+                                    <i class="fas fa-check-circle me-2"></i>Submit Payment
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        <?php endforeach; ?>
+
+        <?php foreach ($pendingReceipts as $pr): ?>
+            <div class="modal fade" id="approveModal<?php echo (int) $pr['id']; ?>" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog">
+                    <div class="modal-content">
+                        <div class="modal-header bg-success text-white">
+                            <h5 class="modal-title fw-bold">Approve Payment</h5>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                        </div>
+
+                        <form method="POST" action="payments.php">
+                            <?php echo csrf_field(); ?>
+                            <input type="hidden" name="receipt_id" value="<?php echo (int) $pr['id']; ?>">
+
+                            <div class="modal-body">
+                                Approve the payment of
+                                <strong>
+                                    <?php echo money($pr['total']); ?>
+                                </strong>
+                                from <strong>
+                                    <?php echo h($pr['tenant_name']); ?>
+                                </strong>?
                             </div>
 
-                            <button type="submit" name="make_payment" class="btn btn-primary w-100 py-2 fw-bold mt-3">
-                                <i class="fas fa-check-circle me-2"></i>Submit Payment
-                            </button>
+                            <div class="modal-footer border-0">
+                                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                                <button type="submit" name="approve_payment" class="btn btn-success">
+                                    <i class="fas fa-check me-1"></i> Approve Payment
+                                </button>
+                            </div>
                         </form>
                     </div>
                 </div>
             </div>
-        </div>
-    <?php endforeach; ?>
+        <?php endforeach; ?>
 
-    <?php foreach ($pendingReceipts as $pr): ?>
-        <div class="modal fade" id="approveModal<?php echo (int) $pr['id']; ?>" tabindex="-1" aria-hidden="true">
-            <div class="modal-dialog">
-                <div class="modal-content">
-                    <div class="modal-header bg-success text-white">
-                        <h5 class="modal-title fw-bold">Approve Payment</h5>
-                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        <?php foreach ($pendingReceipts as $pr): ?>
+            <div class="modal fade" id="declineModal<?php echo $pr['id']; ?>" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog">
+                    <div class="modal-content">
+                        <div class="modal-header bg-danger text-white">
+                            <h5 class="modal-title fw-bold">Decline Payment</h5>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                        </div>
+                        <form method="POST" action="payments.php">
+                            <?php echo csrf_field(); ?>
+                            <input type="hidden" name="receipt_id" value="<?php echo $pr['id']; ?>">
+                            <div class="modal-body">
+                                <div class="alert alert-warning small mb-3">
+                                    You are about to decline a payment from <strong>
+                                        <?php echo h($pr['tenant_name']); ?>
+                                    </strong>.
+                                    Please provide a reason so the tenant knows why.
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label fw-bold">Reason for Declining</label>
+                                    <textarea name="decline_reason" class="form-control" rows="4" required
+                                        placeholder="e.g. Image of receipt is blurry, Wrong amount sent, etc."></textarea>
+                                </div>
+                            </div>
+                            <div class="modal-footer border-0">
+                                <button type="submit" name="decline_payment"
+                                    class="btn btn-danger rounded-pill px-4 fw-bold">Confirm Decline</button>
+                            </div>
+                        </form>
                     </div>
-
-                    <form method="POST" action="payments.php">
-                        <?php echo csrf_field(); ?>
-                        <input type="hidden" name="receipt_id" value="<?php echo (int) $pr['id']; ?>">
-
-                        <div class="modal-body">
-                            Approve the payment of
-                            <strong>
-                                <?php echo money($pr['total']); ?>
-                            </strong>
-                            from <strong>
-                                <?php echo h($pr['tenant_name']); ?>
-                            </strong>?
-                        </div>
-
-                        <div class="modal-footer border-0">
-                            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
-                            <button type="submit" name="approve_payment" class="btn btn-success">
-                                <i class="fas fa-check me-1"></i> Approve Payment
-                            </button>
-                        </div>
-                    </form>
                 </div>
             </div>
-        </div>
-    <?php endforeach; ?>
-
-    <?php foreach ($pendingReceipts as $pr): ?>
-        <div class="modal fade" id="declineModal<?php echo $pr['id']; ?>" tabindex="-1" aria-hidden="true">
-            <div class="modal-dialog">
-                <div class="modal-content">
-                    <div class="modal-header bg-danger text-white">
-                        <h5 class="modal-title fw-bold">Decline Payment</h5>
-                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-                    </div>
-                    <form method="POST" action="payments.php">
-                        <?php echo csrf_field(); ?>
-                        <input type="hidden" name="receipt_id" value="<?php echo $pr['id']; ?>">
-                        <div class="modal-body">
-                            <div class="alert alert-warning small mb-3">
-                                You are about to decline a payment from <strong>
-                                    <?php echo h($pr['tenant_name']); ?>
-                                </strong>.
-                                Please provide a reason so the tenant knows why.
-                            </div>
-                            <div class="mb-3">
-                                <label class="form-label fw-bold">Reason for Declining</label>
-                                <textarea name="decline_reason" class="form-control" rows="4" required
-                                    placeholder="e.g. Image of receipt is blurry, Wrong amount sent, etc."></textarea>
-                            </div>
-                        </div>
-                        <div class="modal-footer border-0">
-                            <button type="button" class="btn btn-light rounded-pill px-4"
-                                data-bs-dismiss="modal">Cancel</button>
-                            <button type="submit" name="decline_payment"
-                                class="btn btn-danger rounded-pill px-4 fw-bold">Confirm Decline</button>
-                        </div>
-                    </form>
-                </div>
-            </div>
-        </div>
-    <?php endforeach; ?>
+        <?php endforeach; ?>
+    <?php endif; // $tab === 'status' ?>
 
 </div>
 

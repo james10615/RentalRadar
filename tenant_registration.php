@@ -70,7 +70,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['reset_tenant_password
         }
         db_exec("UPDATE users SET password = ?, must_change_password = 1 WHERE id_number = ?", 'ss', [password_hash($temp, PASSWORD_DEFAULT), $id]);
         db_exec("DELETE FROM login_attempts WHERE id_number = ?", 's', [$id]);
-        // Sticky toast: stays until the admin closes it, so the temporary password can be copied.
         flash('warning', 'Temporary password for ' . h($tenant['first_name'] . ' ' . $tenant['surname']) . ': ' . h($temp), 'general', true);
     } else {
         flash('warning', 'Tenant not found.');
@@ -162,28 +161,32 @@ $tenants = db_all(
 
 $inactiveCount = (int) db_value("SELECT COUNT(*) FROM users WHERE role = 'tenant' AND is_active = 0");
 
+ob_start(); ?>
+<nav class="report-seg-tabs no-print" aria-label="Tenant Views">
+    <a href="tenant_registration.php?tab=active"
+        class="report-seg-btn <?php echo $tab === 'active' ? 'active' : ''; ?>">
+        <i class="fas fa-user-check"></i><span>Active</span>
+    </a>
+    <a href="tenant_registration.php?tab=inactive"
+        class="report-seg-btn <?php echo $tab === 'inactive' ? 'active' : ''; ?>">
+        <i
+            class="fas fa-user-slash"></i><span>Deactivated<?php echo $inactiveCount > 0 ? ' (' . $inactiveCount . ')' : ''; ?></span>
+    </a>
+</nav>
+<button type="button" class="btn tax-header-control tax-header-btn-primary no-print" data-bs-toggle="modal"
+    data-bs-target="#registerTenantModal">
+    <i class="fas fa-plus"></i><span>Add New Tenant</span>
+</button>
+<?php
+$headerActions = ob_get_clean();
 
 page_header('Tenant Directory', '', [
     'subtitle' => 'Manage your registered tenants and their account details.',
-    'actions' => '<button type="button" class="btn btn-primary btn-add" data-bs-toggle="modal" data-bs-target="#registerTenantModal">'
-        . '<i class="fas fa-plus me-2"></i>Add New Tenant</button>',
+    'actions' => $headerActions,
 ]);
 ?>
 
 <div class="container-fluid px-0">
-    <ul class="nav nav-tabs mb-4" id="tenantTabs">
-        <li class="nav-item">
-            <a class="nav-link <?php echo $tab === 'active' ? 'active' : ''; ?>"
-                href="tenant_registration.php?tab=active">Active Tenants</a>
-        </li>
-        <li class="nav-item">
-            <a class="nav-link <?php echo $tab === 'inactive' ? 'active' : ''; ?>"
-                href="tenant_registration.php?tab=inactive">
-                Deactivated<?php echo $inactiveCount > 0 ? ' (' . $inactiveCount . ')' : ''; ?>
-            </a>
-        </li>
-    </ul>
-
     <?php
     $totalCount = count($tenants);
     $unassignedCount = 0;
@@ -201,17 +204,17 @@ page_header('Tenant Directory', '', [
     }
     ?>
 
-    <div class="card table-card">
-        <div class="card-header d-flex justify-content-between align-items-center">
-            <h5 class="mb-0"><i class="fas fa-users me-2 text-primary"></i>Registered Tenants</h5>
-            <span class="text-muted small" id="tenantResultCount">Showing
-                <?php echo $totalCount; ?> of
-                <?php echo $totalCount; ?> tenant(s)
-            </span>
+    <div class="bento-panel p-0 overflow-hidden">
+        <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <h6 class="mb-0 fw-bold"><i class="fas fa-users me-2 text-primary"></i>Registered Tenants</h6>
+                <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill"
+                    id="tenantResultCount"><?php echo $totalCount; ?> tenant(s)</span>
+            </div>
         </div>
 
         <?php if (!empty($tenants)): ?>
-            <div class="table-toolbar">
+            <div class="table-toolbar no-print">
                 <form method="GET" action="tenant_registration.php" id="tenantSearchForm" class="m-0">
                     <input type="hidden" name="tab" value="<?php echo h($tab); ?>">
                     <div class="smart-search-group">
@@ -259,14 +262,14 @@ page_header('Tenant Directory', '', [
                 <?php endif; ?>
             </div>
 
-            <div class="active-filter-bar d-none" id="activeFilterBar"></div>
+            <div class="active-filter-bar d-none no-print" id="activeFilterBar"></div>
         <?php endif; ?>
 
         <?php if (empty($tenants)): ?>
-            <div class="card-body d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+            <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
                 <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
-                    style="width:64px;height:64px;">
-                    <i class="fas <?php echo $tab === 'inactive' ? 'fa-user-slash' : 'fa-users'; ?> text-primary fa-lg"></i>
+                    style="width:56px;height:56px;">
+                    <i class="fas <?php echo $tab === 'inactive' ? 'fa-user-slash' : 'fa-users'; ?> text-primary"></i>
                 </div>
                 <?php if ($search !== ''): ?>
                     <h6 class="fw-bold mb-1">No Matching Tenants</h6>
@@ -376,11 +379,11 @@ page_header('Tenant Directory', '', [
                 </table>
             </div>
 
-            <div class="card-body d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
+            <div class="d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
                 id="liveEmptyState">
                 <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
-                    style="width:64px;height:64px;">
-                    <i class="fas fa-search text-primary fa-lg"></i>
+                    style="width:52px;height:52px;">
+                    <i class="fas fa-search text-primary"></i>
                 </div>
                 <h6 class="fw-bold mb-1">No Matching Tenants</h6>
                 <p class="text-muted small mb-3">No tenants match your active search or filter criteria.</p>
@@ -572,8 +575,6 @@ page_header('Tenant Directory', '', [
             </div>
         </div>
     </div>
-
-
 </div>
 
 <?php

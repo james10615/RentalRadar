@@ -80,25 +80,30 @@ foreach ($leases_data as $row) {
     $leases[] = $row;
 }
 
+$currentTab = ($_GET['tab'] ?? 'active') === 'ended' ? 'ended' : 'active';
+
+ob_start(); ?>
+<nav class="report-seg-tabs no-print" aria-label="Lease Views">
+    <a href="leases.php?tab=active" class="report-seg-btn <?php echo $currentTab === 'active' ? 'active' : ''; ?>">
+        <i class="fas fa-circle-check"></i><span>Active</span>
+    </a>
+    <a href="leases.php?tab=ended" class="report-seg-btn <?php echo $currentTab === 'ended' ? 'active' : ''; ?>">
+        <i class="fas fa-box-archive"></i><span>Ended</span>
+    </a>
+</nav>
+<a href="rent_out.php" class="btn tax-header-control tax-header-btn-primary no-print">
+    <i class="fas fa-file-signature"></i><span>Rent Out Property</span>
+</a>
+<?php
+$headerActions = ob_get_clean();
+
 page_header('Lease Agreements', '', [
     'subtitle' => 'Monitor active tenancies, payment progress, and lease expirations.',
-    'actions' => '<a href="rent_out.php" class="btn btn-primary">'
-        . '<i class="fas fa-file-signature me-2"></i>Rent Out Property</a>',
+    'actions' => $headerActions,
 ]);
 ?>
 
 <div class="container-fluid px-0">
-    <ul class="nav nav-tabs mb-4" id="leaseTabs">
-        <li class="nav-item">
-            <a class="nav-link <?php echo ($_GET['tab'] ?? 'active') === 'active' ? 'active' : ''; ?>"
-                href="leases.php?tab=active">Active Leases</a>
-        </li>
-        <li class="nav-item">
-            <a class="nav-link <?php echo ($_GET['tab'] ?? '') === 'ended' ? 'active' : ''; ?>"
-                href="leases.php?tab=ended">Ended Leases</a>
-        </li>
-    </ul>
-
     <?php
     $tab = ($_GET['tab'] ?? 'active') === 'ended' ? 'Ended' : 'Active';
     $visible = array_filter($leases, function ($l) use ($tab) {
@@ -107,9 +112,13 @@ page_header('Lease Agreements', '', [
     ?>
 
     <?php if (count($visible) === 0): ?>
-        <div class="text-center py-5">
-            <i class="fas fa-folder-open fa-3x text-muted mb-3 d-block"></i>
-            <p class="text-muted">No <?php echo strtolower($tab); ?> leases found.</p>
+        <div class="bento-panel d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+            <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                style="width:56px;height:56px;">
+                <i class="fas fa-folder-open text-primary"></i>
+            </div>
+            <h6 class="fw-bold mb-1">No <?php echo $tab; ?> Leases</h6>
+            <p class="text-muted small mb-0">No <?php echo strtolower($tab); ?> leases found.</p>
         </div>
     <?php else: ?>
         <?php
@@ -132,14 +141,16 @@ page_header('Lease Agreements', '', [
             }
         }
         ?>
-        <div class="card table-card">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h5 class="mb-0"><i class="fas fa-list me-2 text-primary"></i><?php echo $tab; ?> Listings</h5>
-                <span class="text-muted small" id="leaseResultCount">Showing <?php echo $visibleTotal; ?> of
-                    <?php echo $visibleTotal; ?> lease(s)</span>
+        <div class="bento-panel p-0 overflow-hidden">
+            <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
+                <div class="d-flex align-items-center gap-2">
+                    <h6 class="mb-0 fw-bold"><i class="fas fa-list me-2 text-primary"></i><?php echo $tab; ?> Listings</h6>
+                    <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill"
+                        id="leaseResultCount"><?php echo $visibleTotal; ?> lease(s)</span>
+                </div>
             </div>
 
-            <div class="table-toolbar">
+            <div class="table-toolbar no-print">
                 <form id="leaseSearchForm" class="m-0">
                     <div class="smart-search-group">
                         <select id="leaseSearchScope" class="smart-search-scope" aria-label="Search field">
@@ -181,7 +192,7 @@ page_header('Lease Agreements', '', [
                 <?php endif; ?>
             </div>
 
-            <div class="active-filter-bar d-none" id="leaseActiveFilterBar"></div>
+            <div class="active-filter-bar d-none no-print" id="leaseActiveFilterBar"></div>
 
             <div class="table-responsive" id="leaseTableWrap">
                 <table class="table table-hover mb-0" id="leaseTable">
@@ -290,16 +301,15 @@ page_header('Lease Agreements', '', [
                 </table>
             </div>
 
-            <div class="card-body d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
+            <div class="d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
                 id="leaseLiveEmptyState">
                 <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
-                    style="width:64px;height:64px;">
-                    <i class="fas fa-search text-primary fa-lg"></i>
+                    style="width:52px;height:52px;">
+                    <i class="fas fa-search text-primary"></i>
                 </div>
                 <h6 class="fw-bold mb-1">No Matching Leases</h6>
                 <p class="text-muted small mb-3">No leases match your active search or status filter.</p>
-                <button type="button" class="btn btn-sm btn-outline-secondary" id="leaseLiveResetBtn">Clear
-                    Filters</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="leaseLiveResetBtn">Reset Filters</button>
             </div>
         </div>
     <?php endif; ?>

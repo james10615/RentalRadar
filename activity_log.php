@@ -7,7 +7,36 @@ $scope = trim((string) ($_GET['scope'] ?? 'all'));
 if (!in_array($scope, ['all', 'details', 'admin', 'action', 'ip'], true)) {
     $scope = 'all';
 }
+// Important actions worth surfacing in the filter dropdown.
+// Order below drives the dropdown order (grouped by category).
+$importantActions = [
+    // Payments
+    'payment_approved',
+    'tenant_payment_request',
+    // Deposits
+    'deposit_payment_requested',
+    'deposit_payment_approved',
+    'deposit_paid',
+    // Security & accounts
+    'password_changed',
+    'tenant_registered',
+    'tenant_activated',
+    'tenant_deactivated',
+    // Properties & tenancy
+    'property_added',
+    'tenancy_started',
+    'move_out_notice_submitted',
+    // Maintenance (tenant-initiated signals only)
+    'maintenance_requested',
+    'maintenance_reopened',
+    'maintenance_dismissed',
+];
+
 $filter_action = trim((string) ($_GET['action'] ?? ''));
+// Drop stale ?action= values that are no longer in the important set.
+if ($filter_action !== '' && !in_array($filter_action, $importantActions, true)) {
+    $filter_action = '';
+}
 
 $rangeOptions = [
     'today' => ['label' => 'Today', 'sql' => "DATE(al.created_at) = CURRENT_DATE()"],
@@ -78,6 +107,16 @@ $logs = db_all(
 );
 
 $unique_actions = db_all("SELECT DISTINCT action FROM activity_log ORDER BY action ASC");
+// Keep only whitelisted actions that actually exist in the log,
+// ordered by the curated category order in $importantActions.
+$unique_actions = array_values(array_filter(
+    $unique_actions,
+    fn($ua) => in_array($ua['action'], $importantActions, true)
+));
+usort($unique_actions, function ($a, $b) use ($importantActions) {
+    return array_search($a['action'], $importantActions, true)
+        <=> array_search($b['action'], $importantActions, true);
+});
 
 $stats_total = $total_count;
 $stats_today = (int) db_value("SELECT COUNT(*) FROM activity_log WHERE DATE(created_at) = CURRENT_DATE()");
@@ -89,41 +128,59 @@ page_header('System Activity Log');
 
 <div class="container-fluid px-0">
 
-    <div class="row g-3 mb-4">
+    <div class="row g-3 g-xl-4 mb-4">
         <div class="col-md-4">
-            <div class="card log-kpi p-3">
-                <div class="card-body">
-                    <div class="kpi-icon bg-primary text-white"><i class="fas fa-list"></i></div>
-                    <div class="text-muted small fw-medium">Total Audit Entries</div>
-                    <div class="fs-4 fw-bold"><?php echo number_format($stats_total); ?></div>
+            <div class="bento-kpi h-100">
+                <div class="bento-kpi-top">
+                    <span class="bento-kpi-title">Total Audit Entries</span>
+                    <span class="bento-kpi-icon tone-primary"><i class="fas fa-list"></i></span>
+                </div>
+                <div class="bento-kpi-hero">
+                    <span class="bento-kpi-value tabular-nums"><?php echo number_format($stats_total); ?></span>
+                </div>
+                <div class="bento-kpi-foot">
+                    <span>All-time system activity</span>
                 </div>
             </div>
         </div>
         <div class="col-md-4">
-            <div class="card log-kpi p-3">
-                <div class="card-body">
-                    <div class="kpi-icon bg-success text-white"><i class="fas fa-calendar-day"></i></div>
-                    <div class="text-muted small fw-medium">Actions Today</div>
-                    <div class="fs-4 fw-bold"><?php echo number_format($stats_today); ?></div>
+            <div class="bento-kpi h-100">
+                <div class="bento-kpi-top">
+                    <span class="bento-kpi-title">Actions Today</span>
+                    <span class="bento-kpi-icon tone-success"><i class="fas fa-calendar-day"></i></span>
+                </div>
+                <div class="bento-kpi-hero">
+                    <span
+                        class="bento-kpi-value text-success tabular-nums"><?php echo number_format($stats_today); ?></span>
+                </div>
+                <div class="bento-kpi-foot">
+                    <span>Since midnight</span>
                 </div>
             </div>
         </div>
         <div class="col-md-4">
-            <div class="card log-kpi p-3">
-                <div class="card-body">
-                    <div class="kpi-icon bg-info text-white"><i class="fas fa-user-shield"></i></div>
-                    <div class="text-muted small fw-medium">Unique Admins</div>
-                    <div class="fs-4 fw-bold"><?php echo number_format($stats_admins); ?></div>
+            <div class="bento-kpi h-100">
+                <div class="bento-kpi-top">
+                    <span class="bento-kpi-title">Unique Admins</span>
+                    <span class="bento-kpi-icon tone-warning"><i class="fas fa-user-shield"></i></span>
+                </div>
+                <div class="bento-kpi-hero">
+                    <span class="bento-kpi-value tabular-nums"><?php echo number_format($stats_admins); ?></span>
+                </div>
+                <div class="bento-kpi-foot">
+                    <span>Distinct administrators on record</span>
                 </div>
             </div>
         </div>
     </div>
 
-    <div class="card table-card" id="activityLogCard">
-        <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div class="bento-panel p-0 overflow-hidden" id="activityLogCard">
+        <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
             <div class="d-flex align-items-center gap-2">
-                <h5 class="mb-0"><i class="fas fa-history me-2 text-primary"></i>Activity Timeline</h5>
-                <span class="badge bg-light text-dark border"><?php echo number_format($total_count); ?> entry(s)</span>
+                <h6 class="mb-0 fw-bold"><i class="fas fa-history me-2 text-primary"></i>Activity Timeline</h6>
+                <span
+                    class="badge bg-primary bg-opacity-10 text-primary rounded-pill"><?php echo number_format($total_count); ?>
+                    entry(s)</span>
             </div>
             <form method="GET" action="activity_log.php#activityLogCard" class="m-0">
                 <input type="hidden" name="range" value="<?php echo h($range); ?>">
@@ -143,7 +200,7 @@ page_header('System Activity Log');
             </form>
         </div>
 
-        <div class="table-toolbar">
+        <div class="table-toolbar no-print">
             <form method="GET" action="activity_log.php#activityLogCard" id="logSearchForm" class="m-0">
                 <input type="hidden" name="range" value="<?php echo h($range); ?>">
                 <?php if ($filter_action !== ''): ?><input type="hidden" name="action"
@@ -223,9 +280,9 @@ page_header('System Activity Log');
         <?php endif; ?>
 
         <?php if (empty($logs)): ?>
-            <div class="card-body d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+            <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
                 <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
-                    style="width:64px;height:64px;">
+                    style="width:56px;height:56px;">
                     <i class="fas fa-history text-primary fa-lg"></i>
                 </div>
                 <h6 class="fw-bold mb-1"><?php echo $hasActive ? 'No Matching Entries' : 'No Activity Logs'; ?></h6>
@@ -289,7 +346,7 @@ page_header('System Activity Log');
                 </table>
             </div>
             <?php if ($pg['pages'] > 1): ?>
-                <div class="px-3 pt-3"><?php echo pagination_html($pg); ?></div>
+                <div class="px-4 py-3 border-top"><?php echo pagination_html($pg); ?></div>
             <?php endif; ?>
         <?php endif; ?>
     </div>

@@ -205,10 +205,11 @@ $history = db_all(
 $headerActions = '';
 if (count($candidates) > 0) {
     ob_start(); ?>
-    <form method="POST" action="reminders.php" class="m-0" onsubmit="return confirm('Send reminders to all eligible tenants now?');">
+    <form method="POST" action="reminders.php" class="m-0"
+        onsubmit="return confirm('Send reminders to all eligible tenants now?');">
         <?php echo csrf_field(); ?>
-        <button type="submit" name="send_bulk" class="btn btn-primary">
-            <i class="fas fa-paper-plane me-2"></i>Send All Eligible
+        <button type="submit" name="send_bulk" class="btn tax-header-control tax-header-btn-primary no-print">
+            <i class="fas fa-paper-plane"></i><span>Send All Eligible</span>
         </button>
     </form>
     <?php
@@ -217,7 +218,7 @@ if (count($candidates) > 0) {
 
 page_header('Rent Reminders', '', [
     'subtitle' => 'Nudge tenants who are due soon or overdue.',
-    'actions'  => $headerActions,
+    'actions' => $headerActions,
 ]);
 ?>
 
@@ -232,142 +233,207 @@ page_header('Rent Reminders', '', [
         </div>
     <?php endif; ?>
 
-    <div class="row g-3 mb-4">
+    <div class="row g-3 g-xl-4 mb-4">
         <div class="col-6 col-md-3">
-            <div class="card kpi-card p-3">
-                <div class="card-body">
-                    <div class="kpi-icon bg-warning text-dark"><i class="fas fa-bell"></i></div>
-                    <div class="kpi-label">Due Soon</div>
-                    <div class="kpi-value"><?php echo $dueSoonCount; ?></div>
+            <div class="bento-kpi h-100">
+                <div class="bento-kpi-top">
+                    <span class="bento-kpi-title">Due Soon</span>
+                    <span class="bento-kpi-icon tone-warning"><i class="fas fa-bell"></i></span>
+                </div>
+                <div class="bento-kpi-hero">
+                    <span class="bento-kpi-value text-warning tabular-nums"><?php echo $dueSoonCount; ?></span>
+                </div>
+                <div class="bento-kpi-foot">
+                    <span>Within <strong><?php echo REMINDER_DAYS_BEFORE; ?></strong> day(s) of due date</span>
                 </div>
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="card kpi-card p-3">
-                <div class="card-body">
-                    <div class="kpi-icon bg-danger text-white"><i class="fas fa-exclamation-circle"></i></div>
-                    <div class="kpi-label">Overdue</div>
-                    <div class="kpi-value"><?php echo $overdueCount; ?></div>
+            <div class="bento-kpi h-100">
+                <div class="bento-kpi-top">
+                    <span class="bento-kpi-title">Overdue</span>
+                    <span class="bento-kpi-icon tone-danger"><i class="fas fa-exclamation-circle"></i></span>
+                </div>
+                <div class="bento-kpi-hero">
+                    <span class="bento-kpi-value text-danger tabular-nums"><?php echo $overdueCount; ?></span>
+                </div>
+                <div class="bento-kpi-foot">
+                    <span>Outstanding balances</span>
                 </div>
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="card kpi-card p-3">
-                <div class="card-body">
-                    <div class="kpi-icon bg-success text-white"><i class="fas fa-check-circle"></i></div>
-                    <div class="kpi-label">Sent Today</div>
-                    <div class="kpi-value"><?php echo $sentToday; ?></div>
+            <div class="bento-kpi h-100">
+                <div class="bento-kpi-top">
+                    <span class="bento-kpi-title">Sent Today</span>
+                    <span class="bento-kpi-icon tone-success"><i class="fas fa-check-circle"></i></span>
+                </div>
+                <div class="bento-kpi-hero">
+                    <span class="bento-kpi-value text-success tabular-nums"><?php echo $sentToday; ?></span>
+                </div>
+                <div class="bento-kpi-foot">
+                    <span>Successful reminders since midnight</span>
                 </div>
             </div>
         </div>
         <div class="col-6 col-md-3">
-            <div class="card kpi-card p-3">
-                <div class="card-body">
-                    <div class="kpi-icon bg-info text-white"><i class="fas fa-sliders-h"></i></div>
-                    <div class="kpi-label">Channels Ready</div>
-                    <div class="kpi-value" style="font-size:1rem;">
-                        SMS: <?php echo $smsConfigured ? '<span class="text-success">On</span>' : '<span class="text-danger">Off</span>'; ?>
-                        &nbsp;|&nbsp;
-                        Email: <?php echo $emailConfigured ? '<span class="text-success">On</span>' : '<span class="text-danger">Off</span>'; ?>
-                    </div>
+            <div class="bento-kpi h-100">
+                <div class="bento-kpi-top">
+                    <span class="bento-kpi-title">Channels Ready</span>
+                    <span class="bento-kpi-icon tone-primary"><i class="fas fa-sliders-h"></i></span>
+                </div>
+                <div class="bento-kpi-hero">
+                    <span class="trend-pill <?php echo $smsConfigured ? 'tone-success' : 'tone-danger'; ?>">
+                        SMS <?php echo $smsConfigured ? 'On' : 'Off'; ?>
+                    </span>
+                    <span class="trend-pill <?php echo $emailConfigured ? 'tone-success' : 'tone-danger'; ?>">
+                        Email <?php echo $emailConfigured ? 'On' : 'Off'; ?>
+                    </span>
+                </div>
+                <div class="bento-kpi-foot">
+                    <span>Configure in <code>config.php</code></span>
                 </div>
             </div>
         </div>
     </div>
 
-    <div class="card table-card mb-4">
-        <div class="card-header">
-            <h5 class="mb-0"><i class="fas fa-user-clock me-2 text-primary"></i>Tenants Needing a Reminder</h5>
+    <div class="bento-panel p-0 overflow-hidden mb-4">
+        <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <h6 class="mb-0 fw-bold"><i class="fas fa-user-clock me-2 text-primary"></i>Tenants Needing a Reminder
+                </h6>
+                <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill"><?php echo count($candidates); ?>
+                    tenant(s)</span>
+            </div>
         </div>
-        <div class="table-responsive">
-            <table class="table table-hover mb-0">
-                <thead>
-                    <tr>
-                        <th>Property & Tenant</th>
-                        <th>Category</th>
-                        <th>Due Date</th>
-                        <th>Amount</th>
-                        <th>Last Reminder</th>
-                        <th class="text-end">Action</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php if (empty($candidates)): ?>
-                        <tr><td colspan="6" class="text-center py-5 text-muted">No tenants currently need a reminder. All caught up!</td></tr>
-                    <?php else: foreach ($candidates as $c): $r = $c['r']; $a = $c['a']; ?>
+
+        <?php if (empty($candidates)): ?>
+            <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:56px;height:56px;">
+                    <i class="fas fa-check-circle text-primary"></i>
+                </div>
+                <h6 class="fw-bold mb-1">All Caught Up</h6>
+                <p class="text-muted small mb-0">No tenants currently need a reminder.</p>
+            </div>
+        <?php else: ?>
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead>
                         <tr>
-                            <td>
-                                <div class="fw-bold"><?php echo h($r['property_name'] . ' - ' . $r['unit_name']); ?></div>
-                                <div class="small text-muted"><?php echo h($r['tenant_name']); ?></div>
-                            </td>
-                            <td><?php echo status_badge($c['category'] === 'Overdue' ? 'Overdue' : 'Due soon'); ?></td>
-                            <td><?php echo fmt_date($r['rent_due_date']); ?></td>
-                            <td class="fw-bold <?php echo $c['category'] === 'Overdue' ? 'text-danger' : ''; ?>">
-                                <?php echo money($c['category'] === 'Overdue' ? $a['owed'] : $a['current_rent']); ?>
-                            </td>
-                            <td class="small text-muted">
-                                <?php if ($c['last_sent']): ?>
-                                    <?php echo date('d M Y, H:i', strtotime($c['last_sent'])); ?>
-                                    <?php if ($c['cooldown_active']): ?><span class="badge bg-light text-dark border ms-1">Cooldown</span><?php endif; ?>
-                                <?php else: ?>
-                                    Never
-                                <?php endif; ?>
-                            </td>
-                            <td class="text-end">
-                                <form method="POST" action="reminders.php" class="d-inline">
-                                    <?php echo csrf_field(); ?>
-                                    <input type="hidden" name="property_id" value="<?php echo (int) $r['id']; ?>">
-                                    <button type="submit" name="send_manual" class="btn btn-outline-primary btn-sm rounded-pill px-3">
-                                        <i class="fas fa-paper-plane me-1"></i> Send Now
-                                    </button>
-                                </form>
-                            </td>
+                            <th>Property &amp; Tenant</th>
+                            <th>Category</th>
+                            <th>Due Date</th>
+                            <th>Amount</th>
+                            <th>Last Reminder</th>
+                            <th class="text-end no-print">Action</th>
                         </tr>
-                    <?php endforeach; endif; ?>
-                </tbody>
-            </table>
-        </div>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($candidates as $c):
+                            $r = $c['r'];
+                            $a = $c['a']; ?>
+                            <tr>
+                                <td>
+                                    <div class="fw-bold"><?php echo h($r['property_name'] . ' - ' . $r['unit_name']); ?></div>
+                                    <div class="small text-muted"><?php echo h($r['tenant_name']); ?></div>
+                                </td>
+                                <td><?php echo status_badge($c['category'] === 'Overdue' ? 'Overdue' : 'Due soon'); ?></td>
+                                <td class="tabular-nums"><?php echo fmt_date($r['rent_due_date']); ?></td>
+                                <td
+                                    class="fw-bold tabular-nums <?php echo $c['category'] === 'Overdue' ? 'text-danger' : ''; ?>">
+                                    <?php echo money($c['category'] === 'Overdue' ? $a['owed'] : $a['current_rent']); ?>
+                                </td>
+                                <td class="small text-muted">
+                                    <?php if ($c['last_sent']): ?>
+                                        <?php echo date('d M Y, H:i', strtotime($c['last_sent'])); ?>
+                                        <?php if ($c['cooldown_active']): ?><span
+                                                class="badge bg-light text-dark border ms-1">Cooldown</span><?php endif; ?>
+                                    <?php else: ?>
+                                        Never
+                                    <?php endif; ?>
+                                </td>
+                                <td class="text-end no-print">
+                                    <form method="POST" action="reminders.php" class="d-inline">
+                                        <?php echo csrf_field(); ?>
+                                        <input type="hidden" name="property_id" value="<?php echo (int) $r['id']; ?>">
+                                        <button type="submit" name="send_manual"
+                                            class="btn btn-outline-primary btn-sm rounded-pill px-3">
+                                            <i class="fas fa-paper-plane me-1"></i> Send Now
+                                        </button>
+                                    </form>
+                                </td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
     </div>
 
-    <div class="card table-card">
-        <div class="card-header">
-            <h5 class="mb-0"><i class="fas fa-history me-2 text-primary"></i>Reminder History</h5>
+    <div class="bento-panel p-0 overflow-hidden">
+        <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <h6 class="mb-0 fw-bold"><i class="fas fa-history me-2 text-primary"></i>Reminder History</h6>
+                <span
+                    class="badge bg-primary bg-opacity-10 text-primary rounded-pill"><?php echo number_format($histTotal); ?>
+                    entr<?php echo $histTotal === 1 ? 'y' : 'ies'; ?></span>
+            </div>
         </div>
-        <div class="table-responsive">
-            <table class="table table-hover mb-0">
-                <thead>
-                    <tr>
-                        <th>Sent</th>
-                        <th>Tenant & Property</th>
-                        <th>Type</th>
-                        <th>Channel</th>
-                        <th>Recipient</th>
-                        <th>Status</th>
-                        <th>Response</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php if (empty($history)): ?>
-                        <tr><td colspan="7" class="text-center py-5 text-muted">No reminders have been sent yet.</td></tr>
-                    <?php else: foreach ($history as $h): ?>
+
+        <?php if (empty($history)): ?>
+            <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:56px;height:56px;">
+                    <i class="fas fa-history text-primary"></i>
+                </div>
+                <h6 class="fw-bold mb-1">No Reminders Sent Yet</h6>
+                <p class="text-muted small mb-0">Once you send reminders, they'll appear here for audit.</p>
+            </div>
+        <?php else: ?>
+            <div class="table-responsive">
+                <table class="table table-hover mb-0">
+                    <thead>
                         <tr>
-                            <td class="small"><?php echo date('d M Y, H:i', strtotime($h['created_at'])); ?></td>
-                            <td>
-                                <div class="fw-semibold"><?php echo h($h['tenant_name'] ?: $h['tenant_id']); ?></div>
-                                <div class="small text-muted"><?php echo h(trim(($h['property_name'] ?? '') . ' ' . ($h['unit_name'] ?? ''))) ?: '—'; ?></div>
-                            </td>
-                            <td><?php echo h($h['reminder_type']); ?></td>
-                            <td><?php echo h($h['channel']); ?></td>
-                            <td class="small text-muted"><?php echo h($h['recipient']); ?></td>
-                            <td><?php echo status_badge($h['status']); ?></td>
-                            <td class="small text-muted" style="max-width:260px;"><?php echo h($h['response']); ?></td>
+                            <th>Sent</th>
+                            <th>Tenant &amp; Property</th>
+                            <th>Type</th>
+                            <th>Channel</th>
+                            <th>Recipient</th>
+                            <th>Status</th>
+                            <th>Response</th>
                         </tr>
-                    <?php endforeach; endif; ?>
-                </tbody>
-            </table>
-        </div>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($history as $h): ?>
+                            <tr>
+                                <td class="small tabular-nums"><?php echo date('d M Y, H:i', strtotime($h['created_at'])); ?>
+                                </td>
+                                <td>
+                                    <div class="fw-semibold"><?php echo h($h['tenant_name'] ?: $h['tenant_id']); ?></div>
+                                    <div class="small text-muted">
+                                        <?php echo h(trim(($h['property_name'] ?? '') . ' ' . ($h['unit_name'] ?? ''))) ?: '—'; ?>
+                                    </div>
+                                </td>
+                                <td><?php echo h($h['reminder_type']); ?></td>
+                                <td><?php echo h($h['channel']); ?></td>
+                                <td class="small text-muted"><?php echo h($h['recipient']); ?></td>
+                                <td><?php echo status_badge($h['status']); ?></td>
+                                <td class="small text-muted" style="max-width:260px;"><?php echo h($h['response']); ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+            <?php if ($pg['pages'] > 1): ?>
+                <div class="px-4 py-3 border-top">
+                    <?php echo pagination_html($pg); ?>
+                </div>
+            <?php endif; ?>
+        <?php endif; ?>
     </div>
-    <?php echo pagination_html($pg); ?>
+
+</div>
 </div>
 
 <?php page_footer(); ?>

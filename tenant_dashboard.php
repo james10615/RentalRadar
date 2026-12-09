@@ -102,37 +102,26 @@ if ($property) {
     $arrears = null;
 }
 
-page_header('');
 $highlightId = clean($_GET['highlight'] ?? '');
+
+$headerActions = '';
+if ($property) {
+    ob_start(); ?>
+    <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill px-3 py-1 fw-semibold">
+        <i class="fas fa-home me-1"></i><?php echo h($property['property_name'] . ' · ' . $property['unit_name']); ?>
+    </span>
+    <?php
+    $headerActions = ob_get_clean();
+}
+
+page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
+    'subtitle' => 'Manage your rent, receipts, and home requests in one place.',
+    'actions' => $headerActions,
+]);
 ?>
 
 <div class="container-fluid px-0 dash-modern">
 
-    <!-- Modern Hero Header -->
-    <div class="sticky-page-header tenant-hero-header">
-        <div>
-            <div class="d-flex align-items-center gap-2 flex-wrap">
-                <h4 class="mb-0 fw-bold" style="color: #0f172a;">
-                    Hello, <?php echo h($property['first_name'] ?? 'Tenant'); ?>!
-                </h4>
-                <?php if ($property): ?>
-                    <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill px-3 py-1 fw-semibold">
-                        <i
-                            class="fas fa-home me-1"></i><?php echo h($property['property_name'] . ' · ' . $property['unit_name']); ?>
-                    </span>
-                <?php endif; ?>
-            </div>
-            <p class="text-muted small mb-0 mt-1">Manage your rent, receipts, and home requests in one place.</p>
-        </div>
-        <?php if ($property): ?>
-            <button type="button" class="btn btn-primary rounded-pill px-4 fw-semibold" data-bs-toggle="modal"
-                data-bs-target="#payRentModal">
-                <i class="fas fa-credit-card me-2"></i>Pay Rent
-            </button>
-        <?php endif; ?>
-    </div>
-
-    <!-- Unified Notification Center (Admin-style pills) -->
     <?php
     $notifMap = [
         'payment_approved' => ['fa-check-circle', 'success', 'Payment Approved'],
@@ -215,7 +204,6 @@ $highlightId = clean($_GET['highlight'] ?? '');
         $suggestedPay = $owed > 0.004 ? $owed : (float) $arrears['current_rent'];
         ?>
 
-        <!-- Urgent Rent Alert / Reminder -->
         <?php if ($owed > 0.004): ?>
             <div class="action-center-bar has-items mb-4"
                 style="background: linear-gradient(90deg, #fef2f2 0%, #fff 55%); border-color: #fecaca;">
@@ -247,10 +235,7 @@ $highlightId = clean($_GET['highlight'] ?? '');
             </div>
         <?php endif; ?>
 
-        <!-- Modern Bento KPI Grid -->
         <div class="row g-3 g-xl-4 mb-4">
-
-            <!-- KPI 1: Balance -->
             <div class="col-12 col-sm-6 col-xl-3">
                 <div class="bento-kpi h-100">
                     <div class="bento-kpi-top">
@@ -277,7 +262,6 @@ $highlightId = clean($_GET['highlight'] ?? '');
                 </div>
             </div>
 
-            <!-- KPI 2: Next Payment Due -->
             <div class="col-12 col-sm-6 col-xl-3">
                 <div class="bento-kpi h-100">
                     <div class="bento-kpi-top">
@@ -306,7 +290,6 @@ $highlightId = clean($_GET['highlight'] ?? '');
                 </div>
             </div>
 
-            <!-- KPI 3: Lease Term -->
             <div class="col-12 col-sm-6 col-xl-3">
                 <div class="bento-kpi h-100">
                     <div class="bento-kpi-top">
@@ -329,7 +312,6 @@ $highlightId = clean($_GET['highlight'] ?? '');
                 </div>
             </div>
 
-            <!-- KPI 4: Quick Actions -->
             <div class="col-12 col-sm-6 col-xl-3">
                 <div class="bento-kpi h-100">
                     <div class="bento-kpi-top mb-2">
@@ -359,7 +341,6 @@ $highlightId = clean($_GET['highlight'] ?? '');
             </div>
         </div>
 
-        <!-- Split Bento Panels -->
         <div class="row g-3 g-xl-4">
             <div class="col-lg-5">
                 <div class="bento-panel h-100 d-flex flex-column justify-content-between">
@@ -472,7 +453,6 @@ $highlightId = clean($_GET['highlight'] ?? '');
             </div>
         </div>
 
-        <!-- Payment Modal -->
         <div class="modal fade" id="payRentModal" tabindex="-1" aria-hidden="true">
             <div class="modal-dialog modal-dialog-centered">
                 <div class="modal-content border-0 rounded-4 shadow">
