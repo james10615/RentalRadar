@@ -200,7 +200,7 @@ if ($openMaintCount > 0) {
         'icon' => 'fa-tools',
         'count' => $openMaintCount,
         'label' => 'Open Maintenance',
-        'href' => 'maintenance.php' . ($openMaintRow ? '?highlight=' . (int) $openMaintRow['id'] : ''),
+        'href' => 'maintenance.php?open=' . ($openMaintRow ? (int) $openMaintRow['id'] : 'oldest_unseen'),
         'dismiss_maint' => true,
     ];
 }
@@ -390,7 +390,7 @@ page_header('Admin Dashboard', $extraHead);
                         <i class="fas fa-exclamation-circle text-danger"></i>
                         <span>Arrears</span>
                     </a>
-                    <a href="maintenance.php" class="quick-action-tile">
+                    <a href="maintenance.php?open=oldest_unseen" class="quick-action-tile">
                         <i class="fas fa-tools text-warning"></i>
                         <span>Repairs</span>
                     </a>
@@ -594,6 +594,7 @@ $vacCount = (int) $vacantProperties;
 
 $extraJs = <<<JS
 document.addEventListener('DOMContentLoaded', function () {
+    // Property filter chips
     var chipWrap = document.getElementById('dashPropFilter');
     if (chipWrap) {
         var rows = document.querySelectorAll('#dashPropTable tbody tr');
