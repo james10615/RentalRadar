@@ -67,7 +67,7 @@ if (
                 $notice['tenant_id'],
                 'move_out_notice_declined',
                 'Your move-out notice was declined: ' . $notice['admin_note'],
-                'tenant_deposit.php?highlight=notice-' . $noticeId   // was: 'tenant_deposit.php'
+                'tenant_deposit.php?highlight=notice-' . $noticeId
             );
 
             flash('warning', 'Move-out notice declined.');
@@ -222,6 +222,24 @@ $noticePage = max(1, min($totalNoticePages, (int) ($_GET['notice_page'] ?? 1)));
 $pagedMoveOutNotices = array_slice($moveOutNotices, ($noticePage - 1) * $noticesPerPage, $noticesPerPage);
 
 $today = date('Y-m-d');
+$occupiedCount = count($occupied);
+$overdueCount = 0;
+$upToDateCount = 0;
+foreach ($occupied as $r) {
+    if (!empty($r['rent_due_date']) && $r['rent_due_date'] < $today) {
+        $overdueCount++;
+    } else {
+        $upToDateCount++;
+    }
+}
+
+function moveout_initials($name)
+{
+    $parts = preg_split('/\s+/', trim((string) $name));
+    $a = mb_strtoupper(mb_substr($parts[0] ?? 'T', 0, 1));
+    $b = mb_strtoupper(mb_substr($parts[1] ?? '', 0, 1));
+    return $a . $b;
+}
 
 page_header('Tenancy Termination', '', [
     'subtitle' => 'End an active lease and mark a property as available for new tenants.',
@@ -230,23 +248,35 @@ page_header('Tenancy Termination', '', [
 
 <div class="container-fluid px-0">
 
-    <?php if (!empty($moveOutNotices)): ?>
-        <div class="card border-primary shadow-sm mb-4" id="move-out-notices">
-            <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
-                <span class="fw-bold"><i class="fas fa-bell me-2"></i>Tenant Move-Out Notices</span>
-                <span class="badge bg-light text-primary">
+    <div class="bento-panel p-0 overflow-hidden mb-4" id="move-out-notices">
+        <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <h6 class="mb-0 fw-bold"><i class="fas fa-bell me-2 text-primary"></i>Tenant Move-Out Notices</h6>
+                <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill">
                     <?php echo $pendingNoticeCount; ?> awaiting review
                 </span>
             </div>
+        </div>
 
+        <?php if (empty($moveOutNotices)): ?>
+            <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:56px;height:56px;">
+                    <i class="fas fa-bell-slash text-primary"></i>
+                </div>
+                <h6 class="fw-bold mb-1">No Move-Out Notices</h6>
+                <p class="text-muted small mb-0">Tenant move-out notices awaiting review or upcoming departures will appear
+                    here.</p>
+            </div>
+        <?php else: ?>
             <div class="table-responsive">
                 <table class="table table-hover mb-0 align-middle">
-                    <thead class="table-light">
+                    <thead>
                         <tr>
-                            <th>Tenant & Property</th>
+                            <th>Tenant &amp; Property</th>
                             <th>Intended Date</th>
                             <th>Message</th>
-                            <th>Date & Time</th>
+                            <th>Date &amp; Time</th>
                             <th>Status</th>
                             <th class="text-end">Action</th>
                         </tr>
@@ -256,26 +286,32 @@ page_header('Tenancy Termination', '', [
                             <?php
                             $isReviewed = !empty($notice['reviewed_at']);
                             $displayTs = $isReviewed ? $notice['reviewed_at'] : $notice['created_at'];
+                            $isUnseen = !$notice['admin_seen'];
                             ?>
-                            <tr>
+                            <tr class="<?= $isUnseen ? 'table-highlight-row' : '' ?>">
                                 <td>
-                                    <div class="fw-semibold">
-                                        <?php echo h($notice['tenant_name']); ?>
-                                        <?php if (!$notice['admin_seen']): ?>
-                                            <span class="badge bg-danger ms-1" style="font-size:0.6rem;">NEW</span>
-                                        <?php endif; ?>
-                                    </div>
-                                    <div class="small text-muted">
-                                        <?php echo h($notice['property_name'] . ' - ' . $notice['unit_name']); ?>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="mini-avatar"><?= h(moveout_initials($notice['tenant_name'])) ?></span>
+                                        <div>
+                                            <div class="fw-semibold">
+                                                <?php echo h($notice['tenant_name']); ?>
+                                                <?php if ($isUnseen): ?>
+                                                    <span class="badge bg-danger ms-1" style="font-size:0.6rem;">NEW</span>
+                                                <?php endif; ?>
+                                            </div>
+                                            <div class="small text-muted">
+                                                <?php echo h($notice['property_name'] . ' · ' . $notice['unit_name']); ?>
+                                            </div>
+                                        </div>
                                     </div>
                                 </td>
-                                <td class="fw-semibold">
+                                <td class="fw-semibold tabular-nums text-nowrap">
                                     <?php echo fmt_date($notice['intended_move_out_date']); ?>
                                 </td>
-                                <td class="small">
+                                <td class="small text-muted" style="max-width: 280px;">
                                     <?php echo h($notice['message'] ?: 'No message provided.'); ?>
                                 </td>
-                                <td class="small">
+                                <td class="small tabular-nums text-nowrap">
                                     <div class="fw-semibold">
                                         <?php echo $displayTs ? h(date('d M Y, H:i', strtotime($displayTs))) : '—'; ?>
                                     </div>
@@ -291,7 +327,7 @@ page_header('Tenancy Termination', '', [
                                         <div class="small text-muted mt-1"><?php echo h($notice['admin_note']); ?></div>
                                     <?php endif; ?>
                                 </td>
-                                <td class="text-end">
+                                <td class="text-end text-nowrap">
                                     <?php if ($notice['status'] === 'Pending'): ?>
                                         <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal"
                                             data-bs-target="#acknowledgeMoveOut<?php echo (int) $notice['id']; ?>">
@@ -339,45 +375,69 @@ page_header('Tenancy Termination', '', [
                     </nav>
                 </div>
             <?php endif; ?>
-        </div>
+        <?php endif; ?>
+    </div>
 
+    <?php if (!empty($moveOutNotices)): ?>
         <?php foreach ($moveOutNotices as $notice):
             if ($notice['status'] !== 'Pending')
-                continue; ?>
-            <div class="modal fade" id="acknowledgeMoveOut<?php echo (int) $notice['id']; ?>" tabindex="-1">
-                <div class="modal-dialog">
-                    <form method="post" action="move_out.php" class="modal-content">
+                continue;
+            $nid = (int) $notice['id']; ?>
+            <div class="modal fade" id="acknowledgeMoveOut<?php echo $nid; ?>" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <form method="post" action="move_out.php" class="modal-content moveout-modal">
                         <?php echo csrf_field(); ?>
-                        <input type="hidden" name="notice_id" value="<?php echo (int) $notice['id']; ?>">
+                        <input type="hidden" name="notice_id" value="<?php echo $nid; ?>">
 
-                        <div class="modal-header bg-success text-white">
-                            <h5 class="modal-title">Acknowledge Move-Out Notice</h5>
-                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                        <div class="moveout-modal-hero">
+                            <span class="moveout-hero-icon tone-success"><i class="fas fa-check"></i></span>
+                            <div class="flex-grow-1 min-w-0">
+                                <div class="moveout-hero-eyebrow">Notice Review</div>
+                                <h5 class="modal-title fw-bold mb-0">Acknowledge Move-Out Notice</h5>
+                            </div>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                         </div>
 
-                        <div class="modal-body">
-                            <p>Confirm that you acknowledge this tenant’s intended move-out:</p>
-                            <div class="rounded-3 bg-light border p-3">
-                                <div><strong>Tenant:</strong>
-                                    <?php echo h($notice['tenant_name']); ?>
+                        <div class="modal-body pt-0">
+                            <div class="moveout-summary-card mb-3">
+                                <div class="d-flex align-items-center gap-2 pb-3 mb-3 border-bottom">
+                                    <span
+                                        class="mini-avatar tone-success"><?= h(moveout_initials($notice['tenant_name'])) ?></span>
+                                    <div>
+                                        <div class="fw-bold text-dark"><?php echo h($notice['tenant_name']); ?></div>
+                                        <div class="small text-muted">
+                                            <?php echo h($notice['property_name'] . ' · ' . $notice['unit_name']); ?>
+                                        </div>
+                                    </div>
                                 </div>
-                                <div><strong>Property:</strong>
-                                    <?php echo h($notice['property_name'] . ' - ' . $notice['unit_name']); ?>
+                                <div class="moveout-summary-grid">
+                                    <div>
+                                        <span class="moveout-meta-label">Intended Date</span>
+                                        <span
+                                            class="moveout-meta-val tabular-nums"><?php echo fmt_date($notice['intended_move_out_date']); ?></span>
+                                    </div>
+                                    <div>
+                                        <span class="moveout-meta-label">Submitted</span>
+                                        <span
+                                            class="moveout-meta-val tabular-nums"><?php echo date('d M Y', strtotime($notice['created_at'])); ?></span>
+                                    </div>
                                 </div>
-                                <div><strong>Intended date:</strong>
-                                    <?php echo fmt_date($notice['intended_move_out_date']); ?>
-                                </div>
-                                <div><strong>Message:</strong>
-                                    <?php echo h($notice['message'] ?: 'No message provided.'); ?>
+                                <div class="mt-3 pt-2 border-top">
+                                    <span class="moveout-meta-label">Tenant Message</span>
+                                    <div class="small text-dark mt-1">
+                                        <?php echo h($notice['message'] ?: 'No message provided.'); ?>
+                                    </div>
                                 </div>
                             </div>
-                            <div class="form-text mt-3">
-                                This acknowledges the notice only. Use the normal Move Out action once the tenant actually
-                                leaves.
+
+                            <div class="moveout-info-strip">
+                                <i class="fas fa-info-circle text-success"></i>
+                                <span>This acknowledges the notice only. Use <strong>Move Out</strong> below once the tenant
+                                    vacates.</span>
                             </div>
                         </div>
 
-                        <div class="modal-footer">
+                        <div class="modal-footer border-0 pt-0">
                             <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
                             <button type="submit" name="acknowledge_move_out_notice" class="btn btn-success">
                                 Confirm Acknowledgement
@@ -387,25 +447,47 @@ page_header('Tenancy Termination', '', [
                 </div>
             </div>
 
-            <div class="modal fade" id="declineMoveOut<?php echo (int) $notice['id']; ?>" tabindex="-1">
-                <div class="modal-dialog">
-                    <form method="post" action="move_out.php" class="modal-content">
+            <div class="modal fade" id="declineMoveOut<?php echo $nid; ?>" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <form method="post" action="move_out.php" class="modal-content moveout-modal">
                         <?php echo csrf_field(); ?>
-                        <input type="hidden" name="notice_id" value="<?php echo (int) $notice['id']; ?>">
+                        <input type="hidden" name="notice_id" value="<?php echo $nid; ?>">
 
-                        <div class="modal-header bg-danger text-white">
-                            <h5 class="modal-title">Decline Move-Out Notice</h5>
-                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                        <div class="moveout-modal-hero">
+                            <span class="moveout-hero-icon tone-danger"><i class="fas fa-times"></i></span>
+                            <div class="flex-grow-1 min-w-0">
+                                <div class="moveout-hero-eyebrow">Notice Review</div>
+                                <h5 class="modal-title fw-bold mb-0">Decline Move-Out Notice</h5>
+                                <div class="small text-muted">
+                                    <?php echo h($notice['tenant_name'] . ' · ' . $notice['property_name'] . ' ' . $notice['unit_name']); ?>
+                                </div>
+                            </div>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                         </div>
 
-                        <div class="modal-body">
-                            <p class="mb-3">Explain why this notice cannot be accepted:</p>
-                            <textarea name="admin_note" class="form-control" rows="3" maxlength="255"
-                                placeholder="For example: Please contact management to agree on an alternative date."
-                                required></textarea>
+                        <div class="modal-body pt-0">
+                            <label class="form-label small fw-bold d-block">Quick reason</label>
+                            <div class="maint-quick-chips mb-3">
+                                <button type="button" class="maint-quick-chip moveout-chip"
+                                    data-target="#declineNote<?php echo $nid; ?>"
+                                    data-text="Insufficient notice period as per your lease agreement.">Insufficient
+                                    notice</button>
+                                <button type="button" class="maint-quick-chip moveout-chip"
+                                    data-target="#declineNote<?php echo $nid; ?>"
+                                    data-text="Please settle outstanding rent arrears before scheduling move-out.">Outstanding
+                                    balance</button>
+                                <button type="button" class="maint-quick-chip moveout-chip"
+                                    data-target="#declineNote<?php echo $nid; ?>"
+                                    data-text="Please contact management to agree on an inspection and handover date.">Need
+                                    inspection date</button>
+                            </div>
+                            <label for="declineNote<?php echo $nid; ?>" class="form-label small fw-bold">Reason shown to
+                                tenant</label>
+                            <textarea name="admin_note" id="declineNote<?php echo $nid; ?>" class="form-control" rows="3"
+                                maxlength="255" placeholder="Explain why this notice cannot be accepted..." required></textarea>
                         </div>
 
-                        <div class="modal-footer">
+                        <div class="modal-footer border-0 pt-0">
                             <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
                             <button type="submit" name="decline_move_out_notice" class="btn btn-danger">
                                 Confirm Decline
@@ -417,21 +499,65 @@ page_header('Tenancy Termination', '', [
         <?php endforeach; ?>
     <?php endif; ?>
 
-    <?php if (count($occupied) === 0): ?>
-        <div class="text-center py-5">
-            <i class="fas fa-door-open fa-3x text-muted mb-3 d-block"></i>
-            <p class="text-muted">No occupied properties are currently available to move out.</p>
-        </div>
-    <?php else: ?>
-        <div class="card table-card">
-            <div class="card-header">
-                <h5 class="mb-0"><i class="fas fa-sign-out-alt me-2 text-warning"></i>Active Tenancies</h5>
+    <div class="bento-panel p-0 overflow-hidden">
+        <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <h6 class="mb-0 fw-bold"><i class="fas fa-sign-out-alt me-2 text-warning"></i>Active Tenancies</h6>
+                <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill"
+                    id="moveOutResultCount"><?php echo $occupiedCount; ?> tenancy(s)</span>
             </div>
-            <div class="table-responsive">
-                <table class="table table-hover mb-0">
+        </div>
+
+        <?php if ($occupiedCount > 0): ?>
+            <div class="table-toolbar">
+                <div class="smart-search-group">
+                    <select id="moveOutSearchScope" class="smart-search-scope" aria-label="Search field">
+                        <option value="all">All Fields</option>
+                        <option value="property">Property</option>
+                        <option value="unit">Unit</option>
+                        <option value="tenant">Tenant</option>
+                    </select>
+                    <i class="fas fa-search smart-search-icon"></i>
+                    <input type="text" id="moveOutSearchInput" class="smart-search-input"
+                        placeholder="Search property, unit, or tenant..." autocomplete="off">
+                    <kbd class="smart-search-kbd" id="moveOutSearchKbd" title="Press / to search">/</kbd>
+                    <button type="button" class="smart-search-clear d-none" id="moveOutSearchClear" title="Clear search"
+                        aria-label="Clear search">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+
+                <div class="filter-chips" id="moveOutFilterChips">
+                    <button type="button" class="filter-chip active" data-chip="all">
+                        All <span class="filter-chip-count"><?php echo $occupiedCount; ?></span>
+                    </button>
+                    <button type="button" class="filter-chip" data-chip="overdue">
+                        Overdue Rent <span class="filter-chip-count"><?php echo $overdueCount; ?></span>
+                    </button>
+                    <button type="button" class="filter-chip" data-chip="uptodate">
+                        Up to Date <span class="filter-chip-count"><?php echo $upToDateCount; ?></span>
+                    </button>
+                </div>
+            </div>
+
+            <div class="active-filter-bar d-none" id="moveOutActiveBar"></div>
+        <?php endif; ?>
+
+        <?php if ($occupiedCount === 0): ?>
+            <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+                <div class="rounded-circle bg-warning bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:56px;height:56px;">
+                    <i class="fas fa-door-open text-warning"></i>
+                </div>
+                <h6 class="fw-bold mb-1">No Active Tenancies</h6>
+                <p class="text-muted small mb-0">No occupied properties are currently available to move out.</p>
+            </div>
+        <?php else: ?>
+            <div class="table-responsive" id="moveOutTableWrap">
+                <table class="table table-hover mb-0 align-middle" id="moveOutTable">
                     <thead>
                         <tr>
-                            <th>Property & Unit</th>
+                            <th>Property &amp; Unit</th>
                             <th>Tenant</th>
                             <th>Monthly Rent</th>
                             <th>Moved In</th>
@@ -439,83 +565,154 @@ page_header('Tenancy Termination', '', [
                             <th class="text-end">Action</th>
                         </tr>
                     </thead>
-                    <tbody class="align-middle">
-                        <?php foreach ($occupied as $r): ?>
-                            <tr>
+                    <tbody>
+                        <?php foreach ($occupied as $r):
+                            $isOverdue = !empty($r['rent_due_date']) && $r['rent_due_date'] < $today;
+                            ?>
+                            <tr data-property="<?php echo h($r['property_name']); ?>"
+                                data-unit="<?php echo h($r['unit_name']); ?>" data-tenant="<?php echo h($r['tenant_name']); ?>"
+                                data-rent-status="<?php echo $isOverdue ? 'overdue' : 'uptodate'; ?>">
                                 <td>
-                                    <div class="fw-bold"><?php echo h($r['property_name']); ?></div>
-                                    <div class="small text-muted"><?php echo h($r['unit_name']); ?></div>
+                                    <div class="fw-bold" data-hl="property"><?php echo h($r['property_name']); ?></div>
+                                    <div class="small text-muted" data-hl="unit"><?php echo h($r['unit_name']); ?></div>
                                 </td>
                                 <td>
-                                    <div class="fw-semibold"><?php echo h($r['tenant_name']); ?></div>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="mini-avatar"><?= h(moveout_initials($r['tenant_name'])) ?></span>
+                                        <span class="fw-semibold" data-hl="tenant"><?php echo h($r['tenant_name']); ?></span>
+                                    </div>
                                 </td>
-                                <td><?php echo money($r['monthly_rent']); ?></td>
-                                <td><?php echo fmt_date($r['start_date']); ?></td>
+                                <td class="fw-semibold tabular-nums"><?php echo money($r['monthly_rent']); ?></td>
+                                <td class="small text-muted tabular-nums"><?php echo fmt_date($r['start_date']); ?></td>
                                 <td>
                                     <span
-                                        class="badge bg-light text-dark border"><?php echo fmt_date($r['rent_due_date']); ?></span>
+                                        class="badge bg-light text-dark border tabular-nums"><?php echo fmt_date($r['rent_due_date']); ?></span>
                                 </td>
                                 <td class="text-end">
-                                    <button class="btn btn-outline-warning btn-action" data-bs-toggle="modal"
-                                        data-bs-target="#moveOutModal<?php echo (int) $r['id']; ?>">
-                                        <i class="fas fa-door-open me-1"></i> Move Out
-                                    </button>
+                                    <span data-bs-toggle="tooltip" data-bs-placement="top" title="Process Move Out">
+                                        <button type="button" class="btn-icon btn-icon-warning" data-bs-toggle="modal"
+                                            data-bs-target="#moveOutModal<?php echo (int) $r['id']; ?>"
+                                            aria-label="Process Move Out">
+                                            <i class="fas fa-door-open"></i>
+                                        </button>
+                                    </span>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
                     </tbody>
                 </table>
             </div>
-        </div>
-    <?php endif; ?>
+
+            <div class="d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
+                id="moveOutEmptyState">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:52px;height:52px;">
+                    <i class="fas fa-search text-primary"></i>
+                </div>
+                <h6 class="fw-bold mb-1">No Matching Tenancies</h6>
+                <p class="text-muted small mb-3">No active tenancies match your search criteria.</p>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="moveOutResetBtn">Clear Filters</button>
+            </div>
+        <?php endif; ?>
+    </div>
 
     <?php foreach ($occupied as $r):
         $pid = (int) $r['id']; ?>
         <div class="modal fade" id="moveOutModal<?php echo $pid; ?>" tabindex="-1" aria-hidden="true">
-            <div class="modal-dialog">
-                <div class="modal-content">
-                    <div class="modal-header">
-                        <h5 class="modal-title fw-bold">Move Out —
-                            <?php echo h($r['property_name'] . ' - ' . $r['unit_name']); ?>
-                        </h5>
-                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content moveout-modal">
+                    <div class="moveout-modal-hero">
+                        <span class="moveout-hero-icon tone-warning"><i class="fas fa-door-open"></i></span>
+                        <div class="flex-grow-1 min-w-0">
+                            <div class="moveout-hero-eyebrow">Tenancy Termination</div>
+                            <h5 class="modal-title fw-bold mb-0 text-truncate">
+                                <?php echo h($r['property_name'] . ' · ' . $r['unit_name']); ?>
+                            </h5>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                     </div>
                     <form method="POST" action="move_out.php">
                         <?php echo csrf_field(); ?>
                         <input type="hidden" name="property_id" value="<?php echo $pid; ?>">
-                        <div class="modal-body">
-                            <div class="mb-4 p-3 bg-light rounded-3 border">
-                                <div class="small text-muted">Tenant Name</div>
-                                <div class="fw-bold fs-5"><?php echo h($r['tenant_name']); ?></div>
+                        <div class="modal-body pt-0">
+                            <div class="moveout-summary-card mb-3">
+                                <div
+                                    class="d-flex align-items-center justify-content-between gap-2 pb-3 mb-3 border-bottom">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <span class="mini-avatar"><?= h(moveout_initials($r['tenant_name'])) ?></span>
+                                        <div>
+                                            <div class="moveout-meta-label">Tenant</div>
+                                            <div class="fw-bold text-dark"><?php echo h($r['tenant_name']); ?></div>
+                                        </div>
+                                    </div>
+                                    <div class="text-end">
+                                        <div class="moveout-meta-label">Monthly Rent</div>
+                                        <div class="fw-bold text-dark tabular-nums"><?php echo money($r['monthly_rent']); ?>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="moveout-summary-grid">
+                                    <div>
+                                        <span class="moveout-meta-label">Moved In</span>
+                                        <span
+                                            class="moveout-meta-val tabular-nums"><?php echo fmt_date($r['start_date']); ?></span>
+                                    </div>
+                                    <div>
+                                        <span class="moveout-meta-label">Next Rent Due</span>
+                                        <span
+                                            class="moveout-meta-val tabular-nums"><?php echo fmt_date($r['rent_due_date']); ?></span>
+                                    </div>
+                                </div>
                             </div>
+
                             <div class="mb-3">
-                                <label for="move_out_date_<?php echo $pid; ?>" class="form-label">Move-Out Date</label>
+                                <label for="move_out_date_<?php echo $pid; ?>" class="form-label small fw-bold">Move-Out
+                                    Date</label>
                                 <input type="date" class="form-control" name="move_out_date"
                                     id="move_out_date_<?php echo $pid; ?>" value="<?php echo h($today); ?>"
                                     max="<?php echo h($today); ?>" required>
                             </div>
+
                             <div class="mb-3">
-                                <label for="notes_<?php echo $pid; ?>" class="form-label">Move-out Notes (optional)</label>
+                                <label for="notes_<?php echo $pid; ?>" class="form-label small fw-bold">Handover Notes
+                                    (optional)</label>
+                                <div class="maint-quick-chips mb-2">
+                                    <button type="button" class="maint-quick-chip moveout-chip"
+                                        data-target="#notes_<?php echo $pid; ?>"
+                                        data-text="Keys returned, property left in good condition.">Keys returned · Good
+                                        condition</button>
+                                    <button type="button" class="maint-quick-chip moveout-chip"
+                                        data-target="#notes_<?php echo $pid; ?>"
+                                        data-text="Keys returned, minor cleaning/repairs noted.">Minor cleaning
+                                        noted</button>
+                                    <button type="button" class="maint-quick-chip moveout-chip"
+                                        data-target="#notes_<?php echo $pid; ?>"
+                                        data-text="Final utility meter readings recorded at handover.">Meter readings
+                                        recorded</button>
+                                </div>
                                 <textarea class="form-control" name="notes" id="notes_<?php echo $pid; ?>" maxlength="255"
-                                    rows="3" placeholder="e.g. Property left in good condition, keys returned."></textarea>
+                                    rows="2" placeholder="e.g. Property left in good condition, keys returned."></textarea>
                             </div>
-                            <div class="form-check mb-3">
-                                <input class="form-check-input" type="checkbox" name="confirm_arrears"
+
+                            <label class="moveout-check-card mb-3" for="confirm_arrears_<?php echo $pid; ?>">
+                                <input class="form-check-input mt-0 flex-shrink-0" type="checkbox" name="confirm_arrears"
                                     id="confirm_arrears_<?php echo $pid; ?>" value="1">
-                                <label class="form-check-label text-danger fw-semibold"
-                                    for="confirm_arrears_<?php echo $pid; ?>">I confirm any arrears are settled or written
-                                    off</label>
-                            </div>
-                            <div class="alert alert-warning small mb-0 border-0 rounded-3">
-                                <i class="fas fa-exclamation-triangle me-2"></i> This will end the active lease and mark the
-                                property as available.
+                                <span class="small fw-semibold text-danger">I confirm any arrears are settled or written
+                                    off</span>
+                            </label>
+
+                            <div class="moveout-impact-strip">
+                                <div class="moveout-impact-title">What happens on confirm</div>
+                                <div class="moveout-impact-items">
+                                    <span><i class="fas fa-file-contract text-warning"></i>Lease ended</span>
+                                    <span><i class="fas fa-home text-success"></i>Unit available</span>
+                                    <span><i class="fas fa-vault text-primary"></i>Deposit queued</span>
+                                </div>
                             </div>
                         </div>
-                        <div class="modal-footer border-0">
-                            <button type="button" class="btn btn-light rounded-pill px-4"
-                                data-bs-dismiss="modal">Cancel</button>
-                            <button type="submit" name="move_out" class="btn btn-warning px-4 fw-bold">Confirm Move
-                                Out</button>
+                        <div class="modal-footer border-0 pt-0">
+                            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" name="move_out" class="btn btn-warning fw-bold">Confirm Move Out</button>
                         </div>
                     </form>
                 </div>
@@ -526,5 +723,48 @@ page_header('Tenancy Termination', '', [
 
 <?php
 db_exec("UPDATE move_out_notices SET admin_seen = 1 WHERE admin_seen = 0");
-page_footer();
-?>
+
+$moveOutJs = <<<'JS'
+document.addEventListener('DOMContentLoaded', function () {
+    if (document.getElementById('moveOutTable')) {
+        initSmartTable({
+            inputId: 'moveOutSearchInput',
+            scopeId: 'moveOutSearchScope',
+            clearId: 'moveOutSearchClear',
+            kbdId: 'moveOutSearchKbd',
+            activeBarId: 'moveOutActiveBar',
+            countId: 'moveOutResultCount',
+            tableWrapId: 'moveOutTableWrap',
+            emptyStateId: 'moveOutEmptyState',
+            resetBtnId: 'moveOutResetBtn',
+            chipsId: 'moveOutFilterChips',
+            tableId: 'moveOutTable',
+            itemLabel: 'tenancy(s)',
+            searchFields: ['property', 'unit', 'tenant'],
+            placeholders: {
+                all: 'Search property, unit, or tenant...',
+                property: 'Search by property name...',
+                unit: 'Search by unit...',
+                tenant: 'Search by tenant name...'
+            },
+            scopeLabels: { all: 'All', property: 'Property', unit: 'Unit', tenant: 'Tenant' },
+            chipLabels: { overdue: 'Overdue Rent', uptodate: 'Up to Date' },
+            matchChip: function (row, chip) {
+                if (chip === 'overdue') return row.dataset.rentStatus === 'overdue';
+                if (chip === 'uptodate') return row.dataset.rentStatus === 'uptodate';
+                return true;
+            }
+        });
+    }
+
+    document.querySelectorAll('.moveout-chip').forEach(function (chip) {
+        chip.addEventListener('click', function () {
+            var target = document.querySelector(chip.dataset.target);
+            if (!target) return;
+            target.value = chip.dataset.text || '';
+            target.focus();
+        });
+    });
+});
+JS;
+page_footer($moveOutJs);

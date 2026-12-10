@@ -78,27 +78,74 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_message'])) {
     } catch (Throwable $e) {
         flash_exception($e);
     }
-    $_SESSION['reopen_modal'] = 'thread' . $id;
-    redirect('tenant_maintenance.php' . (isset($_GET['page']) ? '?page=' . (int) $_GET['page'] : ''));
+
+    $redirectParams = array_filter([
+        'filter' => $_GET['filter'] ?? '',
+        'q' => $_GET['q'] ?? '',
+        'page' => isset($_GET['page']) ? (int) $_GET['page'] : '',
+        'open' => $id,
+    ], fn($v) => $v !== '' && $v !== 'all');
+    redirect('tenant_maintenance.php' . ($redirectParams ? '?' . http_build_query($redirectParams) : ''));
 }
 
-$pg = paginate((int) db_value("SELECT COUNT(*) FROM maintenance_requests WHERE tenant_id = ?", 's', [$me]), 10);
+// --- Filters + list ---
+$filter = trim((string) ($_GET['filter'] ?? 'all'));
+if (!in_array($filter, ['all', 'active', 'resolved'], true)) {
+    $filter = 'all';
+}
+$q = trim((string) ($_GET['q'] ?? ''));
+
+$where = ['r.tenant_id = ?'];
+$types = 's';
+$params = [$me];
+
+if ($filter === 'active') {
+    $where[] = "r.status IN ('Open', 'In Progress')";
+} elseif ($filter === 'resolved') {
+    $where[] = "r.status = 'Resolved'";
+}
+if ($q !== '') {
+    $like = '%' . $q . '%';
+    $where[] = '(r.title LIKE ? OR r.description LIKE ?)';
+    $types .= 'ss';
+    array_push($params, $like, $like);
+}
+
+$counts = db_one(
+    "SELECT COUNT(*) AS all_cnt,
+            SUM(status IN ('Open', 'In Progress')) AS active_cnt,
+            SUM(status = 'Resolved') AS resolved_cnt
+     FROM maintenance_requests
+     WHERE tenant_id = ?",
+    's',
+    [$me]
+);
+
+$whereSql = 'WHERE ' . implode(' AND ', $where);
+$pg = paginate((int) db_value("SELECT COUNT(*) FROM maintenance_requests r $whereSql", $types, $params), 12);
 $requests = db_all(
     "SELECT r.*,
             (SELECT COUNT(*) FROM maintenance_messages m WHERE m.request_id = r.id AND m.sender <> 'system') AS msg_count,
             COALESCE((SELECT MAX(m.created_at) FROM maintenance_messages m WHERE m.request_id = r.id), r.created_at) AS last_activity
      FROM maintenance_requests r
-     WHERE r.tenant_id = ?
-     ORDER BY last_activity DESC, r.id DESC
+     $whereSql
+     ORDER BY FIELD(r.status, 'Open', 'In Progress', 'Resolved'), last_activity DESC, r.id DESC
      LIMIT ? OFFSET ?",
-    'sii',
-    [$me, $pg['per'], $pg['offset']]
+    $types . 'ii',
+    array_merge($params, [$pg['per'], $pg['offset']])
 );
 $threads = maint_threads(array_column($requests, 'id'));
+$reopenId = (int) ($_GET['open'] ?? 0);
+
+function tenant_step_index($status)
+{
+    $map = ['In Progress' => 2, 'Resolved' => 3];
+    return $map[$status] ?? 1;
+}
 
 page_header('Maintenance', '', [
     'subtitle' => $prop
-        ? 'Reporting for ' . $prop['property_name'] . ' - ' . $prop['unit_name']
+        ? 'Reporting for ' . $prop['property_name'] . ' · ' . $prop['unit_name']
         : 'You need an active lease to request repairs.',
     'actions' => '<button type="button" class="btn tax-header-control tax-header-btn-primary no-print" data-bs-toggle="modal" data-bs-target="#newRequest"'
         . ($prop ? '' : ' disabled') . '><i class="fas fa-plus"></i><span>New Request</span></button>',
@@ -106,75 +153,191 @@ page_header('Maintenance', '', [
 ?>
 
 <div class="container-fluid px-0">
-    <div class="card table-card">
-        <div class="card-body p-0">
-            <?php if (empty($requests)): ?>
-                <div class="text-center py-5">
-                    <i class="fas fa-tools text-muted fa-2x mb-3 d-block"></i>
-                    <h6 class="fw-bold mb-1">No requests yet</h6>
-                    <p class="text-muted small mb-0">Repair requests you submit will appear here.</p>
+    <div class="maint-shell">
+        <div class="maint-command-bar">
+            <div class="report-seg-tabs" role="tablist" aria-label="Filter repairs">
+                <?php
+                $tabs = [
+                    'all' => ['All', (int) ($counts['all_cnt'] ?? 0)],
+                    'active' => ['Active', (int) ($counts['active_cnt'] ?? 0)],
+                    'resolved' => ['Resolved', (int) ($counts['resolved_cnt'] ?? 0)],
+                ];
+                foreach ($tabs as $key => [$label, $cnt]):
+                    $tabQuery = array_filter([
+                        'filter' => $key !== 'all' ? $key : '',
+                        'q' => $q,
+                    ], fn($v) => $v !== '');
+                    $tabHref = 'tenant_maintenance.php' . ($tabQuery ? '?' . http_build_query($tabQuery) : '');
+                    ?>
+                    <a href="<?= h($tabHref) ?>" class="report-seg-btn<?= $filter === $key ? ' active' : '' ?>">
+                        <span><?= h($label) ?></span>
+                        <span class="maint-seg-count"><?= $cnt ?></span>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+
+            <form method="GET" action="tenant_maintenance.php" class="m-0 ms-auto" id="tenantMaintSearch">
+                <?php if ($filter !== 'all'): ?>
+                    <input type="hidden" name="filter" value="<?= h($filter) ?>">
+                <?php endif; ?>
+                <div class="smart-search-group">
+                    <i class="fas fa-search smart-search-icon"></i>
+                    <input type="text" name="q" class="smart-search-input" placeholder="Search your requests..."
+                        autocomplete="off" value="<?= h($q) ?>">
+                    <?php if ($q !== ''): ?>
+                        <a href="tenant_maintenance.php<?= $filter !== 'all' ? '?filter=' . urlencode($filter) : '' ?>"
+                            class="smart-search-clear text-decoration-none" title="Clear search" aria-label="Clear search">
+                            <i class="fas fa-times"></i>
+                        </a>
+                    <?php endif; ?>
                 </div>
-            <?php else: ?>
-                <div class="table-responsive">
-                    <table class="table table-hover mb-0 align-middle">
-                        <thead>
-                            <tr>
-                                <th class="ps-4">Last activity</th>
-                                <th>Request</th>
-                                <th>Status</th>
-                                <th class="text-center pe-4">Chat</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <?php foreach ($requests as $r): ?>
-                                <tr class="maint-row" data-bs-toggle="modal" data-bs-target="#thread<?= (int) $r['id'] ?>">
-                                    <td class="ps-4 small text-nowrap"><?= date('d M Y, H:i', strtotime($r['last_activity'])) ?>
-                                    </td>
-                                    <td>
-                                        <div class="fw-semibold">
-                                            <?= h($r['title']) ?>
-                                            <?php if (!(int) $r['tenant_seen']): ?>
-                                                <span class="badge bg-primary ms-1" style="font-size:0.6rem;">NEW</span>
-                                            <?php endif; ?>
-                                        </div>
-                                        <div class="small text-muted text-truncate" style="max-width:320px;">
-                                            <?= h($r['description']) ?>
-                                        </div>
-                                    </td>
-                                    <td><?= status_badge($r['status']) ?></td>
-                                    <td class="text-center pe-4">
-                                        <i class="fas fa-comment-alt text-muted"></i>
-                                        <span class="small"><?= (int) $r['msg_count'] ?></span>
-                                    </td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-                <div class="px-3 pt-3"><?= pagination_html($pg) ?></div>
-            <?php endif; ?>
+            </form>
         </div>
+
+        <?php if (empty($requests)): ?>
+            <div class="text-center py-5 px-3">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-inline-flex align-items-center justify-content-center mb-3"
+                    style="width:64px;height:64px;">
+                    <i class="fas fa-tools text-primary fa-lg"></i>
+                </div>
+                <h6 class="fw-bold mb-1">
+                    <?= ($q !== '' || $filter !== 'all') ? 'No matching requests' : 'No repair requests yet' ?>
+                </h6>
+                <p class="text-muted small mb-3">
+                    <?= ($q !== '' || $filter !== 'all')
+                        ? 'Try clearing your filter or search term.'
+                        : 'Need something fixed? Submit a request and track its progress live here.' ?>
+                </p>
+                <?php if ($q !== '' || $filter !== 'all'): ?>
+                    <a href="tenant_maintenance.php" class="btn btn-sm btn-outline-secondary">Reset Filters</a>
+                <?php elseif ($prop): ?>
+                    <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#newRequest">
+                        <i class="fas fa-plus me-1"></i>New Request
+                    </button>
+                <?php endif; ?>
+            </div>
+        <?php else: ?>
+            <div class="maint-timeline-wrap">
+                <?php
+                $groups = [
+                    'active' => array_values(array_filter($requests, fn($r) => $r['status'] !== 'Resolved')),
+                    'resolved' => array_values(array_filter($requests, fn($r) => $r['status'] === 'Resolved')),
+                ];
+                foreach ($groups as $groupKey => $groupItems):
+                    if (!$groupItems) {
+                        continue;
+                    }
+                    $groupTitle = $groupKey === 'active' ? 'Active Repairs' : 'Past & Resolved';
+                    ?>
+                    <div class="maint-timeline-group">
+                        <div class="maint-timeline-group-label">
+                            <span><?= h($groupTitle) ?></span>
+                            <span class="maint-seg-count"><?= count($groupItems) ?></span>
+                        </div>
+                        <div class="maint-timeline">
+                            <?php foreach ($groupItems as $r):
+                                $id = (int) $r['id'];
+                                $unread = maint_has_unread($r, $threads[$id] ?? [], 'tenant');
+                                $step = tenant_step_index($r['status']);
+                                $nodeClasses = ['In Progress' => 'node-progress', 'Resolved' => 'node-resolved'];
+                                $nodeIcons = ['In Progress' => 'fa-wrench', 'Resolved' => 'fa-check'];
+                                $nodeClass = $nodeClasses[$r['status']] ?? 'node-open';
+                                $nodeIcon = $nodeIcons[$r['status']] ?? 'fa-circle-exclamation';
+                                ?>
+                                <div class="maint-timeline-item<?= $unread ? ' is-unread' : '' ?>" role="button" tabindex="0"
+                                    data-bs-toggle="offcanvas" data-bs-target="#threadDrawer<?= $id ?>"
+                                    aria-controls="threadDrawer<?= $id ?>">
+                                    <span class="maint-timeline-node <?= $nodeClass ?>">
+                                        <i class="fas <?= $nodeIcon ?>"></i>
+                                    </span>
+
+                                    <div class="maint-timeline-content">
+                                        <div class="d-flex align-items-start justify-content-between gap-2 flex-wrap">
+                                            <div class="d-flex align-items-center gap-2 flex-wrap">
+                                                <h6 class="fw-bold mb-0"><?= h($r['title']) ?></h6>
+                                                <?php if ($unread): ?>
+                                                    <span class="badge bg-primary tenant-new-badge" style="font-size:0.62rem;">NEW UPDATE</span>
+                                                <?php endif; ?>
+                                            </div>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <?= status_badge($r['status']) ?>
+                                                <span class="small text-muted text-nowrap">
+                                                    <?= date('d M Y, H:i', strtotime($r['last_activity'])) ?>
+                                                </span>
+                                            </div>
+                                        </div>
+
+                                        <p class="maint-timeline-desc mb-3"><?= h($r['description']) ?></p>
+
+                                        <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
+                                            <div class="maint-mini-progress" aria-label="Repair progress">
+                                                <span class="maint-prog-step <?= $step >= 1 ? 'done' : '' ?>">Reported</span>
+                                                <span class="maint-prog-line <?= $step >= 2 ? 'done' : '' ?>"></span>
+                                                <span class="maint-prog-step <?= $step >= 2 ? 'done' : '' ?>">In Progress</span>
+                                                <span class="maint-prog-line <?= $step >= 3 ? 'done' : '' ?>"></span>
+                                                <span class="maint-prog-step <?= $step >= 3 ? 'done' : '' ?>">Resolved</span>
+                                            </div>
+
+                                            <div class="maint-timeline-cta">
+                                                <span><i class="far fa-comment-dots me-1"></i><?= (int) $r['msg_count'] ?></span>
+                                                <span class="text-primary fw-semibold">Open thread <i
+                                                        class="fas fa-arrow-right ms-1"></i></span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+            <?php if ($pg['pages'] > 1): ?>
+                <div class="px-3 pb-3"><?= pagination_html($pg) ?></div>
+            <?php endif; ?>
+        <?php endif; ?>
     </div>
 </div>
 
+<!-- Guided New Request Modal -->
 <div class="modal fade" id="newRequest" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <form method="POST" class="modal-content">
             <?= csrf_field() ?>
             <div class="modal-header">
-                <h5 class="modal-title fw-bold">New Maintenance Request</h5>
+                <div>
+                    <h5 class="modal-title fw-bold">New Maintenance Request</h5>
+                    <div class="small text-muted">
+                        <?= $prop ? h($prop['property_name'] . ' · ' . $prop['unit_name']) : '' ?>
+                    </div>
+                </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body">
                 <div class="mb-3">
+                    <label class="form-label small fw-bold d-block">Quick category</label>
+                    <div class="maint-quick-chips">
+                        <button type="button" class="maint-quick-chip tenant-cat-chip"
+                            data-prefix="[Plumbing] ">Plumbing</button>
+                        <button type="button" class="maint-quick-chip tenant-cat-chip"
+                            data-prefix="[Electrical] ">Electrical</button>
+                        <button type="button" class="maint-quick-chip tenant-cat-chip"
+                            data-prefix="[Appliance] ">Appliance</button>
+                        <button type="button" class="maint-quick-chip tenant-cat-chip"
+                            data-prefix="[Locks & Doors] ">Locks &amp; Doors</button>
+                        <button type="button" class="maint-quick-chip tenant-cat-chip"
+                            data-prefix="[General] ">General</button>
+                    </div>
+                </div>
+                <div class="mb-3">
                     <label class="form-label small fw-bold">Issue title</label>
-                    <input type="text" name="title" class="form-control" maxlength="150" placeholder="e.g. Leaking pipe"
-                        required>
+                    <input type="text" name="title" id="newReqTitle" class="form-control" maxlength="150"
+                        placeholder="e.g. Leaking kitchen sink pipe" required>
                 </div>
                 <div class="mb-0">
                     <label class="form-label small fw-bold">Description</label>
                     <textarea name="description" class="form-control" rows="4" maxlength="2000"
-                        placeholder="Describe the problem in detail..." required></textarea>
+                        placeholder="Describe what happened, where it is, and any helpful access times..."
+                        required></textarea>
                 </div>
             </div>
             <div class="modal-footer border-0">
@@ -185,45 +348,61 @@ page_header('Maintenance', '', [
     </div>
 </div>
 
+<!-- Slide-Over Thread Drawers -->
 <?php foreach ($requests as $r):
     $id = (int) $r['id'];
     $resolved = ($r['status'] === 'Resolved');
     $unread = maint_has_unread($r, $threads[$id] ?? [], 'tenant');
     $canReopen = $prop && (int) $prop['id'] === (int) $r['property_id'];
+    $step = tenant_step_index($r['status']);
     ?>
-    <div class="modal fade" id="thread<?= $id ?>" data-id="<?= $id ?>" data-unread="<?= $unread ? 1 : 0 ?>" tabindex="-1"
-        aria-hidden="true">
-        <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <div>
-                        <h5 class="modal-title fw-bold"><?= h($r['title']) ?></h5>
-                        <div class="small"><?= status_badge($r['status']) ?></div>
-                    </div>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+    <div class="offcanvas offcanvas-end maint-offcanvas" tabindex="-1" id="threadDrawer<?= $id ?>" data-id="<?= $id ?>"
+        data-unread="<?= $unread ? '1' : '0' ?>" aria-labelledby="threadDrawerLabel<?= $id ?>">
+        <div class="offcanvas-header border-bottom">
+            <div class="min-w-0">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <h5 class="offcanvas-title fw-bold text-truncate" id="threadDrawerLabel<?= $id ?>"><?= h($r['title']) ?>
+                    </h5>
+                    <?= status_badge($r['status']) ?>
                 </div>
-                <div class="modal-body">
-                    <?= maint_thread_html($r, $threads[$id] ?? [], 'tenant') ?>
-                    <?php if ($resolved && !$canReopen): ?>
-                        <p class="small text-muted mb-0">This request is closed.</p>
-                    <?php else: ?>
-                        <form method="POST">
-                            <?= csrf_field() ?>
-                            <input type="hidden" name="request_id" value="<?= $id ?>">
-                            <?php if ($resolved): ?>
-                                <p class="small text-muted mb-2">Not satisfied with the outcome? Tell us what is still wrong to
-                                    reopen this request.</p>
-                            <?php endif; ?>
-                            <textarea name="message" class="form-control mb-2" rows="2" maxlength="2000"
-                                placeholder="<?= $resolved ? 'What is still wrong?' : 'Write a message to the admin...' ?>"
-                                required></textarea>
+                <div class="maint-mini-progress mt-2">
+                    <span class="maint-prog-step <?= $step >= 1 ? 'done' : '' ?>">Reported</span>
+                    <span class="maint-prog-line <?= $step >= 2 ? 'done' : '' ?>"></span>
+                    <span class="maint-prog-step <?= $step >= 2 ? 'done' : '' ?>">In Progress</span>
+                    <span class="maint-prog-line <?= $step >= 3 ? 'done' : '' ?>"></span>
+                    <span class="maint-prog-step <?= $step >= 3 ? 'done' : '' ?>">Resolved</span>
+                </div>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+        </div>
+        <div class="offcanvas-body d-flex flex-column p-0">
+            <div class="maint-drawer-thread flex-grow-1 p-3">
+                <?= maint_thread_html($r, $threads[$id] ?? [], 'tenant') ?>
+            </div>
+            <div class="maint-composer border-top">
+                <?php if ($resolved && !$canReopen): ?>
+                    <p class="small text-muted mb-0">This request is closed and can no longer be reopened.</p>
+                <?php else: ?>
+                    <form method="POST">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="request_id" value="<?= $id ?>">
+                        <?php if ($resolved): ?>
+                            <p class="small text-muted mb-2">Not satisfied with the outcome? Send a message to reopen this request.
+                            </p>
+                        <?php endif; ?>
+                        <div class="d-flex gap-2 align-items-end">
+                            <div class="flex-grow-1">
+                                <textarea name="message" class="form-control maint-reply-textarea" rows="2" maxlength="2000"
+                                    placeholder="<?= $resolved ? 'Describe what is still wrong...' : 'Write a message to management... (Ctrl+Enter to send)' ?>"
+                                    required></textarea>
+                            </div>
                             <button type="submit" name="send_message"
-                                class="btn <?= $resolved ? 'btn-warning' : 'btn-primary' ?> w-100">
-                                <?= $resolved ? 'Reopen Request' : 'Send' ?>
+                                class="btn <?= $resolved ? 'btn-warning' : 'btn-primary' ?> btn-sm px-3 flex-shrink-0">
+                                <i class="fas fa-paper-plane me-1"></i><?= $resolved ? 'Reopen' : 'Send' ?>
                             </button>
-                        </form>
-                    <?php endif; ?>
-                </div>
+                        </div>
+                    </form>
+                <?php endif; ?>
             </div>
         </div>
     </div>
@@ -231,24 +410,64 @@ page_header('Maintenance', '', [
 
 <?php
 db_exec("UPDATE tenant_notifications SET is_read = 1 WHERE tenant_id = ? AND type = 'maintenance_update'", 's', [$me]);
-page_footer(
-    "var CSRF = " . json_encode(csrf_token()) . ";
-document.querySelectorAll('.modal').forEach(function (m) {
-    m.addEventListener('shown.bs.modal', function () {
-        var t = m.querySelector('.maint-msg-thread');
-        if (t) { t.scrollTop = t.scrollHeight; }
-        if (m.dataset.unread === '1') {
+
+$tenantJs = "var CSRF = " . json_encode(csrf_token()) . ";\n"
+    . "var REOPEN_ID = " . json_encode($reopenId) . ";\n" . <<<'JS'
+document.querySelectorAll('.maint-offcanvas').forEach(function (drawer) {
+    drawer.addEventListener('shown.bs.offcanvas', function () {
+        var threadBox = drawer.querySelector('.maint-drawer-thread');
+        if (threadBox) threadBox.scrollTop = threadBox.scrollHeight;
+
+        var id = drawer.dataset.id;
+        var card = document.querySelector('.maint-timeline-item[data-bs-target="#threadDrawer' + id + '"]');
+        if (card) {
+            card.classList.remove('is-unread');
+            var badge = card.querySelector('.tenant-new-badge');
+            if (badge) badge.remove();
+        }
+
+        if (drawer.dataset.unread === '1') {
             var f = new FormData();
             f.append('csrf_token', CSRF);
-            f.append('mark_read', m.dataset.id);
+            f.append('mark_read', id);
             fetch(location.href, {method: 'POST', body: f});
-            m.dataset.unread = '0';
+            drawer.dataset.unread = '0';
         }
     });
-    m.addEventListener('hidden.bs.modal', function () {
-        m.querySelectorAll('.maint-msg-bubble.unread').forEach(function (b) {
+    drawer.addEventListener('hidden.bs.offcanvas', function () {
+        drawer.querySelectorAll('.maint-msg-bubble.unread').forEach(function (b) {
             b.classList.remove('unread');
         });
     });
-});"
-);
+});
+
+document.querySelectorAll('.tenant-cat-chip').forEach(function (chip) {
+    chip.addEventListener('click', function () {
+        var input = document.getElementById('newReqTitle');
+        if (!input) return;
+        var prefix = chip.dataset.prefix || '';
+        var stripped = input.value.replace(/^\[[^\]]+\]\s*/, '');
+        input.value = prefix + stripped;
+        input.focus();
+    });
+});
+
+document.querySelectorAll('.maint-reply-textarea').forEach(function (ta) {
+    ta.addEventListener('keydown', function (e) {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+            e.preventDefault();
+            var form = ta.closest('form');
+            var submitBtn = form ? form.querySelector('button[type="submit"]') : null;
+            if (submitBtn) submitBtn.click();
+        }
+    });
+});
+
+if (REOPEN_ID) {
+    var targetDrawer = document.getElementById('threadDrawer' + REOPEN_ID);
+    if (targetDrawer && window.bootstrap) {
+        new bootstrap.Offcanvas(targetDrawer).show();
+    }
+}
+JS;
+page_footer($tenantJs);
