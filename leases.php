@@ -72,7 +72,7 @@ $leases = [];
 foreach ($leases_data as $row) {
     if ($row['status'] === 'Active') {
         $row['arrears'] = compute_arrears_optimized($row);
-        $row['current_rent_display'] = rent_for_cycle($row['lease_id'], $row['rent_due_date'] ?: $today, (float) $row['monthly_rent']);
+        $row['current_rent_display'] = rent_for_cycle($row['lease_id'], $row['arrears']['next_due'] ?: $today, (float) $row['monthly_rent']);
     } else {
         $row['arrears'] = null;
         $row['current_rent_display'] = (float) $row['monthly_rent'];
@@ -98,6 +98,7 @@ ob_start(); ?>
 $headerActions = ob_get_clean();
 
 page_header('Lease Agreements', '', [
+    'tone' => $currentTab === 'ended' ? 'warning' : 'primary',
     'subtitle' => 'Monitor active tenancies, payment progress, and lease expirations.',
     'actions' => $headerActions,
 ]);
@@ -130,12 +131,12 @@ page_header('Lease Agreements', '', [
         if ($tab === 'Active') {
             foreach ($visible as $l) {
                 $a = $l['arrears'];
-                if ($a['owed'] > 0.004)
-                    $overdueCount++;
-                elseif ($a['owed'] < -0.004)
+                if ($a['owed'] < -0.004)
                     $advanceCount++;
-                elseif ($l['rent_due_date'] === $today || ($l['rent_due_date'] && strtotime($l['rent_due_date']) - strtotime($today) <= 7 * 86400))
+                elseif ($a['next_due'] === $today || ($a['next_due'] && $a['next_due'] > $today && strtotime($a['next_due']) - strtotime($today) <= 7 * 86400))
                     $dueSoonCount++;
+                elseif ($a['owed'] > 0.004)
+                    $overdueCount++;
                 else
                     $uptodateCount++;
             }
@@ -180,7 +181,9 @@ page_header('Lease Agreements', '', [
                             Overdue <span class="filter-chip-count"><?php echo $overdueCount; ?></span>
                         </button>
                         <button type="button" class="filter-chip" data-chip="due">
-                            Due Soon <span class="filter-chip-count"><?php echo $dueSoonCount; ?></span>
+                            Due Soon <span class="filter-chip-count">
+                                <?php echo $dueSoonCount; ?>
+                            </span>
                         </button>
                         <button type="button" class="filter-chip" data-chip="Up to date">
                             Up to date <span class="filter-chip-count"><?php echo $uptodateCount; ?></span>
@@ -220,20 +223,57 @@ page_header('Lease Agreements', '', [
                             $endFor = $l['status'] === 'Ended' ? ($l['move_out_date'] ?: $l['end_date'] ?: $today) : $today;
                             $monthsRunning = max(0, (int) floor((strtotime($endFor) - strtotime($l['start_date'])) / (30.44 * 86400)));
 
-                            $paidUpto = ($l['status'] === 'Active' && $l['rent_due_date']) ? $l['rent_due_date'] : null;
+                            $paidUpto = ($l['status'] === 'Active' && !empty($a['next_due'])) ? $a['next_due'] : null;
                             $leaseStatus = '';
+                            $balanceMonths = [];
                             if ($tab === 'Active') {
-                                if ($a['owed'] > 0.004)
-                                    $leaseStatus = 'Overdue';
-                                elseif ($a['owed'] < -0.004)
+                                if ($a['owed'] < -0.004)
                                     $leaseStatus = 'Paid in Advance';
-                                elseif ($l['rent_due_date'] === $today)
+                                elseif ($a['next_due'] === $today)
                                     $leaseStatus = 'Due today';
-                                elseif ($l['rent_due_date'] && strtotime($l['rent_due_date']) - strtotime($today) <= 7 * 86400)
+                                elseif ($a['next_due'] && $a['next_due'] > $today && strtotime($a['next_due']) - strtotime($today) <= 7 * 86400)
                                     $leaseStatus = 'Due soon';
+                                elseif ($a['owed'] > 0.004)
+                                    $leaseStatus = 'Overdue';
                                 else
                                     $leaseStatus = 'Up to date';
                             }
+
+                            if ($a['owed'] > 0.004 || $a['owed'] < -0.004) {
+                                $anchorDate = $l['move_in_date'] ?: $a['next_due'];
+                                $baseRent = (float) $l['monthly_rent'];
+                                $lid = (int) $l['lease_id'];
+                                $remainingPaid = round((float) ($l['total_paid_approved'] ?? 0), 2);
+                                if ($anchorDate) {
+                                    for ($k = 0; $k < 600; $k++) {
+                                        $cycleDue = add_months($anchorDate, $k);
+                                        $cycleRent = rent_for_cycle($lid, $cycleDue, $baseRent);
+                                        $paidForCycle = min($remainingPaid, $cycleRent);
+                                        $remainingPaid = round($remainingPaid - $paidForCycle, 2);
+
+                                        if ($a['owed'] > 0.004) {
+                                            if ($cycleDue > $today) {
+                                                break;
+                                            }
+                                            if ($paidForCycle < $cycleRent - 0.005) {
+                                                $balanceMonths[] = date('M', strtotime($cycleDue));
+                                            }
+                                        } else {
+                                            if ($cycleDue <= $today && $remainingPaid <= 0.004) {
+                                                break;
+                                            }
+                                            if ($cycleDue > $today) {
+                                                if ($paidForCycle > 0.004) {
+                                                    $balanceMonths[] = date('M', strtotime($cycleDue));
+                                                } else {
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             ?>
                             <tr data-property="<?php echo h($l['property_name']); ?>"
                                 data-unit="<?php echo h($l['unit_name']); ?>" data-tenant="<?php echo h($l['tenant_name']); ?>"
@@ -262,25 +302,15 @@ page_header('Lease Agreements', '', [
                                         <?php if ($a['owed'] < -0.004): ?>
                                             <span class="text-success fw-bold">Credit: <?php echo money(abs($a['owed'])); ?></span>
                                         <?php elseif ($a['owed'] > 0.004): ?>
-                                            <span class="text-danger fw-bold"><?php echo money($a['owed']); ?></span>
+                                            <span class="text-danger fw-bold">Owed: <?php echo money($a['owed']); ?></span>
                                         <?php else: ?>
                                             <span class="text-muted">Clear</span>
                                         <?php endif; ?>
+                                        <?php if (!empty($balanceMonths)): ?>
+                                            <div class="small text-muted"><?php echo h(implode(', ', $balanceMonths)); ?></div>
+                                        <?php endif; ?>
                                     </td>
-                                    <td>
-                                        <?php
-                                        if ($a['owed'] > 0.004)
-                                            echo '<span class="badge badge-overdue">Overdue</span>';
-                                        elseif ($a['owed'] < -0.004)
-                                            echo '<span class="badge badge-advance">Paid in Advance</span>';
-                                        elseif ($l['rent_due_date'] === $today)
-                                            echo '<span class="badge badge-due">Due today</span>';
-                                        elseif ($l['rent_due_date'] && strtotime($l['rent_due_date']) - strtotime($today) <= 7 * 86400)
-                                            echo '<span class="badge badge-due">Due soon</span>';
-                                        else
-                                            echo '<span class="badge badge-uptodate">Up to date</span>';
-                                        ?>
-                                    </td>
+                                    <td><?php echo status_badge($leaseStatus); ?></td>
                                     <td class="text-end">
                                         <span data-bs-toggle="tooltip" data-bs-placement="top" title="View Lease">
                                             <button type="button" class="btn-icon btn-icon-primary" data-bs-toggle="modal"
@@ -324,94 +354,148 @@ foreach ($leases as $l):
 
     $history = db_all(
         "SELECT payment_date, payment_due_date, amount_paid, tax_amount, payment_status, base_rent
-         FROM payments WHERE lease_id = ? ORDER BY payment_due_date DESC, id DESC LIMIT 6",
+         FROM payments WHERE lease_id = ? ORDER BY payment_due_date DESC, id DESC LIMIT 4",
         'i',
         [$lid]
     );
 
-    $paidUpto = add_months($l['rent_due_date'], -1);
-    if ($paidUpto < $l['start_date'])
-        $paidUpto = null;
-    $monthsRunning = max(0, (int) floor((strtotime($today) - strtotime($l['start_date'])) / (30.44 * 86400)));
+    $anchorDate = $l['move_in_date'] ?: $a['next_due'];
+    $baseRent = (float) $l['monthly_rent'];
+    $remainingPaid = round((float) ($l['total_paid_approved'] ?? 0), 2);
+    $monthsRunning = 0;
+    if ($anchorDate && $a['owed'] > 0.004) {
+        for ($k = 0; $k < 600; $k++) {
+            $cycleDue = add_months($anchorDate, $k);
+            if ($cycleDue > $today) {
+                break;
+            }
+            $cycleRent = rent_for_cycle($lid, $cycleDue, $baseRent);
+            $paidForCycle = min($remainingPaid, $cycleRent);
+            $remainingPaid = round($remainingPaid - $paidForCycle, 2);
+            if ($paidForCycle < $cycleRent - 0.005) {
+                $monthsRunning++;
+            }
+        }
+    }
     ?>
     <div class="modal fade" id="leaseModal<?php echo $lid; ?>" tabindex="-1" aria-hidden="true">
-        <div class="modal-dialog modal-lg">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h5 class="modal-title fw-bold">
-                        <?php echo h($l['property_name'] . ' - ' . $l['unit_name']); ?>
-                    </h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content moveout-modal">
+                <div class="moveout-modal-hero border-bottom">
+                    <div class="moveout-hero-icon" style="background: #eff6ff; color: #2563eb;">
+                        <i class="fas fa-file-contract"></i>
+                    </div>
+                    <div class="flex-grow-1 min-w-0">
+                        <div class="moveout-hero-eyebrow">Active Lease Overview</div>
+                        <h5 class="modal-title fw-bold text-truncate mb-0">
+                            <?php echo h($l['property_name'] . ' — ' . $l['unit_name']); ?>
+                        </h5>
+                        <div class="small text-muted mt-1">
+                            <i class="fas fa-user me-1"></i><?php echo h($l['tenant_name']); ?>
+                            <?php if (!empty($l['phone_no'])): ?>
+                                <span class="mx-1">&bull;</span><?php echo h($l['phone_no']); ?>
+                            <?php endif; ?>
+                            <span class="mx-1">&bull;</span>Since <?php echo fmt_date($l['start_date']); ?>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
-                <div class="modal-body">
+
+                <div class="modal-body p-4">
                     <div class="row g-3 mb-4">
-                        <div class="col-md-3">
-                            <div class="summary-box">
-                                <span class="label">Next Due Date</span>
-                                <span class="value"><?php echo fmt_date($a['next_due']); ?></span>
+                        <div class="col-6 col-md-3">
+                            <div class="bento-kpi p-3 h-100">
+                                <span class="bento-kpi-title">Next Due Date</span>
+                                <div class="fw-bold fs-6 text-dark tabular-nums mt-2">
+                                    <?php echo fmt_date($a['next_due']); ?>
+                                </div>
                             </div>
                         </div>
-                        <div class="col-md-3">
-                            <div class="summary-box">
-                                <span class="label"><?php echo date('M Y', strtotime($a['next_due'])); ?> Balance</span>
-                                <span class="value"><?php echo money($a['current_balance']); ?></span>
+                        <div class="col-6 col-md-3">
+                            <div class="bento-kpi p-3 h-100">
+                                <span class="bento-kpi-title"><?php echo date('M Y', strtotime($a['next_due'])); ?>
+                                    Balance</span>
+                                <div class="fw-bold fs-6 text-dark tabular-nums mt-2">
+                                    <?php echo money($a['current_balance']); ?>
+                                </div>
                             </div>
                         </div>
-                        <div class="col-md-3">
-                            <div class="summary-box">
-                                <span class="label">Total Owed/Credit</span>
-                                <span
-                                    class="value <?php echo $a['owed'] > 0 ? 'text-danger' : ($a['owed'] < 0 ? 'text-success' : ''); ?>">
-                                    <?php echo ($a['owed'] < 0) ? 'Credit: ' . money(abs($a['owed'])) : money($a['owed']); ?>
-                                </span>
+                        <div class="col-6 col-md-3">
+                            <div class="bento-kpi p-3 h-100">
+                                <span class="bento-kpi-title">Total Owed / Credit</span>
+                                <div
+                                    class="fw-bold fs-6 tabular-nums mt-2 <?php echo $a['owed'] > 0.004 ? 'text-danger' : ($a['owed'] < -0.004 ? 'text-success' : 'text-dark'); ?>">
+                                    <?php echo ($a['owed'] < -0.004) ? 'Credit: ' . money(abs($a['owed'])) : money($a['owed']); ?>
+                                </div>
                             </div>
                         </div>
-                        <div class="col-md-3">
-                            <div class="summary-box">
-                                <span class="label">Months Running</span>
-                                <span class="value"><?php echo $monthsRunning; ?></span>
+                        <div class="col-6 col-md-3">
+                            <div class="bento-kpi p-3 h-100">
+                                <span class="bento-kpi-title">Months Running</span>
+                                <div class="fw-bold fs-6 text-dark tabular-nums mt-2">
+                                    <?php echo $monthsRunning; ?> <span class="small fw-normal text-muted">mo(s)</span>
+                                </div>
                             </div>
                         </div>
                     </div>
 
-                    <h6 class="fw-bold mb-3"><i class="fas fa-receipt me-2 text-primary"></i>Payment History (Latest 6)</h6>
-                    <?php if (count($history) === 0): ?>
-                        <div class="text-center py-3 text-muted small">No payments recorded yet.</div>
-                    <?php else: ?>
-                        <div class="table-responsive">
-                            <table class="table table-sm table-hover border">
-                                <thead class="table-light">
-                                    <tr>
-                                        <th>Paid On</th>
-                                        <th>For Month</th>
-                                        <th>Amount</th>
-                                        <th>Tax</th>
-                                        <th>Status</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php foreach ($history as $h): ?>
-                                        <tr>
-                                            <td><?php echo fmt_date($h['payment_date']); ?></td>
-                                            <td><?php echo fmt_date($h['payment_due_date']); ?></td>
-                                            <td class="fw-semibold"><?php echo money($h['amount_paid']); ?></td>
-                                            <td><?php echo money($h['tax_amount']); ?></td>
-                                            <td><?php echo status_badge($h['payment_status']); ?></td>
-                                        </tr>
-                                    <?php endforeach; ?>
-                                </tbody>
-                            </table>
+                    <div class="moveout-summary-card p-0 overflow-hidden">
+                        <div class="d-flex align-items-center justify-content-between px-3 py-2 border-bottom bg-white">
+                            <h6 class="fw-bold mb-0 small text-uppercase text-muted" style="letter-spacing: 0.05em;">
+                                <i class="fas fa-receipt me-2 text-primary"></i>Payment History (Latest 4)
+                            </h6>
+                            <span class="small fw-semibold text-muted">
+                                Rent: <?php echo money($l['current_rent_display']); ?>/mo
+                            </span>
                         </div>
-                    <?php endif; ?>
+                        <?php if (count($history) === 0): ?>
+                            <div class="text-center py-4 text-muted small">
+                                <i class="fas fa-inbox d-block mb-1 opacity-50 fs-5"></i>
+                                No payments recorded yet.
+                            </div>
+                        <?php else: ?>
+                            <div class="table-responsive">
+                                <table class="table table-sm table-hover align-middle mb-0">
+                                    <thead>
+                                        <tr>
+                                            <th>Paid On</th>
+                                            <th>For Month</th>
+                                            <th>Amount</th>
+                                            <th>Tax</th>
+                                            <th>Status</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <?php foreach ($history as $h): ?>
+                                            <tr>
+                                                <td class="tabular-nums"><?php echo fmt_date($h['payment_date']); ?></td>
+                                                <td class="tabular-nums"><?php echo fmt_date($h['payment_due_date']); ?></td>
+                                                <td class="fw-semibold tabular-nums"><?php echo money($h['amount_paid']); ?></td>
+                                                <td class="text-muted tabular-nums"><?php echo money($h['tax_amount']); ?></td>
+                                                <td><?php echo status_badge($h['payment_status']); ?></td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                </div>
 
-                    <div class="text-end mt-4">
-                        <a href="payments.php?property_id=<?php echo (int) $l['property_id']; ?>"
-                            class="btn btn-primary btn-sm px-3">Record Payment</a>
-                        <button type="button" class="btn btn-outline-secondary btn-sm px-3 ms-2" data-bs-toggle="modal"
-                            data-bs-target="#rentChangeModal<?php echo $lid; ?>">
-                            Change Rent
+                <div
+                    class="modal-footer border-top bg-light px-4 py-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <a href="move_out.php" class="btn btn-outline-warning btn-sm rounded-pill px-3">
+                        <i class="fas fa-sign-out-alt me-1"></i>Move Out
+                    </a>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3"
+                            data-bs-toggle="modal" data-bs-target="#rentChangeModal<?php echo $lid; ?>">
+                            <i class="fas fa-sliders-h me-1"></i>Change Rent
                         </button>
-                        <a href="move_out.php" class="btn btn-outline-warning btn-sm px-3 ms-2">Move Out</a>
+                        <a href="payments.php?property_id=<?php echo (int) $l['property_id']; ?>"
+                            class="btn btn-primary btn-sm rounded-pill px-3">
+                            <i class="fas fa-plus me-1"></i>Record Payment
+                        </a>
                     </div>
                 </div>
             </div>

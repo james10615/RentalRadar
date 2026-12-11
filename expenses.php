@@ -547,21 +547,28 @@ page_header('Expenses', '', [
 </div>
 
 <div class="modal fade" id="addExpenseModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header">
-                <h5 class="modal-title fw-bold"><i class="fas fa-receipt me-2 text-primary"></i>Record Expense</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <?php echo render_modal_flash('addExpenseModal'); ?>
-                <form method="POST" action="expenses.php">
-                    <?php echo csrf_field(); ?>
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <form method="POST" action="expenses.php" class="modal-content moveout-modal">
+            <?php echo csrf_field(); ?>
 
-                    <div class="reg-section-label"><i class="fas fa-tags"></i> Category &amp; Property</div>
-                    <div class="row g-3 mb-2">
+            <div class="moveout-modal-hero border-bottom">
+                <span class="moveout-hero-icon tone-warning"><i class="fas fa-receipt"></i></span>
+                <div class="flex-grow-1 min-w-0">
+                    <div class="moveout-hero-eyebrow">Expense Tracking</div>
+                    <h5 class="modal-title fw-bold mb-0">Record Expense</h5>
+                    <div class="small text-muted">Log a property maintenance, utility, or operational cost.</div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+
+            <div class="modal-body p-4">
+                <?php echo render_modal_flash('addExpenseModal'); ?>
+
+                <div class="moveout-summary-card mb-3">
+                    <div class="reg-section-label mt-0"><i class="fas fa-tags"></i> Category &amp; Property</div>
+                    <div class="row g-3">
                         <div class="col-md-6">
-                            <label for="exp_category" class="form-label">Category</label>
+                            <label for="exp_category" class="form-label small fw-bold">Category</label>
                             <select id="exp_category" name="category" class="form-select" required>
                                 <option value="" disabled selected>Select category...</option>
                                 <?php foreach (expense_categories() as $c): ?>
@@ -570,7 +577,7 @@ page_header('Expenses', '', [
                             </select>
                         </div>
                         <div class="col-md-6">
-                            <label for="exp_property" class="form-label">Property</label>
+                            <label for="exp_property" class="form-label small fw-bold">Property</label>
                             <select id="exp_property" name="property_id" class="form-select">
                                 <option value="0">General / Portfolio-wide</option>
                                 <?php foreach ($allProperties as $p): ?>
@@ -581,39 +588,43 @@ page_header('Expenses', '', [
                             </select>
                         </div>
                     </div>
+                </div>
 
-                    <div class="reg-section-label"><i class="fas fa-money-bill-wave"></i> Amount &amp; Date</div>
-                    <div class="row g-3 mb-2">
+                <div class="moveout-summary-card mb-3">
+                    <div class="reg-section-label mt-0"><i class="fas fa-money-bill-wave"></i> Amount &amp; Date</div>
+                    <div class="row g-3">
                         <div class="col-md-6">
-                            <label for="exp_amount" class="form-label">Amount (Kshs)</label>
+                            <label for="exp_amount" class="form-label small fw-bold">Amount (Kshs)</label>
                             <div class="input-group">
-                                <span class="input-group-text">Kshs</span>
-                                <input type="number" id="exp_amount" name="amount" class="form-control" step="0.01"
-                                    min="0.01" required placeholder="0.00">
+                                <span class="input-group-text bg-white fw-semibold text-muted">Kshs</span>
+                                <input type="number" id="exp_amount" name="amount" class="form-control tabular-nums"
+                                    step="0.01" min="0.01" required placeholder="0.00">
                             </div>
                         </div>
                         <div class="col-md-6">
-                            <label for="exp_date" class="form-label">Expense Date</label>
-                            <input type="date" id="exp_date" name="expense_date" class="form-control"
+                            <label for="exp_date" class="form-label small fw-bold">Expense Date</label>
+                            <input type="date" id="exp_date" name="expense_date" class="form-control tabular-nums"
                                 value="<?php echo date('Y-m-d'); ?>" max="<?php echo date('Y-m-d'); ?>" required>
                         </div>
                     </div>
+                </div>
 
-                    <div class="mb-2">
-                        <label for="exp_description" class="form-label">Description</label>
-                        <textarea id="exp_description" name="description" class="form-control" rows="2" maxlength="255"
-                            placeholder="Optional - e.g. Plumber callout for unit A1"></textarea>
-                    </div>
-
-                    <div class="text-end mt-4">
-                        <button type="button" class="btn btn-light me-2" data-bs-dismiss="modal">Cancel</button>
-                        <button type="submit" name="add_expense" class="btn btn-primary px-4 fw-bold">
-                            <i class="fas fa-plus me-2"></i>Save Expense
-                        </button>
-                    </div>
-                </form>
+                <div>
+                    <label for="exp_description" class="form-label small fw-bold">
+                        Description <span class="text-muted fw-normal">(optional)</span>
+                    </label>
+                    <textarea id="exp_description" name="description" class="form-control" rows="2" maxlength="255"
+                        placeholder="e.g. Plumber callout for unit A1, gate repair, electricity bill..."></textarea>
+                </div>
             </div>
-        </div>
+
+            <div class="modal-footer border-top bg-light px-4 py-3 d-flex justify-content-end gap-2">
+                <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" name="add_expense" class="btn btn-primary rounded-pill px-4 fw-bold">
+                    <i class="fas fa-plus me-1"></i> Save Expense
+                </button>
+            </div>
+        </form>
     </div>
 </div>
 

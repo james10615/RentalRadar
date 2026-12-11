@@ -82,8 +82,25 @@ ob_start(); ?>
 </a>
 <?php
 $headerActions = ob_get_clean();
+$printCss = '<style>
+@media print {
+    .bento-panel {
+        break-inside: auto !important;
+        overflow: visible !important;
+    }
+    .table-responsive {
+        overflow: visible !important;
+    }
+    #arrearsTable thead {
+        display: table-header-group;
+    }
+    #arrearsTable tr {
+        break-inside: avoid;
+    }
+}
+</style>';
 
-page_header('Arrears', '', [
+page_header('Arrears', $printCss, [
     'subtitle' => 'Tenants with an outstanding balance, ranked by what they owe.',
     'actions' => $headerActions,
 ]);
@@ -103,7 +120,8 @@ page_header('Arrears', '', [
                     <span class="bento-kpi-value tabular-nums"><?php echo number_format($tenantCount); ?></span>
                 </div>
                 <div class="bento-progress mt-3">
-                    <div class="bento-progress-fill bg-danger" style="width: <?php echo $tenantCount > 0 ? 100 : 0; ?>%;"></div>
+                    <div class="bento-progress-fill bg-danger"
+                        style="width: <?php echo $tenantCount > 0 ? 100 : 0; ?>%;"></div>
                 </div>
                 <div class="bento-kpi-foot">
                     <span>1 Mo: <strong><?php echo $oneMonthCount; ?></strong></span>
@@ -122,7 +140,8 @@ page_header('Arrears', '', [
                     <span class="bento-kpi-value text-danger tabular-nums"><?php echo money($totalOwed); ?></span>
                 </div>
                 <div class="bento-progress mt-3">
-                    <div class="bento-progress-fill bg-warning" style="width: <?php echo $totalOwed > 0 ? 100 : 0; ?>%;"></div>
+                    <div class="bento-progress-fill bg-warning"
+                        style="width: <?php echo $totalOwed > 0 ? 100 : 0; ?>%;"></div>
                 </div>
                 <div class="bento-kpi-foot">
                     <span>Uncollected rent balance</span>
@@ -138,10 +157,12 @@ page_header('Arrears', '', [
                     <span class="bento-kpi-icon tone-primary"><i class="fas fa-calendar-alt"></i></span>
                 </div>
                 <div class="bento-kpi-hero">
-                    <span class="bento-kpi-value tabular-nums"><?php echo $avgDays; ?> <small class="fs-6 fw-semibold text-muted">days</small></span>
+                    <span class="bento-kpi-value tabular-nums"><?php echo $avgDays; ?> <small
+                            class="fs-6 fw-semibold text-muted">days</small></span>
                 </div>
                 <div class="bento-progress mt-3">
-                    <div class="bento-progress-fill bg-primary" style="width: <?php echo min(100, round(($avgDays / 60) * 100)); ?>%;"></div>
+                    <div class="bento-progress-fill bg-primary"
+                        style="width: <?php echo min(100, round(($avgDays / 60) * 100)); ?>%;"></div>
                 </div>
                 <div class="bento-kpi-foot">
                     <span>Across overdue accounts</span>
@@ -241,8 +262,7 @@ page_header('Arrears', '', [
                             $a = $r['arrears']; ?>
                             <tr data-tenant="<?php echo h($r['tenant_name']); ?>"
                                 data-property="<?php echo h($r['property_name']); ?>"
-                                data-unit="<?php echo h($r['unit_name']); ?>"
-                                data-phone="<?php echo h($r['phone_no']); ?>"
+                                data-unit="<?php echo h($r['unit_name']); ?>" data-phone="<?php echo h($r['phone_no']); ?>"
                                 data-cycles="<?php echo (int) $a['cycles']; ?>">
                                 <td>
                                     <div class="d-flex align-items-center gap-2">
@@ -262,7 +282,8 @@ page_header('Arrears', '', [
                                     <div class="tabular-nums"><i class="fas fa-phone me-1 text-muted"></i><span
                                             data-hl="phone"><?php echo h($r['phone_no']); ?></span></div>
                                     <?php if (!empty($r['email'])): ?>
-                                        <div class="text-muted"><i class="fas fa-envelope me-1"></i><?php echo h($r['email']); ?></div>
+                                        <div class="text-muted"><i class="fas fa-envelope me-1"></i><?php echo h($r['email']); ?>
+                                        </div>
                                     <?php endif; ?>
                                 </td>
                                 <td>
@@ -308,7 +329,8 @@ page_header('Arrears', '', [
                 </div>
                 <h6 class="fw-bold mb-1">No Matching Arrears</h6>
                 <p class="text-muted small mb-3">No tenants match your active search or overdue filter.</p>
-                <button type="button" class="btn btn-sm btn-outline-secondary" id="arrearsLiveResetBtn">Clear Filters</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="arrearsLiveResetBtn">Clear
+                    Filters</button>
             </div>
         </div>
     <?php endif; ?>

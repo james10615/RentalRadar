@@ -18,6 +18,21 @@ $lease = db_one(
     [$me]
 );
 
+$endedLease = !$lease ? db_one(
+    "SELECT l.move_out_date, p.property_name, p.unit_name,
+            d.amount_due, d.amount_paid, d.deductions, d.deduction_reason,
+            d.refund_amount, d.refund_date, d.refund_method, d.refund_reference,
+            d.status AS deposit_status
+     FROM leases l
+     JOIN properties p ON p.id = l.property_id
+     LEFT JOIN deposits d ON d.lease_id = l.id
+     WHERE l.tenant_id = ? AND l.status = 'Ended'
+     ORDER BY COALESCE(l.move_out_at, l.move_out_date) DESC, l.id DESC
+     LIMIT 1",
+    's',
+    [$me]
+) : null;
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['request_deposit_payment'])) {
     csrf_verify();
 
@@ -184,24 +199,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['withdraw_move_out_not
     redirect('tenant_deposit.php?tab=moveout#move-out-notices-section');
 }
 
-$paymentRequests = db_all(
+$paymentRequests = ($lease && !empty($lease['deposit_id'])) ? db_all(
     "SELECT id, amount, payment_date, payment_method, reference_code, notes,
             status, decline_reason, created_at
      FROM deposit_payment_requests
-     WHERE tenant_id = ?
+     WHERE deposit_id = ? AND tenant_id = ?
      ORDER BY created_at DESC",
-    's',
-    [$me]
-);
+    'is',
+    [(int) $lease['deposit_id'], $me]
+) : [];
 
-$moveOutNotices = db_all(
+$moveOutNotices = $lease ? db_all(
     "SELECT id, intended_move_out_date, message, status, admin_note, created_at
      FROM move_out_notices
-     WHERE tenant_id = ?
+     WHERE lease_id = ? AND tenant_id = ?
      ORDER BY created_at DESC",
-    's',
-    [$me]
-);
+    'is',
+    [(int) $lease['lease_id'], $me]
+) : [];
 
 $newRequestIds = [];
 $newNoticeIds = [];
@@ -243,6 +258,8 @@ ob_start(); ?>
 $headerActions = ob_get_clean();
 
 page_header('My Deposit & Move-Out', '', [
+    'icon' => $tab === 'moveout' ? 'fa-door-open' : 'fa-vault',
+    'tone' => $tab === 'moveout' ? 'warning' : 'primary',
     'subtitle' => 'Track your deposit and communicate your plans securely.',
     'actions' => $headerActions,
 ]);
@@ -256,9 +273,88 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
 <div class="container-fluid px-0">
 
     <?php if (!$lease): ?>
-        <div class="alert alert-info rounded-4 border-0 shadow-sm p-4">
-            You do not currently have an active lease.
-        </div>
+        <?php if (!empty($endedLease)):
+            $depStatus = $endedLease['deposit_status'] ?? '';
+            $deductions = (float) ($endedLease['deductions'] ?? 0);
+            ?>
+            <div class="bento-panel p-4">
+                <div class="d-flex align-items-start gap-3 flex-wrap mb-4">
+                    <span class="moveout-hero-icon <?php echo $depStatus === 'Refunded' ? 'tone-success' : 'tone-warning'; ?>">
+                        <i class="fas <?php echo $depStatus === 'Refunded' ? 'fa-hand-holding-usd' : 'fa-door-open'; ?>"></i>
+                    </span>
+                    <div>
+                        <div class="moveout-hero-eyebrow">Moved Out</div>
+                        <h5 class="fw-bold mb-1"><?php echo h($endedLease['property_name'] . ' - ' . $endedLease['unit_name']); ?></h5>
+                        <div class="small text-muted">
+                            Move-out date: <strong><?php echo !empty($endedLease['move_out_date']) ? fmt_date($endedLease['move_out_date']) : '—'; ?></strong>
+                        </div>
+                    </div>
+                </div>
+
+                <?php if ($depStatus === 'Awaiting Refund'): ?>
+                    <div class="alert alert-warning border-0 rounded-4 mb-0">
+                        <strong><i class="fas fa-hourglass-half me-2"></i>Deposit Refund In Progress</strong>
+                        <div class="small mt-1">
+                            Your deposit of <strong><?php echo money($endedLease['amount_paid']); ?></strong> is being processed by management. You will be notified once the refund is completed.
+                        </div>
+                    </div>
+                <?php elseif ($depStatus === 'Refunded'): ?>
+                    <div class="alert alert-success border-0 rounded-4 mb-3">
+                        <strong><i class="fas fa-check-circle me-2"></i>Deposit Refunded</strong>
+                        <div class="small mt-1">
+                            Your deposit settlement has been completed.
+                        </div>
+                    </div>
+                    <div class="moveout-summary-card">
+                        <div class="moveout-summary-grid">
+                            <div>
+                                <span class="moveout-meta-label">Deposit Paid</span>
+                                <span class="moveout-meta-val tabular-nums"><?php echo money($endedLease['amount_paid']); ?></span>
+                            </div>
+                            <div>
+                                <span class="moveout-meta-label">Deductions</span>
+                                <span class="moveout-meta-val tabular-nums <?php echo $deductions > 0 ? 'text-danger' : ''; ?>">
+                                    <?php echo money($deductions); ?>
+                                </span>
+                            </div>
+                            <div>
+                                <span class="moveout-meta-label">Amount Refunded</span>
+                                <span class="moveout-meta-val tabular-nums text-success"><?php echo money($endedLease['refund_amount']); ?></span>
+                            </div>
+                            <div>
+                                <span class="moveout-meta-label">Refund Method &amp; Date</span>
+                                <span class="moveout-meta-val">
+                                    <?php echo h($endedLease['refund_method'] ?: 'N/A'); ?>
+                                    <?php if (!empty($endedLease['refund_date'])): ?>
+                                        &middot; <?php echo fmt_date($endedLease['refund_date']); ?>
+                                    <?php endif; ?>
+                                </span>
+                            </div>
+                            <?php if (!empty($endedLease['refund_reference'])): ?>
+                                <div>
+                                    <span class="moveout-meta-label">Reference Code</span>
+                                    <span class="moveout-meta-val tabular-nums"><?php echo h($endedLease['refund_reference']); ?></span>
+                                </div>
+                            <?php endif; ?>
+                            <?php if ($deductions > 0): ?>
+                                <div>
+                                    <span class="moveout-meta-label">Deduction Reason</span>
+                                    <span class="moveout-meta-val"><?php echo h($endedLease['deduction_reason'] ?: 'No reason provided.'); ?></span>
+                                </div>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                <?php else: ?>
+                    <div class="alert alert-info border-0 rounded-4 mb-0">
+                        You have been moved out of this unit. No deposit refund is pending.
+                    </div>
+                <?php endif; ?>
+            </div>
+        <?php else: ?>
+            <div class="alert alert-info rounded-4 border-0 shadow-sm p-4">
+                You do not currently have an active lease.
+            </div>
+        <?php endif; ?>
     <?php elseif ($tab === 'deposit'): ?>
         <div class="deposit-hero p-4 mb-4">
             <div class="row g-3 align-items-start">
@@ -495,25 +591,58 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
                 <?php if (in_array($notice['status'], ['Pending', 'Acknowledged'], true)): ?>
                     <div class="modal fade" id="withdrawNoticeModal<?php echo (int) $notice['id']; ?>" tabindex="-1" aria-hidden="true">
                         <div class="modal-dialog modal-dialog-centered">
-                            <form method="post" action="tenant_deposit.php" class="modal-content">
+                            <form method="post" action="tenant_deposit.php" class="modal-content moveout-modal">
                                 <?php echo csrf_field(); ?>
                                 <input type="hidden" name="notice_id" value="<?php echo (int) $notice['id']; ?>">
-                                <div class="modal-header">
-                                    <h5 class="modal-title fw-bold">Confirm Notice Withdrawal</h5>
-                                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+
+                                <div class="moveout-modal-hero">
+                                    <span class="moveout-hero-icon tone-danger"><i class="fas fa-undo"></i></span>
+                                    <div class="flex-grow-1 min-w-0">
+                                        <div class="moveout-hero-eyebrow">Move-Out Notice</div>
+                                        <h5 class="modal-title fw-bold mb-0">Withdraw Move-Out Notice</h5>
+                                        <div class="small text-muted">
+                                            Your lease will remain active if you withdraw this request.
+                                        </div>
+                                    </div>
+                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                                 </div>
-                                <div class="modal-body">
-                                    <p class="mb-2">Are you sure you want to withdraw your move-out notice for <strong><?php echo fmt_date($notice['intended_move_out_date']); ?></strong>?</p>
+
+                                <div class="modal-body pt-0">
+                                    <div class="moveout-summary-card mb-3">
+                                        <div class="moveout-summary-grid">
+                                            <div>
+                                                <span class="moveout-meta-label">Intended Date</span>
+                                                <span class="moveout-meta-val tabular-nums"><?php echo fmt_date($notice['intended_move_out_date']); ?></span>
+                                            </div>
+                                            <div>
+                                                <span class="moveout-meta-label">Current Status</span>
+                                                <span class="moveout-meta-val"><?php echo status_badge($notice['status']); ?></span>
+                                            </div>
+                                        </div>
+                                    </div>
+
                                     <?php if ($notice['status'] === 'Acknowledged'): ?>
-                                        <div class="alert alert-warning small mb-0">
-                                            This notice has already been acknowledged by management. Withdrawing it will cancel your planned move-out notice.
+                                        <div class="moveout-impact-strip">
+                                            <div class="moveout-impact-title text-warning">Already Acknowledged</div>
+                                            <div class="small text-muted">
+                                                Management has already acknowledged this notice. Withdrawing it will cancel your planned move-out and notify the property manager.
+                                            </div>
+                                        </div>
+                                    <?php else: ?>
+                                        <div class="moveout-impact-strip">
+                                            <div class="moveout-impact-title">What happens next</div>
+                                            <div class="moveout-impact-items">
+                                                <span><i class="fas fa-times-circle text-danger"></i> Notice cancelled</span>
+                                                <span><i class="fas fa-bell text-primary"></i> Admin notified</span>
+                                            </div>
                                         </div>
                                     <?php endif; ?>
                                 </div>
-                                <div class="modal-footer">
+
+                                <div class="modal-footer border-0 pt-0">
                                     <button type="button" class="btn btn-light" data-bs-dismiss="modal">Keep Notice</button>
                                     <button type="submit" name="withdraw_move_out_notice" class="btn btn-danger">
-                                        Confirm Withdrawal
+                                        <i class="fas fa-undo me-1"></i> Confirm Withdrawal
                                     </button>
                                 </div>
                             </form>

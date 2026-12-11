@@ -523,7 +523,8 @@ page_header('Admin Dashboard', $extraHead);
                 <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0">
                     <h6 class="mb-0 fw-bold"><i class="fas fa-history me-2 text-primary"></i>Recent Approved Payments
                     </h6>
-                    <a href="payments.php" class="btn btn-sm btn-link text-decoration-none p-0">View All</a>
+                    <a href="payments.php?tab=history#approvedHistoryCard"
+                        class="btn btn-sm btn-link text-decoration-none p-0">View All</a>
                 </div>
                 <div class="card-body p-0">
                     <?php if (empty($recentPayments)): ?>

@@ -47,6 +47,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['rent_out_property']))
             if ((int) db_value("SELECT COUNT(*) FROM leases WHERE tenant_id = ? AND status = 'Active'", 's', [$tenantId]) > 0) {
                 throw new UserError('This tenant already has an active lease on another property.');
             }
+            $unrefunded = db_one(
+                "SELECT id, amount_paid FROM deposits WHERE tenant_id = ? AND status = 'Awaiting Refund' ORDER BY id DESC LIMIT 1",
+                's',
+                [$tenantId]
+            );
+            if ($unrefunded) {
+                throw new UserError('Cannot start a new lease: this tenant has an unsettled deposit of ' . money($unrefunded['amount_paid']) . ' awaiting refund in Deposits.');
+            }
             db_exec("UPDATE users SET is_active = 1 WHERE id_number = ? AND role = 'tenant'", 's', [$tenantId]);
 
             $rent = (float) $prop['rent'];
@@ -77,6 +85,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['rent_out_property']))
                 $pay = record_payment($propertyId, $rent, $taxRate, $rentMethod, $rentRef, $rentDate, 'First month');
                 $receiptId = $pay['receipt_id'];
             }
+            db_exec(
+                "UPDATE tenant_notifications SET is_read = 1 WHERE tenant_id = ? AND is_read = 0",
+                's',
+                [$tenantId]
+            );
+
+            db_exec(
+                "UPDATE maintenance_requests SET tenant_seen = 1 WHERE tenant_id = ? AND tenant_seen = 0",
+                's',
+                [$tenantId]
+            );
             return ['lease_id' => $leaseId, 'receipt_id' => $receiptId];
         });
 
@@ -90,11 +109,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['rent_out_property']))
 
 $properties = db_all("SELECT id, property_name, unit_name, rent, deposit FROM properties WHERE is_occupied = 'un-occupied' ORDER BY property_name, unit_name");
 $tenants = db_all(
-    "SELECT id_number, first_name, surname, lastname, phone_no, is_active
-     FROM users
-     WHERE role = 'tenant'
-       AND id_number NOT IN (SELECT tenant_id FROM leases WHERE status = 'Active')
-     ORDER BY (is_active = 0), first_name, surname"
+    "SELECT u.id_number, u.first_name, u.surname, u.lastname, u.phone_no, u.is_active,
+            (SELECT d.id FROM deposits d WHERE d.tenant_id = u.id_number AND d.status = 'Awaiting Refund' ORDER BY d.id DESC LIMIT 1) AS unrefunded_deposit_id,
+            (SELECT COALESCE(SUM(d.amount_paid), 0) FROM deposits d WHERE d.tenant_id = u.id_number AND d.status = 'Awaiting Refund') AS unrefunded_deposit_amt
+     FROM users u
+     WHERE u.role = 'tenant'
+       AND u.id_number NOT IN (SELECT tenant_id FROM leases WHERE status = 'Active')
+     ORDER BY (u.is_active = 0), u.first_name, u.surname"
 );
 $today = date('Y-m-d');
 $preselectedTenant = clean($_GET['tenant_id'] ?? '');
@@ -166,15 +187,25 @@ page_header('Rent Out Property');
                                     <option value="" disabled <?php echo $preselectedTenant === '' ? 'selected' : ''; ?>>Select tenant...</option>
                                     <?php foreach ($tenants as $t):
                                         $fullName = trim($t['first_name'] . ' ' . $t['surname'] . ' ' . $t['lastname']);
+                                        $unrefAmt = (float) ($t['unrefunded_deposit_amt'] ?? 0);
+                                        $unrefId = (int) ($t['unrefunded_deposit_id'] ?? 0);
                                         ?>
                                         <option value="<?php echo h($t['id_number']); ?>"
                                             data-name="<?php echo h($fullName); ?>"
+                                            data-unrefunded-id="<?php echo $unrefId; ?>"
+                                            data-unrefunded-amt="<?php echo h($unrefAmt > 0 ? money($unrefAmt) : ''); ?>"
                                             <?php echo $preselectedTenant === $t['id_number'] ? 'selected' : ''; ?>>
                                             <?php echo h($fullName . ' (' . $t['phone_no'] . ')'); ?>
                                             <?php echo $t['is_active'] ? '' : ' - Inactive (will reactivate)'; ?>
+                                            <?php echo $unrefAmt > 0 ? ' [Unrefunded Deposit]' : ''; ?>
                                         </option>
                                     <?php endforeach; ?>
                                 </select>
+                                <div id="unrefundedDepositAlert" class="alert alert-danger small rounded-3 mt-2 mb-0 d-none">
+                                    <i class="fas fa-ban me-1"></i>
+                                    This tenant has an unsettled deposit of <strong id="unrefundedDepositAmt"></strong> from a previous lease. Refund or settle it before starting a new lease.
+                                    <a id="unrefundedDepositLink" href="deposits.php" class="alert-link ms-1">Go to Deposits</a>
+                                </div>
                             </div>
 
                             <div class="col-md-4">
@@ -351,7 +382,7 @@ page_header('Rent Out Property');
                             <div class="fs-4 fw-bold text-primary tabular-nums" id="sumTotal">Kshs 0.00</div>
                         </div>
 
-                        <button type="submit" name="rent_out_property" class="btn btn-primary w-100 rounded-pill py-2 fw-bold">
+                        <button type="submit" name="rent_out_property" id="rentOutSubmitBtn" class="btn btn-primary w-100 rounded-pill py-2 fw-bold">
                             <i class="fas fa-check-circle me-2"></i>Finalize Lease Agreement
                         </button>
                     </div>
@@ -467,7 +498,29 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     if (propSelect) { propSelect.addEventListener('change', syncDepositAmount); syncDepositAmount(); }
-    if (tenantSelect) tenantSelect.addEventListener('change', syncSummary);
+    function syncUnrefundedAlert() {
+        const alertBox = document.getElementById('unrefundedDepositAlert');
+        const amtEl = document.getElementById('unrefundedDepositAmt');
+        const linkEl = document.getElementById('unrefundedDepositLink');
+        const submitBtn = document.getElementById('rentOutSubmitBtn');
+        if (!tenantSelect || !alertBox) return;
+        const opt = tenantSelect.options[tenantSelect.selectedIndex];
+        const amt = opt ? (opt.dataset.unrefundedAmt || '') : '';
+        const id = opt ? (opt.dataset.unrefundedId || '') : '';
+        if (amt) {
+            amtEl.textContent = amt;
+            linkEl.href = id ? ('deposits.php?highlight=' + id) : 'deposits.php';
+            alertBox.classList.remove('d-none');
+            if (submitBtn) submitBtn.disabled = true;
+        } else {
+            alertBox.classList.add('d-none');
+            if (submitBtn) submitBtn.disabled = false;
+        }
+    }
+    if (tenantSelect) {
+        tenantSelect.addEventListener('change', () => { syncSummary(); syncUnrefundedAlert(); });
+        syncUnrefundedAlert();
+    }
     if (moveInInput) moveInInput.addEventListener('change', syncSummary);
     if (taxInput) taxInput.addEventListener('input', syncSummary);
     if (depAmount) depAmount.addEventListener('input', syncSummary);

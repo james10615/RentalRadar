@@ -3,7 +3,13 @@ require_once 'helpers.php';
 require_login();
 
 $me = current_user_id();
-$user = db_one("SELECT id_number, first_name, surname, lastname, phone_no, email, role, registration_date FROM users WHERE id_number = ?", 's', [$me]);
+$user = db_one(
+    "SELECT id_number, first_name, surname, lastname, phone_no, email, role, registration_date
+     FROM users
+     WHERE id_number = ?",
+    's',
+    [$me]
+);
 if (!$user) {
     redirect('logout.php');
 }
@@ -54,7 +60,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect('profile.php');
 }
 
-page_header('My Profile');
+$isAdmin = ($user['role'] === 'admin');
+$fullName = trim($user['first_name'] . ' ' . $user['surname'] . ' ' . ($user['lastname'] ?? ''));
+$initials = strtoupper(substr($user['first_name'], 0, 1) . substr($user['surname'], 0, 1));
+
+$recentActivity = [];
+try {
+    $recentActivity = db_all(
+        "SELECT action, details, created_at
+         FROM activity_log
+         WHERE user_id = ?
+         ORDER BY id DESC
+         LIMIT 4",
+        's',
+        [$me]
+    );
+} catch (Throwable $e) {
+    $recentActivity = [];
+}
+
+page_header('My Profile', '', [
+    'subtitle' => $isAdmin
+        ? 'Manage your administrator account, contact details, and security.'
+        : 'Manage your personal contact information and account security.',
+]);
 ?>
 
 <div class="container-fluid px-0">
@@ -65,131 +94,173 @@ page_header('My Profile');
         </div>
     <?php endif; ?>
 
-    <div class="user-banner"
-        style="background: #fff; border-radius: 20px; padding: 20px 24px; border: 1px solid #e2e8f0; box-shadow: 0 1px 3px rgba(0,0,0,0.05); margin-bottom: 2rem; display: flex; align-items: center; gap: 20px;">
-        <div class="user-avatar"
-            style="width: 60px; height: 60px; background: linear-gradient(135deg, #0d6efd 0%, #0a58ca 100%); color: white; border-radius: 16px; display: flex; align-items: center; justify-content: center; font-size: 1.5rem; font-weight: 700; box-shadow: 0 8px 12px -3px rgba(13, 110, 253, 0.3);">
-            <?php echo strtoupper(substr($user['first_name'], 0, 1)); ?>
-        </div>
-        <div class="user-info-main">
-            <h3 style="margin: 0; font-weight: 700; color: #0f172a; letter-spacing: -0.5px; font-size: 1.25rem;">
-                <?php echo h($user['first_name'] . ' ' . $user['surname']); ?>
-            </h3>
-            <div class="d-flex align-items-center gap-3 mt-1">
-                <span class="role-badge"
-                    style="font-size: 0.7rem; text-transform: uppercase; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0;"><?php echo h(ucfirst($user['role'])); ?></span>
-                <span class="text-muted small"><i class="fas fa-calendar-alt me-1"></i> Joined
-                    <?php echo fmt_date($user['registration_date']); ?></span>
+    <!-- Profile Hero Banner -->
+    <div class="bento-panel mb-4 p-4">
+        <div class="d-flex align-items-center gap-3">
+            <div class="d-flex align-items-center justify-content-center text-white fw-bold flex-shrink-0"
+                style="width: 64px; height: 64px; border-radius: 18px; font-size: 1.4rem; background: linear-gradient(135deg, <?php echo $isAdmin ? '#1d4ed8, #0f172a' : '#0d6efd, #0284c7'; ?>); box-shadow: 0 10px 20px -8px rgba(37, 99, 235, 0.45);">
+                <?php echo h($initials); ?>
+            </div>
+            <div>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <h4 class="fw-bold mb-0 text-dark"><?php echo h($user['first_name'] . ' ' . $user['surname']); ?></h4>
+                    <span class="badge rounded-pill <?php echo $isAdmin ? 'bg-primary bg-opacity-10 text-primary' : 'bg-success bg-opacity-10 text-success'; ?> px-3 py-1">
+                        <i class="fas <?php echo $isAdmin ? 'fa-user-shield' : 'fa-house-user'; ?> me-1"></i>
+                        <?php echo $isAdmin ? 'Administrator' : 'Tenant'; ?>
+                    </span>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-3 text-muted small mt-1">
+                    <span><i class="fas fa-id-card me-1"></i>ID: <strong class="text-dark"><?php echo h($user['id_number']); ?></strong></span>
+                    <span><i class="fas fa-calendar-alt me-1"></i>Member since <?php echo fmt_date($user['registration_date']); ?></span>
+                </div>
             </div>
         </div>
     </div>
 
     <div class="row g-4">
+        <!-- Left Column: Account Details & Recent Activity -->
         <div class="col-lg-7">
-            <div class="card profile-card h-100">
-                <div class="card-header">
-                    <i class="fas fa-user-circle me-2 text-primary"></i> Account Details
+            <div class="bento-panel p-4 h-100 d-flex flex-column">
+                <div class="d-flex align-items-center gap-2 mb-3">
+                    <span class="moveout-card-icon tone-primary"><i class="fas fa-address-card"></i></span>
+                    <div>
+                        <h6 class="fw-bold mb-0">Account &amp; Contact Details</h6>
+                        <div class="small text-muted">Keep your phone and email up to date for alerts and receipts.</div>
+                    </div>
                 </div>
-                <div class="card-body d-flex flex-column h-100">
-                    <div class="info-grid"
-                        style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin-bottom: 24px;">
-                        <div class="info-item"
-                            style="padding: 12px; background: #f8fafc; border-radius: 12px; border: 1px solid #f1f5f9;">
-                            <span class="info-label"
-                                style="display: block; font-size: 0.75rem; color: #64748b; text-transform: uppercase; font-weight: 600; margin-bottom: 4px;">Full
-                                Name</span>
-                            <span class="info-value"
-                                style="font-weight: 600; color: #1e293b;"><?php echo h($user['first_name'] . ' ' . $user['surname'] . ' ' . $user['lastname']); ?></span>
+
+                <div class="moveout-summary-card mb-4">
+                    <div class="moveout-summary-grid">
+                        <div>
+                            <span class="moveout-meta-label">Full Name</span>
+                            <span class="moveout-meta-val"><?php echo h($fullName); ?></span>
                         </div>
-                        <div class="info-item"
-                            style="padding: 12px; background: #f8fafc; border-radius: 12px; border: 1px solid #f1f5f9;">
-                            <span class="info-label"
-                                style="display: block; font-size: 0.75rem; color: #64748b; text-transform: uppercase; font-weight: 600; margin-bottom: 4px;">ID
-                                Number</span>
-                            <span class="info-value"
-                                style="font-weight: 600; color: #1e293b;"><?php echo h($user['id_number']); ?></span>
+                        <div>
+                            <span class="moveout-meta-label">ID / Passport Number</span>
+                            <span class="moveout-meta-val tabular-nums"><?php echo h($user['id_number']); ?></span>
                         </div>
                     </div>
+                </div>
 
-                    <hr class="my-4 opacity-25">
-
-                    <form method="POST" action="profile.php" class="d-flex flex-column flex-grow-1">
-                        <?php echo csrf_field(); ?>
-                        <div class="row g-3">
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Phone Number</label>
-                                <input type="text" class="form-control" name="phone_no"
-                                    value="<?php echo h($user['phone_no']); ?>" required>
-                            </div>
-                            <div class="col-md-6 mb-3">
-                                <label class="form-label">Email Address</label>
-                                <input type="email" class="form-control" name="email"
-                                    value="<?php echo h($user['email'] ?? ''); ?>">
-                            </div>
+                <form method="POST" action="profile.php">
+                    <?php echo csrf_field(); ?>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label for="profile_phone" class="form-label small fw-bold">Phone Number</label>
+                            <input type="text" id="profile_phone" class="form-control tabular-nums" name="phone_no"
+                                value="<?php echo h($user['phone_no']); ?>" required>
                         </div>
-                        <div class="text-end mt-auto">
-                            <button type="submit" name="update_profile" class="btn btn-primary btn-save">
-                                <i class="fas fa-save me-2"></i>Save Changes
-                            </button>
+                        <div class="col-md-6">
+                            <label for="profile_email" class="form-label small fw-bold">
+                                Email Address <span class="text-muted fw-normal">(optional)</span>
+                            </label>
+                            <input type="email" id="profile_email" class="form-control" name="email"
+                                value="<?php echo h($user['email'] ?? ''); ?>" placeholder="name@example.com">
                         </div>
-                    </form>
+                    </div>
+                    <div class="d-flex justify-content-end mt-3">
+                        <button type="submit" name="update_profile" class="btn btn-primary rounded-pill px-4 fw-bold">
+                            <i class="fas fa-save me-1"></i> Save Changes
+                        </button>
+                    </div>
+                </form>
 
-                    <?php if ($user['role'] === 'admin'): ?>
-                        <hr class="my-4 opacity-25">
-                        <div class="d-flex justify-content-between align-items-center mt-auto">
-                            <div>
-                                <div class="fw-bold">Administrator Accounts</div>
-                                <div class="small text-muted">Register another landlord/manager account.</div>
-                            </div>
-                            <a href="admin_registration.php" class="btn btn-outline-primary rounded-pill px-3">
-                                <i class="fas fa-user-shield me-2"></i>Add New Admin
-                            </a>
+                <!-- Recent Account Activity -->
+                <div class="mt-auto pt-4 border-top">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <span class="moveout-impact-title mb-0"><i class="fas fa-history me-1 text-primary"></i> Recent Account Activity</span>
+                        <?php if ($isAdmin): ?>
+                            <a href="activity_log.php" class="small text-decoration-none fw-semibold">View all</a>
+                        <?php endif; ?>
+                    </div>
+                    <?php if (empty($recentActivity)): ?>
+                        <div class="moveout-summary-card small text-muted text-center py-3">
+                            No recent activity recorded yet.
+                        </div>
+                    <?php else: ?>
+                        <div class="moveout-summary-card py-2 px-3">
+                            <?php foreach ($recentActivity as $idx => $act): ?>
+                                <div class="d-flex align-items-center justify-content-between gap-2 py-2 <?php echo $idx > 0 ? 'border-top' : ''; ?>">
+                                    <div class="min-w-0">
+                                        <div class="small fw-semibold text-dark text-truncate">
+                                            <?php echo h(ucwords(str_replace('_', ' ', (string) $act['action']))); ?>
+                                        </div>
+                                        <?php if (!empty($act['details'])): ?>
+                                            <div class="text-muted text-truncate" style="font-size: 0.75rem;">
+                                                <?php echo h($act['details']); ?>
+                                            </div>
+                                        <?php endif; ?>
+                                    </div>
+                                    <span class="text-muted text-nowrap tabular-nums" style="font-size: 0.75rem;">
+                                        <?php echo !empty($act['created_at']) ? h(date('d M, H:i', strtotime($act['created_at']))) : '—'; ?>
+                                    </span>
+                                </div>
+                            <?php endforeach; ?>
                         </div>
                     <?php endif; ?>
                 </div>
             </div>
         </div>
 
+        <!-- Right Column: Security Settings -->
         <div class="col-lg-5">
-            <div class="card profile-card h-100">
-                <div class="card-header">
-                    <i class="fas fa-shield-alt me-2 text-primary"></i> Security Settings
+            <div class="bento-panel p-4 h-100 d-flex flex-column">
+                <div class="d-flex align-items-center gap-2 mb-3">
+                    <span class="moveout-card-icon tone-warning"><i class="fas fa-shield-alt"></i></span>
+                    <div>
+                        <h6 class="fw-bold mb-0">Security &amp; Password</h6>
+                        <div class="small text-muted">Use a strong password of at least 8 characters.</div>
+                    </div>
                 </div>
-                <div class="card-body d-flex flex-column h-100">
-                    <p class="text-muted small mb-4">Update your password regularly to maintain account security.</p>
-                    <form method="POST" action="profile.php" class="d-flex flex-column flex-grow-1">
-                        <?php echo csrf_field(); ?>
-                        <div class="mb-3">
-                            <label class="form-label">Current Password</label>
-                            <input type="password" class="form-control" name="current_password"
+
+                <form method="POST" action="profile.php" class="d-flex flex-column flex-grow-1">
+                    <?php echo csrf_field(); ?>
+                    <div class="mb-3">
+                        <label for="current_password" class="form-label small fw-bold">Current Password</label>
+                        <div class="input-group">
+                            <input type="password" id="current_password" class="form-control" name="current_password"
                                 autocomplete="current-password" required>
+                            <button type="button" class="btn btn-outline-secondary pass-toggle-btn"
+                                title="Show / hide password" aria-label="Show or hide current password">
+                                <i class="fas fa-eye"></i>
+                            </button>
                         </div>
-                        <div class="mb-3">
-                            <label class="form-label">New Password</label>
-                            <div class="input-group">
-                                <input type="password" class="form-control" name="new_password" minlength="8"
-                                    autocomplete="new-password" required>
-                                <button type="button" class="btn btn-outline-secondary pass-toggle-btn"
-                                    title="Show / hide password" aria-label="Show or hide new password">
-                                    <i class="fas fa-eye"></i>
-                                </button>
-                            </div>
+                    </div>
+                    <div class="mb-3">
+                        <label for="new_password" class="form-label small fw-bold">New Password</label>
+                        <div class="input-group">
+                            <input type="password" id="new_password" class="form-control" name="new_password" minlength="8"
+                                autocomplete="new-password" required>
+                            <button type="button" class="btn btn-outline-secondary pass-toggle-btn"
+                                title="Show / hide password" aria-label="Show or hide new password">
+                                <i class="fas fa-eye"></i>
+                            </button>
                         </div>
-                        <div class="mb-4">
-                            <label class="form-label">Confirm New Password</label>
-                            <div class="input-group">
-                                <input type="password" class="form-control" name="confirm_password" minlength="8"
-                                    autocomplete="new-password" required>
-                                <button type="button" class="btn btn-outline-secondary pass-toggle-btn"
-                                    title="Show / hide password" aria-label="Show or hide confirm password">
-                                    <i class="fas fa-eye"></i>
-                                </button>
-                            </div>
+                    </div>
+                    <div class="mb-4">
+                        <label for="confirm_password" class="form-label small fw-bold">Confirm New Password</label>
+                        <div class="input-group">
+                            <input type="password" id="confirm_password" class="form-control" name="confirm_password" minlength="8"
+                                autocomplete="new-password" required>
+                            <button type="button" class="btn btn-outline-secondary pass-toggle-btn"
+                                title="Show / hide password" aria-label="Show or hide confirm password">
+                                <i class="fas fa-eye"></i>
+                            </button>
                         </div>
-                        <button type="submit" name="change_password"
-                            class="btn btn-warning w-100 btn-save fw-bold mt-auto">Update Password</button>
-                    </form>
-                </div>
+                    </div>
+
+                    <div class="moveout-impact-strip mb-4">
+                        <div class="moveout-impact-title">Password tips</div>
+                        <div class="small text-muted">
+                            Combine uppercase, lowercase, numbers, and symbols. Avoid reusing your ID number or phone number.
+                        </div>
+                    </div>
+
+                    <button type="submit" name="change_password"
+                        class="btn btn-warning w-100 rounded-pill fw-bold mt-auto">
+                        <i class="fas fa-key me-1"></i> Update Password
+                    </button>
+                </form>
             </div>
         </div>
     </div>

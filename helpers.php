@@ -110,6 +110,7 @@ function status_badge($status)
         'Due today' => 'warning',
         'Due soon' => 'info',
         'Up to date' => 'success',
+        'Paid in Advance' => 'success',
         'Acknowledged' => 'success',
         'Declined' => 'danger',
         'Withdrawn' => 'secondary',
@@ -648,7 +649,7 @@ function page_header($title, $extraHead = '', $opts = [])
     ];
     [$defIcon, $defSection, $defTone, $defSub] = $metaMap[$page] ?? ['fa-layer-group', 'RentalRadar', 'primary', ''];
 
-    $icon = $opts['icon'] ?? $defIcon;
+    $headerIcon = $opts['icon'] ?? $defIcon;
     $section = $opts['section'] ?? $defSection;
     $tone = $opts['tone'] ?? $defTone;
     $sub = $opts['subtitle'] ?? $defSub;
@@ -667,7 +668,7 @@ function page_header($title, $extraHead = '', $opts = [])
     if ($title !== '') {
         echo '<header class="sticky-page-header">'
             . '<div class="page-header-title-group">'
-            . '<span class="page-header-icon tone-' . h($tone) . '"><i class="fas ' . h($icon) . '"></i></span>'
+            . '<span class="page-header-icon tone-' . h($tone) . '"><i class="fas ' . h($headerIcon) . '"></i></span>'
             . '<div>'
             . '<div class="page-header-eyebrow">' . h($section) . '</div>'
             . '<h4 class="page-header-title">' . h($title) . '</h4>'

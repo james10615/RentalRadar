@@ -95,9 +95,23 @@ if (!in_array($filter, ['all', 'active', 'resolved'], true)) {
 }
 $q = trim((string) ($_GET['q'] ?? ''));
 
+$activeLeaseScope = db_one(
+    "SELECT property_id, start_date FROM leases WHERE tenant_id = ? AND status = 'Active' ORDER BY id DESC LIMIT 1",
+    's',
+    [$me]
+);
+$showAllHistory = (($_GET['history'] ?? '') === '1');
+
 $where = ['r.tenant_id = ?'];
 $types = 's';
 $params = [$me];
+
+if ($activeLeaseScope && !$showAllHistory) {
+    $where[] = 'r.property_id = ? AND DATE(r.created_at) >= ?';
+    $types .= 'is';
+    $params[] = (int) $activeLeaseScope['property_id'];
+    $params[] = $activeLeaseScope['start_date'];
+}
 
 if ($filter === 'active') {
     $where[] = "r.status IN ('Open', 'In Progress')";
@@ -111,15 +125,20 @@ if ($q !== '') {
     array_push($params, $like, $like);
 }
 
-$counts = db_one(
-    "SELECT COUNT(*) AS all_cnt,
-            SUM(status IN ('Open', 'In Progress')) AS active_cnt,
-            SUM(status = 'Resolved') AS resolved_cnt
-     FROM maintenance_requests
-     WHERE tenant_id = ?",
-    's',
-    [$me]
-);
+$countSql = "SELECT COUNT(*) AS all_cnt,
+                    SUM(status IN ('Open', 'In Progress')) AS active_cnt,
+                    SUM(status = 'Resolved') AS resolved_cnt
+             FROM maintenance_requests
+             WHERE tenant_id = ?";
+$countTypes = 's';
+$countParams = [$me];
+if ($activeLeaseScope && !$showAllHistory) {
+    $countSql .= " AND property_id = ? AND DATE(created_at) >= ?";
+    $countTypes .= 'is';
+    $countParams[] = (int) $activeLeaseScope['property_id'];
+    $countParams[] = $activeLeaseScope['start_date'];
+}
+$counts = db_one($countSql, $countTypes, $countParams);
 
 $whereSql = 'WHERE ' . implode(' AND ', $where);
 $pg = paginate((int) db_value("SELECT COUNT(*) FROM maintenance_requests r $whereSql", $types, $params), 12);

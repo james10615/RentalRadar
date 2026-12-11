@@ -144,14 +144,51 @@ function rent_for_cycle($leaseId, $dueDate, $baseRent)
 
 function cycle_paid($leaseId, $dueDate)
 {
+    $ym = substr((string) $dueDate, 0, 7);
     return (float) db_value(
         "SELECT COALESCE(SUM(p.amount_paid), 0) 
          FROM payments p 
          JOIN receipts r ON p.receipt_id = r.id 
-         WHERE p.lease_id = ? AND p.payment_due_date = ? AND r.received_by IS NOT NULL",
+         WHERE p.lease_id = ? AND DATE_FORMAT(p.payment_due_date, '%Y-%m') = ? AND r.received_by IS NOT NULL",
         'is',
-        [(int) $leaseId, $dueDate]
+        [(int) $leaseId, $ym]
     );
+}
+
+function first_unpaid_cycle($leaseId, $anchorDate, $baseRent, $fallbackDue, $totalPaid = null)
+{
+    if ($totalPaid === null) {
+        $totalPaid = (float) db_value(
+            "SELECT COALESCE(SUM(p.amount_paid), 0) 
+             FROM payments p 
+             JOIN receipts r ON p.receipt_id = r.id 
+             WHERE p.lease_id = ? AND r.received_by IS NOT NULL",
+            'i',
+            [(int) $leaseId]
+        );
+    }
+
+    $remaining = round((float) $totalPaid, 2);
+    for ($k = 0; $k < 600; $k++) {
+        $cycleDue = add_months($anchorDate, $k);
+        $cycleRent = rent_for_cycle($leaseId, $cycleDue, $baseRent);
+        $paidForCycle = min($remaining, $cycleRent);
+        $remaining = round($remaining - $paidForCycle, 2);
+        if ($paidForCycle < $cycleRent - 0.005) {
+            return [
+                'due' => $cycleDue,
+                'rent' => $cycleRent,
+                'paid' => round($paidForCycle, 2),
+            ];
+        }
+    }
+
+    $rent = rent_for_cycle($leaseId, $fallbackDue, $baseRent);
+    return [
+        'due' => $fallbackDue,
+        'rent' => $rent,
+        'paid' => 0.0,
+    ];
 }
 
 function fetch_active_rentals()
@@ -210,9 +247,14 @@ function compute_arrears($r, $today = null)
         $out['days'] = (int) floor(($now - strtotime($firstMissed)) / 86400);
     }
 
-    $currentCycleRent = rent_for_cycle($lease, $due, $base);
-    $out['current_rent'] = $currentCycleRent;
-    $out['current_balance'] = round($currentCycleRent - cycle_paid($lease, $due), 2);
+    $firstUnpaidDue = $due;
+    $firstUnpaidRent = rent_for_cycle($lease, $due, $base);
+    $firstUnpaidPaid = cycle_paid($lease, $due);
+
+    $firstUnpaid = first_unpaid_cycle($lease, $anchorDate, $base, $due, $totalPaid);
+    $out['next_due'] = $firstUnpaid['due'];
+    $out['current_rent'] = $firstUnpaid['rent'];
+    $out['current_balance'] = round($firstUnpaid['rent'] - $firstUnpaid['paid'], 2);
 
     return $out;
 }
@@ -255,7 +297,8 @@ function record_payment($propertyId, $amount, $taxRate, $method, $reference, $pa
     $base = (float) $p['monthly_rent'];
     $anchor = $p['move_in_date'] ?: $p['rent_due_date'];
 
-    $alloc = plan_payment_allocation($amount, $p['rent_due_date'], $anchor, function ($due) use ($leaseId, $base) {
+    $firstUnpaid = first_unpaid_cycle($leaseId, $anchor, $base, $p['rent_due_date']);
+    $alloc = plan_payment_allocation($amount, $firstUnpaid['due'], $anchor, function ($due) use ($leaseId, $base) {
         return ['need_rent' => rent_for_cycle($leaseId, $due, $base), 'paid' => cycle_paid($leaseId, $due)];
     });
     $plan = $alloc['plan'];
@@ -353,9 +396,10 @@ function compute_arrears_optimized($r, $today = null)
         $out['days'] = (int) floor(($now - strtotime($firstMissed)) / 86400);
     }
 
-    $out['current_rent'] = rent_for_cycle($r['lease_id'], $due, $base);
-
-    $out['current_balance'] = round($out['current_rent'] - cycle_paid($r['lease_id'], $due), 2);
+    $firstUnpaid = first_unpaid_cycle((int) $r['lease_id'], $anchorDate, $base, $due, $totalPaid);
+    $out['next_due'] = $firstUnpaid['due'];
+    $out['current_rent'] = $firstUnpaid['rent'];
+    $out['current_balance'] = round($firstUnpaid['rent'] - $firstUnpaid['paid'], 2);
 
     return $out;
 }

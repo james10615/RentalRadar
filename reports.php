@@ -244,7 +244,34 @@ ob_start(); ?>
 <?php
 $headerActions = ob_get_clean();
 
-$extraHead = '<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>';
+$extraHead = '<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+@media print {
+    .reports-modern .bento-panel {
+        break-inside: auto !important;
+        overflow: visible !important;
+        height: auto !important;
+        margin-bottom: 16px;
+    }
+    .reports-modern .table-responsive {
+        overflow: visible !important;
+    }
+    .reports-modern .col-xl-8,
+    .reports-modern .col-xl-4,
+    .reports-modern .col-lg-8,
+    .reports-modern .col-lg-4 {
+        width: 100% !important;
+        max-width: 100% !important;
+        flex: 0 0 100% !important;
+    }
+    .reports-modern table thead {
+        display: table-header-group;
+    }
+    .reports-modern table tr {
+        break-inside: avoid;
+    }
+}
+</style>';
 page_header('Reports & Analytics', $extraHead, [
     'subtitle' => 'Portfolio performance, unit tenancy history, and tenant payment ledgers',
     'actions' => $headerActions,

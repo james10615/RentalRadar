@@ -50,10 +50,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['dismiss_notification'
 $property = db_one(
     "SELECT p.id, p.property_name, p.unit_name, p.rent, p.deposit, p.rent_due_date, p.move_in_date,
             l.id AS lease_id, l.start_date, l.end_date, l.monthly_rent, l.status,
-            u.first_name, u.surname
+            u.first_name, u.surname,
+            d.amount_due AS deposit_due, d.amount_paid AS deposit_paid
      FROM properties p
      JOIN leases l ON l.property_id = p.id AND l.status = 'Active'
      JOIN users u ON u.id_number = p.tenant_id
+     LEFT JOIN deposits d ON d.lease_id = l.id
      WHERE u.id_number = ?",
     's',
     [$me]
@@ -100,6 +102,19 @@ if ($property) {
 } else {
     $recentPayments = [];
     $arrears = null;
+    $endedLease = db_one(
+        "SELECT l.move_out_date, p.property_name, p.unit_name,
+                d.amount_paid, d.deductions, d.deduction_reason, d.refund_amount,
+                d.refund_date, d.refund_method, d.refund_reference, d.status AS deposit_status
+         FROM leases l
+         JOIN properties p ON p.id = l.property_id
+         LEFT JOIN deposits d ON d.lease_id = l.id
+         WHERE l.tenant_id = ? AND l.status = 'Ended'
+         ORDER BY COALESCE(l.move_out_at, l.move_out_date) DESC, l.id DESC
+         LIMIT 1",
+        's',
+        [$me]
+    );
 }
 
 $highlightId = clean($_GET['highlight'] ?? '');
@@ -126,8 +141,12 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
     $notifMap = [
         'payment_approved' => ['fa-check-circle', 'success', 'Payment Approved'],
         'payment_declined' => ['fa-times-circle', 'danger', 'Payment Declined'],
-        'deposit_pending' => ['fa-hourglass-half', 'info', 'Deposit Pending'],
-        'deposit_refunded' => ['fa-hand-holding-usd', 'info', 'Deposit Refunded'],
+        'deposit_payment_approved' => ['fa-check-circle', 'success', 'Deposit Payment Approved'],
+        'deposit_payment_declined' => ['fa-times-circle', 'danger', 'Deposit Payment Declined'],
+        'deposit_pending' => ['fa-hourglass-half', 'warning', 'Deposit Pending'],
+        'deposit_refunded' => ['fa-hand-holding-usd', 'success', 'Deposit Refunded'],
+        'move_out_notice_acknowledged' => ['fa-door-open', 'success', 'Move-Out Acknowledged'],
+        'move_out_notice_declined' => ['fa-door-open', 'danger', 'Move-Out Declined'],
         'maintenance_update' => ['fa-tools', 'info', 'Repair Update'],
     ];
     $notifCount = count($notifications);
@@ -145,8 +164,11 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
         <?php if ($notifCount > 0): ?>
             <div class="action-center-pills">
                 <?php foreach ($notifications as $n):
-                    [$icon, $tone, $label] = $notifMap[$n['type']] ?? ['fa-bell', 'secondary', 'Notice'];
+                    [$icon, $tone, $label] = $notifMap[$n['type']] ?? ['fa-bell', 'secondary', ucwords(str_replace('_', ' ', (string) $n['type']))];
                     $viewHref = $n['link'] ?? '';
+                    if ($viewHref === '' && in_array($n['type'], ['deposit_pending', 'deposit_refunded'], true)) {
+                        $viewHref = 'tenant_deposit.php';
+                    }
                     if ($viewHref !== '' && in_array($n['type'], ['payment_approved', 'payment_declined'], true)) {
                         $rid = preg_match('/id=(\d+)/', (string) $viewHref, $m) ? (int) $m[1] : 0;
                         if ($rid > 0 && in_array($rid, $recentReceiptIds, true)) {
@@ -183,13 +205,74 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
     </div>
 
     <?php if (!$property): ?>
-        <div class="bento-panel text-center py-5">
-            <i class="fas fa-building-circle-exclamation fa-3x text-muted mb-3 d-block"></i>
-            <h5 class="fw-bold">No Active Lease Found</h5>
-            <p class="text-muted small mb-3">Once an admin assigns you to a unit, your lease and payment details will appear
-                here.</p>
-            <a href="profile.php" class="btn btn-primary rounded-pill px-4">Update My Profile</a>
-        </div>
+        <?php if (!empty($endedLease)):
+            $depStatus = $endedLease['deposit_status'] ?? '';
+            $deductions = (float) ($endedLease['deductions'] ?? 0);
+            ?>
+            <div class="bento-panel p-4">
+                <div class="d-flex align-items-start gap-3 flex-wrap">
+                    <span class="moveout-hero-icon <?php echo $depStatus === 'Refunded' ? 'tone-success' : 'tone-warning'; ?>">
+                        <i class="fas <?php echo $depStatus === 'Refunded' ? 'fa-hand-holding-usd' : 'fa-door-open'; ?>"></i>
+                    </span>
+                    <div class="flex-grow-1 min-w-0">
+                        <div class="moveout-hero-eyebrow">Tenancy Ended</div>
+                        <h5 class="fw-bold mb-1">
+                            You have been moved out of
+                            <?php echo h($endedLease['property_name'] . ' - ' . $endedLease['unit_name']); ?>
+                        </h5>
+                        <p class="text-muted small mb-3">
+                            Move-out date:
+                            <strong><?php echo !empty($endedLease['move_out_date']) ? fmt_date($endedLease['move_out_date']) : '—'; ?></strong>
+                        </p>
+
+                        <?php if ($depStatus === 'Awaiting Refund'): ?>
+                            <div class="alert alert-warning border-0 rounded-4 mb-3">
+                                <i class="fas fa-hourglass-half me-2"></i>
+                                Your security deposit of <strong><?php echo money($endedLease['amount_paid']); ?></strong> is
+                                currently being processed for refund.
+                            </div>
+                        <?php elseif ($depStatus === 'Refunded'): ?>
+                            <div class="alert alert-success border-0 rounded-4 mb-3">
+                                <div class="fw-bold mb-1">
+                                    <i class="fas fa-check-circle me-2"></i>
+                                    Your deposit refund of <?php echo money($endedLease['refund_amount']); ?> has been processed.
+                                </div>
+                                <div class="small">
+                                    Paid: <?php echo money($endedLease['amount_paid']); ?>
+                                    <?php if ($deductions > 0): ?>
+                                        &middot; Deductions: <strong class="text-danger"><?php echo money($deductions); ?></strong>
+                                    <?php endif; ?>
+                                    &middot; Method: <?php echo h($endedLease['refund_method'] ?: 'N/A'); ?>
+                                    <?php if (!empty($endedLease['refund_date'])): ?>
+                                        &middot; Date: <?php echo fmt_date($endedLease['refund_date']); ?>
+                                    <?php endif; ?>
+                                    <?php if (!empty($endedLease['refund_reference'])): ?>
+                                        &middot; Ref: <?php echo h($endedLease['refund_reference']); ?>
+                                    <?php endif; ?>
+                                </div>
+                                <?php if ($deductions > 0 && !empty($endedLease['deduction_reason'])): ?>
+                                    <div class="small mt-2 pt-2 border-top border-success-subtle">
+                                        <strong>Deduction Reason:</strong> <?php echo h($endedLease['deduction_reason']); ?>
+                                    </div>
+                                <?php endif; ?>
+                            </div>
+                        <?php endif; ?>
+
+                        <a href="tenant_deposit.php" class="btn btn-primary rounded-pill px-4">
+                            <i class="fas fa-vault me-1"></i> View Deposit Details
+                        </a>
+                    </div>
+                </div>
+            </div>
+        <?php else: ?>
+            <div class="bento-panel text-center py-5">
+                <i class="fas fa-building-circle-exclamation fa-3x text-muted mb-3 d-block"></i>
+                <h5 class="fw-bold">No Active Lease Found</h5>
+                <p class="text-muted small mb-3">Once an admin assigns you to a unit, your lease and payment details will appear
+                    here.</p>
+                <a href="profile.php" class="btn btn-primary rounded-pill px-4">Update My Profile</a>
+            </div>
+        <?php endif; ?>
     <?php else:
         $owed = (float) $arrears['owed'];
         $monthlyRent = (float) $property['monthly_rent'];
@@ -198,13 +281,36 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
         $daysUntil = (int) $todayDt->diff($dueDt)->format('%r%a');
         $monthsUnpaid = $monthlyRent > 0 ? (int) ceil($owed / $monthlyRent) : 0;
 
-        $balanceTone = $owed > 0.004 ? 'danger' : ($owed < -0.004 ? 'success' : 'primary');
-        $balanceLabel = $owed > 0.004 ? 'Overdue' : ($owed < -0.004 ? 'In Credit' : 'Up to Date');
+        if ($owed < -0.004) {
+            $balanceLabel = 'In Credit';
+            $iconTone = 'success';
+            $pillClass = 'tone-success';
+        } elseif (!empty($arrears['next_due']) && $arrears['next_due'] === $today) {
+            $balanceLabel = 'Due Today';
+            $iconTone = 'slate';
+            $pillClass = 'bg-secondary text-white';
+        } elseif (!empty($arrears['next_due']) && $arrears['next_due'] > $today && $daysUntil <= 7) {
+            $balanceLabel = 'Due Soon';
+            $iconTone = 'slate';
+            $pillClass = 'bg-secondary text-white';
+        } elseif ($owed > 0.004) {
+            $balanceLabel = 'Overdue';
+            $iconTone = 'danger';
+            $pillClass = 'tone-danger';
+        } else {
+            $balanceLabel = 'Up to Date';
+            $iconTone = 'primary';
+            $pillClass = 'tone-primary';
+        }
         $balanceProgress = $owed > 0.004 && $monthlyRent > 0 ? min(100, round(($owed / $monthlyRent) * 100)) : 100;
         $suggestedPay = $owed > 0.004 ? $owed : (float) $arrears['current_rent'];
+        $depositDue = (float) ($property['deposit_due'] ?? $property['deposit']);
+        $depositPaid = (float) ($property['deposit_paid'] ?? 0);
+        $depositBalance = max(0.0, round($depositDue - $depositPaid, 2));
+        $depositProgress = $depositDue > 0 ? min(100, max(0, round(($depositPaid / $depositDue) * 100))) : 100;
         ?>
 
-        <?php if ($owed > 0.004): ?>
+        <?php if ($owed > 0.004 && $daysUntil < 0): ?>
             <div class="action-center-bar has-items mb-4"
                 style="background: linear-gradient(90deg, #fef2f2 0%, #fff 55%); border-color: #fecaca;">
                 <div class="action-center-head">
@@ -240,17 +346,17 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
                 <div class="bento-kpi h-100">
                     <div class="bento-kpi-top">
                         <span class="bento-kpi-title">Current Balance</span>
-                        <span class="bento-kpi-icon tone-<?php echo $balanceTone; ?>"><i class="fas fa-wallet"></i></span>
+                        <span class="bento-kpi-icon tone-<?php echo $iconTone; ?>"><i class="fas fa-wallet"></i></span>
                     </div>
                     <div class="bento-kpi-hero">
                         <span
-                            class="bento-kpi-value tabular-nums <?php echo $owed > 0.004 ? 'text-danger' : ($owed < -0.004 ? 'text-success' : ''); ?>">
+                            class="bento-kpi-value tabular-nums <?php echo ($owed > 0.004 && $daysUntil < 0) ? 'text-danger' : ($owed < -0.004 ? 'text-success' : ''); ?>">
                             <?php echo $owed < -0.004 ? money(abs($owed)) : money($owed); ?>
                         </span>
-                        <span class="trend-pill tone-<?php echo $balanceTone; ?>"><?php echo $balanceLabel; ?></span>
+                        <span class="trend-pill <?php echo $pillClass; ?>"><?php echo $balanceLabel; ?></span>
                     </div>
                     <div class="bento-progress mt-3">
-                        <div class="bento-progress-fill bg-<?php echo $owed > 0.004 ? 'danger' : 'success'; ?>"
+                        <div class="bento-progress-fill bg-<?php echo ($owed > 0.004 && $daysUntil < 0) ? 'danger' : (($balanceLabel === 'Due Today' || $balanceLabel === 'Due Soon') ? 'secondary' : 'success'); ?>"
                             style="width: <?php echo $balanceProgress; ?>%;"></div>
                     </div>
                     <div class="bento-kpi-foot">
@@ -278,9 +384,13 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
                             <span class="trend-pill tone-primary">In <?php echo $daysUntil; ?>d</span>
                         <?php endif; ?>
                     </div>
+                    <?php
+                    $cycleRent = (float) $arrears['current_rent'];
+                    $cyclePaid = max(0.0, $cycleRent - (float) $arrears['current_balance']);
+                    $cycleProgress = $cycleRent > 0 ? min(100, max(0, round(($cyclePaid / $cycleRent) * 100))) : 0;
+                    ?>
                     <div class="bento-progress mt-3">
-                        <div class="bento-progress-fill bg-warning"
-                            style="width: <?php echo $daysUntil <= 0 ? 100 : max(10, min(100, 100 - ($daysUntil * 3))); ?>%;">
+                        <div class="bento-progress-fill bg-warning" style="width: <?php echo $cycleProgress; ?>%;">
                         </div>
                     </div>
                     <div class="bento-kpi-foot">
@@ -303,11 +413,11 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
                         <span class="trend-pill tone-success">Active</span>
                     </div>
                     <div class="bento-progress mt-3">
-                        <div class="bento-progress-fill bg-primary" style="width: 100%;"></div>
+                        <div class="bento-progress-fill bg-primary" style="width: <?php echo $depositProgress; ?>%;"></div>
                     </div>
                     <div class="bento-kpi-foot">
                         <span>Move-in: <strong><?php echo fmt_date($property['move_in_date']); ?></strong></span>
-                        <span>Deposit: <strong><?php echo money($property['deposit']); ?></strong></span>
+                        <span>Deposit Bal: <strong><?php echo money($depositBalance); ?></strong></span>
                     </div>
                 </div>
             </div>

@@ -270,7 +270,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['process_refund'])) {
         });
 
         log_activity('deposit_refunded', "Deposit #$depId refunded. Deductions: $deductions");
-        notify_tenant($result['tenant_id'], 'deposit_refunded', 'Your deposit refund of ' . money($result['refund_amount']) . ' has been processed.');
+        $refundMsg = 'Your deposit refund of ' . money($result['refund_amount']) . ' has been processed.';
+        if ($deductions > 0) {
+            $refundMsg .= ' Deduction: ' . money($deductions) . ($reason !== '' ? ' — Reason: ' . $reason : '') . '.';
+        }
+        notify_tenant($result['tenant_id'], 'deposit_refunded', $refundMsg, 'tenant_deposit.php');
         flash('success', 'Deposit processed and refund recorded.');
     } catch (Throwable $e) {
         flash_exception($e, 'Refund failed: ');
@@ -341,60 +345,59 @@ page_header('Security Deposits', '', [
 <div class="container-fluid px-0">
 
     <?php if (!empty($pendingDepositRequests)): ?>
-        <div class="card border-primary shadow-sm mb-4" id="pending-deposit-requests">
-            <div class="card-header bg-primary text-white d-flex justify-content-between">
-                <span><i class="fas fa-hourglass-half me-2"></i>Deposit Payment Requests</span>
-                <span class="badge bg-light text-primary">
-                    <?php echo count($pendingDepositRequests); ?> pending
-                </span>
+        <div class="bento-panel mb-5 border-start border-4 border-warning" id="pending-deposit-requests">
+            <div class="bento-panel-head">
+                <div class="d-flex align-items-center gap-2">
+                    <span class="rounded-circle bg-warning bg-opacity-10 d-flex align-items-center justify-content-center"
+                        style="width:32px;height:32px;">
+                        <i class="fas fa-clock text-warning"></i>
+                    </span>
+                    <h6 class="mb-0 fw-bold">Deposit Payment Requests</h6>
+                    <span class="badge rounded-pill bg-danger"><?php echo count($pendingDepositRequests); ?> waiting</span>
+                </div>
             </div>
             <div class="table-responsive">
-                <table class="table table-hover mb-0 align-middle">
-                    <thead class="table-light">
+                <table class="table table-sm table-hover mb-0">
+                    <thead>
                         <tr>
-                            <th>Tenant & Property</th>
-                            <th>Payment</th>
-                            <th>Submitted</th>
+                            <th>Tenant</th>
+                            <th>Property</th>
+                            <th>Amount</th>
+                            <th>Method</th>
+                            <th>Date</th>
                             <th class="text-end">Action</th>
                         </tr>
                     </thead>
-                    <tbody>
-                        <?php foreach ($pendingDepositRequests as $request): ?>
+                    <tbody class="align-middle">
+                        <?php foreach ($pendingDepositRequests as $request):
+                            $reqId = (int) $request['id']; ?>
                             <tr>
                                 <td>
-                                    <div class="fw-semibold">
-                                        <?php echo h($request['tenant_name']); ?>
-                                    </div>
-                                    <div class="small text-muted">
-                                        <?php echo h($request['property_name'] . ' - ' . $request['unit_name']); ?>
-                                    </div>
+                                    <div class="fw-semibold"><?php echo h($request['tenant_name']); ?></div>
+                                    <?php if (!empty($request['notes'])): ?>
+                                        <div class="small text-muted"><?php echo h($request['notes']); ?></div>
+                                    <?php endif; ?>
                                 </td>
+                                <td><?php echo h($request['property_name'] . ' - ' . $request['unit_name']); ?></td>
+                                <td class="fw-bold tabular-nums"><?php echo money($request['amount']); ?></td>
                                 <td>
-                                    <div class="fw-bold">
-                                        <?php echo money($request['amount']); ?>
-                                    </div>
-                                    <div class="small text-muted">
-                                        <?php echo h($request['payment_method']); ?>
-                                        <?php echo $request['reference_code'] ? ' · ' . h($request['reference_code']) : ''; ?>
-                                    </div>
+                                    <span><?php echo h($request['payment_method']); ?></span>
+                                    <?php if (!empty($request['reference_code'])): ?>
+                                        <div class="small text-muted"><?php echo h($request['reference_code']); ?></div>
+                                    <?php endif; ?>
                                 </td>
-                                <td>
-                                    <div>
-                                        <?php echo fmt_date($request['payment_date']); ?>
-                                    </div>
-                                    <div class="small text-muted">
-                                        <?php echo h($request['notes'] ?: 'No note'); ?>
-                                    </div>
-                                </td>
+                                <td class="tabular-nums"><?php echo fmt_date($request['payment_date']); ?></td>
                                 <td class="text-end">
-                                    <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal"
-                                        data-bs-target="#approveDepositRequest<?php echo (int) $request['id']; ?>">
-                                        Approve
-                                    </button>
-                                    <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal"
-                                        data-bs-target="#declineDepositRequest<?php echo (int) $request['id']; ?>">
-                                        Decline
-                                    </button>
+                                    <div class="d-flex gap-2 justify-content-end">
+                                        <button type="button" class="btn btn-success btn-sm rounded-pill px-3"
+                                            data-bs-toggle="modal" data-bs-target="#approveDepositRequest<?php echo $reqId; ?>">
+                                            <i class="fas fa-check me-1"></i> Approve
+                                        </button>
+                                        <button type="button" class="btn btn-danger btn-sm rounded-pill px-3"
+                                            data-bs-toggle="modal" data-bs-target="#declineDepositRequest<?php echo $reqId; ?>">
+                                            <i class="fas fa-times me-1"></i> Decline
+                                        </button>
+                                    </div>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -403,89 +406,141 @@ page_header('Security Deposits', '', [
             </div>
         </div>
 
-
-
-        <?php foreach ($pendingDepositRequests as $request): ?>
-            <div class="modal fade" id="approveDepositRequest<?php echo (int) $request['id']; ?>" tabindex="-1">
-                <div class="modal-dialog">
-                    <form method="post" action="deposits.php" class="modal-content">
-                        <?php echo csrf_field(); ?>
-                        <input type="hidden" name="request_id" value="<?php echo (int) $request['id']; ?>">
-
-                        <div class="modal-header bg-success text-white">
-                            <h5 class="modal-title">Approve Deposit Payment</h5>
-                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+        <?php foreach ($pendingDepositRequests as $request):
+            $reqId = (int) $request['id']; ?>
+            <div class="modal fade" id="approveDepositRequest<?php echo $reqId; ?>" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content moveout-modal">
+                        <div class="moveout-modal-hero border-bottom">
+                            <div class="moveout-hero-icon tone-success">
+                                <i class="fas fa-check-circle"></i>
+                            </div>
+                            <div class="flex-grow-1 min-w-0">
+                                <div class="moveout-hero-eyebrow">Deposit Verification</div>
+                                <h5 class="modal-title fw-bold mb-0">Approve Deposit Payment</h5>
+                            </div>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                         </div>
 
-                        <div class="modal-body">
-                            <p class="mb-3">Confirm that you received and verified this payment:</p>
+                        <form method="post" action="deposits.php">
+                            <?php echo csrf_field(); ?>
+                            <input type="hidden" name="request_id" value="<?php echo $reqId; ?>">
 
-                            <div class="rounded-3 bg-light border p-3">
-                                <div><strong>Tenant:</strong>
-                                    <?php echo h($request['tenant_name']); ?>
-                                </div>
-                                <div><strong>Property:</strong>
-                                    <?php echo h($request['property_name'] . ' - ' . $request['unit_name']); ?>
-                                </div>
-                                <div><strong>Amount:</strong>
-                                    <?php echo money($request['amount']); ?>
-                                </div>
-                                <div><strong>Method:</strong>
-                                    <?php echo h($request['payment_method']); ?>
-                                </div>
-                                <?php if ($request['reference_code']): ?>
-                                    <div><strong>Reference:</strong>
-                                        <?php echo h($request['reference_code']); ?>
+                            <div class="modal-body p-4">
+                                <div class="moveout-summary-card mb-3">
+                                    <div class="moveout-summary-grid">
+                                        <div>
+                                            <span class="moveout-meta-label">Tenant</span>
+                                            <span class="moveout-meta-val"><?php echo h($request['tenant_name']); ?></span>
+                                        </div>
+                                        <div>
+                                            <span class="moveout-meta-label">Amount</span>
+                                            <span
+                                                class="moveout-meta-val text-success tabular-nums"><?php echo money($request['amount']); ?></span>
+                                        </div>
+                                        <div>
+                                            <span class="moveout-meta-label">Property</span>
+                                            <span
+                                                class="moveout-meta-val"><?php echo h($request['property_name'] . ' — ' . $request['unit_name']); ?></span>
+                                        </div>
+                                        <div>
+                                            <span class="moveout-meta-label">Method &amp; Date</span>
+                                            <span class="moveout-meta-val">
+                                                <?php echo h($request['payment_method']); ?>
+                                                <?php echo !empty($request['reference_code']) ? ' (' . h($request['reference_code']) . ')' : ''; ?>
+                                                &bull; <?php echo fmt_date($request['payment_date']); ?>
+                                            </span>
+                                        </div>
                                     </div>
-                                <?php endif; ?>
-                                <div><strong>Payment date:</strong>
-                                    <?php echo fmt_date($request['payment_date']); ?>
                                 </div>
-                                <div class="mt-2 text-success small">
-                                    This will update the tenant’s real deposit balance and notify them.
+
+                                <div class="moveout-info-strip">
+                                    <i class="fas fa-vault"></i>
+                                    <span>Approving updates the tenant’s deposit balance and sends them a notification.</span>
                                 </div>
                             </div>
-                        </div>
 
-                        <div class="modal-footer">
-                            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
-                            <button type="submit" name="approve_deposit_request" class="btn btn-success">
-                                Confirm Approval
-                            </button>
-                        </div>
-                    </form>
+                            <div class="modal-footer border-top bg-light px-4 py-3 d-flex justify-content-end gap-2">
+                                <button type="button" class="btn btn-light rounded-pill px-4"
+                                    data-bs-dismiss="modal">Cancel</button>
+                                <button type="submit" name="approve_deposit_request"
+                                    class="btn btn-success rounded-pill px-4 fw-semibold">
+                                    <i class="fas fa-check me-2"></i>Approve Payment
+                                </button>
+                            </div>
+                        </form>
+                    </div>
                 </div>
             </div>
-            <div class="modal fade" id="declineDepositRequest<?php echo (int) $request['id']; ?>" tabindex="-1">
-                <div class="modal-dialog">
-                    <form method="post" action="deposits.php" class="modal-content">
-                        <?php echo csrf_field(); ?>
-                        <input type="hidden" name="request_id" value="<?php echo (int) $request['id']; ?>">
-                        <div class="modal-header">
-                            <h5 class="modal-title">Decline Deposit Payment</h5>
-                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-                        </div>
-                        <div class="modal-body">
-                            <p class="mb-3">You are declining this deposit payment request:</p>
 
-                            <div class="rounded-3 bg-light border p-3 mb-3">
-                                <div><strong>Tenant:</strong> <?php echo h($request['tenant_name']); ?></div>
-                                <div><strong>Amount:</strong> <?php echo money($request['amount']); ?></div>
-                                <div><strong>Method:</strong> <?php echo h($request['payment_method']); ?></div>
-                                <?php if ($request['reference_code']): ?>
-                                    <div><strong>Reference:</strong> <?php echo h($request['reference_code']); ?></div>
-                                <?php endif; ?>
+            <div class="modal fade" id="declineDepositRequest<?php echo $reqId; ?>" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content moveout-modal">
+                        <div class="moveout-modal-hero border-bottom">
+                            <div class="moveout-hero-icon tone-danger">
+                                <i class="fas fa-times-circle"></i>
+                            </div>
+                            <div class="flex-grow-1 min-w-0">
+                                <div class="moveout-hero-eyebrow">Deposit Verification</div>
+                                <h5 class="modal-title fw-bold mb-0">Decline Deposit Payment</h5>
+                            </div>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+
+                        <form method="post" action="deposits.php">
+                            <?php echo csrf_field(); ?>
+                            <input type="hidden" name="request_id" value="<?php echo $reqId; ?>">
+
+                            <div class="modal-body p-4">
+                                <div class="moveout-summary-card mb-3">
+                                    <div class="moveout-summary-grid">
+                                        <div>
+                                            <span class="moveout-meta-label">Tenant</span>
+                                            <span class="moveout-meta-val"><?php echo h($request['tenant_name']); ?></span>
+                                        </div>
+                                        <div>
+                                            <span class="moveout-meta-label">Amount</span>
+                                            <span
+                                                class="moveout-meta-val text-danger tabular-nums"><?php echo money($request['amount']); ?></span>
+                                        </div>
+                                        <div>
+                                            <span class="moveout-meta-label">Property</span>
+                                            <span
+                                                class="moveout-meta-val"><?php echo h($request['property_name'] . ' — ' . $request['unit_name']); ?></span>
+                                        </div>
+                                        <div>
+                                            <span class="moveout-meta-label">Method &amp; Date</span>
+                                            <span class="moveout-meta-val">
+                                                <?php echo h($request['payment_method']); ?>
+                                                <?php echo !empty($request['reference_code']) ? ' (' . h($request['reference_code']) . ')' : ''; ?>
+                                                &bull; <?php echo fmt_date($request['payment_date']); ?>
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div>
+                                    <label for="decline_dep_reason_<?php echo $reqId; ?>"
+                                        class="form-label small fw-semibold text-muted">
+                                        Reason for Declining
+                                    </label>
+                                    <textarea id="decline_dep_reason_<?php echo $reqId; ?>" name="decline_reason"
+                                        class="form-control" rows="3" maxlength="255" required
+                                        placeholder="Explain what the tenant needs to correct..."></textarea>
+                                    <div class="form-text">This reason will be shared with the tenant.</div>
+                                </div>
                             </div>
 
-                            <label class="form-label">Reason for declining</label>
-                            <textarea name="decline_reason" class="form-control" maxlength="255"
-                                placeholder="Explain what the tenant needs to correct." required></textarea>
-                        </div>
-                        <div class="modal-footer">
-                            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
-                            <button type="submit" name="decline_deposit_request" class="btn btn-danger">Decline</button>
-                        </div>
-                    </form>
+                            <div class="modal-footer border-top bg-light px-4 py-3 d-flex justify-content-end gap-2">
+                                <button type="button" class="btn btn-light rounded-pill px-4"
+                                    data-bs-dismiss="modal">Cancel</button>
+                                <button type="submit" name="decline_deposit_request"
+                                    class="btn btn-danger rounded-pill px-4 fw-semibold">
+                                    <i class="fas fa-times me-2"></i>Confirm Decline
+                                </button>
+                            </div>
+                        </form>
+                    </div>
                 </div>
             </div>
         <?php endforeach; ?>
@@ -494,7 +549,7 @@ page_header('Security Deposits', '', [
     <?php
     // Group deposits into categories. $deposits itself is untouched, so the modal loops below still work.
     $groups = ['refund' => [], 'due' => [], 'clear' => [], 'refunded' => [], 'never_paid' => []];
-    foreach ($deposits as $d) {
+    foreach ($deposits as &$d) {
         $movedOut = ($d['lease_status'] === 'Ended');
         $neverPaid = ($d['status'] === 'Pending' && $movedOut);
         $d['_moved_out'] = $movedOut;
@@ -512,6 +567,7 @@ page_header('Security Deposits', '', [
             $groups['clear'][] = $d;
         }
     }
+    unset($d);
 
     function deposit_tenant_cell($d)
     {
@@ -553,6 +609,46 @@ page_header('Security Deposits', '', [
     $currentRows = $tabRows[$tab];
     ?>
 
+    <?php if (!empty($groups['refund'])): ?>
+        <div class="alert alert-warning alert-dismissible fade show rounded-4 border-0 shadow-sm mb-4" role="alert">
+            <div class="d-flex align-items-start gap-2">
+                <i class="fas fa-hand-holding-usd mt-1"></i>
+                <div class="flex-grow-1">
+                    <strong>Deposit Refund Reminder:</strong>
+                    <?php if (count($groups['refund']) === 1):
+                        $rf = $groups['refund'][0]; ?>
+                        <?php echo h($rf['tenant_name']); ?> (
+                        <?php echo h($rf['property_name'] . ' - ' . $rf['unit_name']); ?>)
+                        has moved out and is awaiting a deposit refund of <strong>
+                            <?php echo money($rf['amount_paid']); ?>
+                        </strong>.
+                        <button type="button" class="btn btn-sm btn-warning rounded-pill px-3 fw-bold ms-2"
+                            data-bs-toggle="modal" data-bs-target="#refundModal<?php echo (int) $rf['id']; ?>">
+                            Process Refund
+                        </button>
+                    <?php else: ?>
+                        <?php echo count($groups['refund']); ?> moved-out tenants are awaiting deposit refunds:
+                        <ul class="mb-0 mt-1 ps-3">
+                            <?php foreach ($groups['refund'] as $rf): ?>
+                                <li class="mb-1">
+                                    <?php echo h($rf['tenant_name']); ?> (
+                                    <?php echo h($rf['property_name'] . ' - ' . $rf['unit_name']); ?>)
+                                    — <strong>
+                                        <?php echo money($rf['amount_paid']); ?>
+                                    </strong>
+                                    <button type="button" class="btn btn-link btn-sm p-0 ms-2 fw-bold text-decoration-none"
+                                        data-bs-toggle="modal" data-bs-target="#refundModal<?php echo (int) $rf['id']; ?>">
+                                        Process Refund
+                                    </button>
+                                </li>
+                            <?php endforeach; ?>
+                        </ul>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    <?php endif; ?>
     <div class="bento-panel p-0 overflow-hidden">
         <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
             <div class="d-flex align-items-center gap-2">
@@ -782,63 +878,88 @@ page_header('Security Deposits', '', [
 
 
 
-        <?php if ($d['status'] === 'Awaiting Refund'): ?>
-            <div class="modal fade" id="refundModal<?php echo $d['id']; ?>" tabindex="-1" aria-hidden="true">
-                <div class="modal-dialog">
-                    <div class="modal-content">
-                        <div class="modal-header">
-                            <h5 class="modal-title fw-bold">Process Refund</h5>
-                            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <?php if ($d['status'] === 'Awaiting Refund'):
+            $refDepId = (int) $d['id']; ?>
+            <div class="modal fade" id="refundModal<?php echo $refDepId; ?>" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <form method="POST" action="deposits.php" class="modal-content moveout-modal">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="deposit_id" value="<?php echo $refDepId; ?>">
+
+                        <div class="moveout-modal-hero border-bottom">
+                            <span class="moveout-hero-icon tone-warning"><i class="fas fa-hand-holding-usd"></i></span>
+                            <div class="flex-grow-1 min-w-0">
+                                <div class="moveout-hero-eyebrow">Deposit Settlement</div>
+                                <h5 class="modal-title fw-bold mb-0">Process Deposit Refund</h5>
+                                <div class="small text-muted text-truncate">
+                                    <?php echo h($d['tenant_name'] . ' · ' . $d['property_name'] . ' - ' . $d['unit_name']); ?>
+                                </div>
+                            </div>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                         </div>
-                        <form method="POST" action="deposits.php">
-                            <?php echo csrf_field(); ?>
-                            <input type="hidden" name="deposit_id" value="<?php echo $d['id']; ?>">
-                            <div class="modal-body">
-                                <div class="alert alert-warning small mb-4">
-                                    Total Amount actually paid: <strong
-                                        class="text-dark"><?php echo money($d['amount_paid']); ?></strong>
+
+                        <div class="modal-body p-4">
+                            <div class="moveout-summary-card mb-3">
+                                <div class="moveout-summary-grid">
+                                    <div>
+                                        <span class="moveout-meta-label">Deposit Held</span>
+                                        <span
+                                            class="moveout-meta-val tabular-nums text-primary"><?php echo money($d['amount_paid']); ?></span>
+                                    </div>
+                                    <div>
+                                        <span class="moveout-meta-label">Moved Out</span>
+                                        <span class="moveout-meta-val tabular-nums">
+                                            <?php echo !empty($d['move_out_date']) ? fmt_date($d['move_out_date']) : '—'; ?>
+                                        </span>
+                                    </div>
                                 </div>
-                                <div class="mb-3">
-                                    <label class="form-label text-danger fw-bold">Repair Deductions (Kshs)</label>
-                                    <input type="number" name="deductions" class="form-control" step="0.01" min="0" value="0.00"
-                                        required>
-                                    <div class="form-text">Amount to deduct for damages/repairs.</div>
-                                </div>
-                                <div class="mb-3">
-                                    <label class="form-label">Deduction Reason</label>
-                                    <textarea name="deduction_reason" class="form-control" rows="2"
-                                        placeholder="e.g. Broken window..."></textarea>
-                                </div>
-                                <hr class="my-4">
-                                <div class="mb-3">
-                                    <label class="form-label">Refund Method</label>
-                                    <select name="refund_method" class="form-select">
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold text-danger">Repair / Damage Deductions (Kshs)</label>
+                                <input type="number" name="deductions" class="form-control" step="0.01" min="0"
+                                    max="<?php echo h((float) $d['amount_paid']); ?>" value="0.00" required>
+                                <div class="form-text">Leave as 0.00 to refund the full deposit held.</div>
+                            </div>
+
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold">Deduction Reason <span
+                                        class="text-muted fw-normal">(optional)</span></label>
+                                <textarea name="deduction_reason" class="form-control" rows="2"
+                                    placeholder="e.g. Broken window, repainting, unpaid utilities..."></textarea>
+                            </div>
+
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-bold">Refund Method</label>
+                                    <select name="refund_method" class="form-select deposit-method-select"
+                                        data-reference-group="refundRefGroup<?php echo $refDepId; ?>">
                                         <?php foreach (payment_methods() as $m): ?>
                                             <option value="<?php echo h($m); ?>"><?php echo h($m); ?></option>
                                         <?php endforeach; ?>
                                     </select>
                                 </div>
-                                <div class="row g-3">
-                                    <div class="col-md-6">
-                                        <label class="form-label">Refund Reference</label>
-                                        <input type="text" name="refund_reference" class="form-control" placeholder="Ref Code">
-                                    </div>
-                                    <div class="col-md-6">
-                                        <label class="form-label">Refund Date</label>
-                                        <input type="date" name="refund_date" class="form-control"
-                                            value="<?php echo date('Y-m-d'); ?>" required>
-                                    </div>
+                                <div class="col-md-6">
+                                    <label class="form-label small fw-bold">Refund Date</label>
+                                    <input type="date" name="refund_date" class="form-control"
+                                        value="<?php echo date('Y-m-d'); ?>" max="<?php echo date('Y-m-d'); ?>" required>
+                                </div>
+                                <div class="col-12" id="refundRefGroup<?php echo $refDepId; ?>">
+                                    <label class="form-label small fw-bold">Refund Reference</label>
+                                    <input type="text" name="refund_reference" class="form-control"
+                                        placeholder="e.g. M-Pesa / Bank transaction code">
                                 </div>
                             </div>
-                            <div class="modal-footer border-0">
-                                <button type="button" class="btn btn-light rounded-pill px-4"
-                                    data-bs-dismiss="modal">Cancel</button>
-                                <button type="submit" name="process_refund"
-                                    class="btn btn-success rounded-pill px-4 fw-bold">Settle
-                                    Deposit</button>
-                            </div>
-                        </form>
-                    </div>
+                        </div>
+
+                        <div class="modal-footer border-top bg-light px-4 py-3 d-flex justify-content-end gap-2">
+                            <button type="button" class="btn btn-light rounded-pill px-4"
+                                data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" name="process_refund" class="btn btn-success rounded-pill px-4 fw-bold">
+                                <i class="fas fa-check me-1"></i> Settle &amp; Refund Deposit
+                            </button>
+                        </div>
+                    </form>
                 </div>
             </div>
         <?php endif; ?>

@@ -65,24 +65,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['reply'])) {
     redirect('maintenance.php' . ($redirectParams ? '?' . http_build_query($redirectParams) : ''));
 }
 
-// --- Filters + list ---
 $counts = db_one(
-    "SELECT COUNT(*) AS t, SUM(status = 'Open') AS o, SUM(status = 'In Progress') AS p, SUM(status = 'Resolved') AS d
+    "SELECT SUM(admin_seen = 0 OR EXISTS (
+                SELECT 1 FROM maintenance_messages m
+                WHERE m.request_id = maintenance_requests.id AND m.sender = 'tenant' AND m.is_read = 0
+            )) AS u,
+            SUM(status = 'Open') AS o,
+            SUM(status = 'In Progress') AS p,
+            SUM(status = 'Resolved') AS d
      FROM maintenance_requests"
 );
 
 if (isset($_GET['status'])) {
     $statusFilter = $_GET['status'];
-    if ($statusFilter !== 'all' && !in_array($statusFilter, $statuses, true)) {
-        $statusFilter = 'all';
+    if ($statusFilter !== 'unread' && !in_array($statusFilter, $statuses, true)) {
+        $statusFilter = 'unread';
     }
 } else {
-    if ((int) ($counts['o'] ?? 0) > 0) {
+    if ((int) ($counts['u'] ?? 0) > 0) {
+        $statusFilter = 'unread';
+    } elseif ((int) ($counts['o'] ?? 0) > 0) {
         $statusFilter = 'Open';
     } elseif ((int) ($counts['p'] ?? 0) > 0) {
         $statusFilter = 'In Progress';
     } else {
-        $statusFilter = 'all';
+        $statusFilter = 'Resolved';
     }
 }
 $q = trim((string) ($_GET['q'] ?? ''));
@@ -98,7 +105,12 @@ if (!in_array($sort, ['recent', 'unread', 'oldest'], true)) {
 $where = [];
 $types = '';
 $params = [];
-if ($statusFilter !== 'all') {
+if ($statusFilter === 'unread') {
+    $where[] = "(r.admin_seen = 0 OR EXISTS (
+        SELECT 1 FROM maintenance_messages m
+        WHERE m.request_id = r.id AND m.sender = 'tenant' AND m.is_read = 0
+    ))";
+} elseif (in_array($statusFilter, $statuses, true)) {
     $where[] = 'r.status = ?';
     $types .= 's';
     $params[] = $statusFilter;
@@ -164,7 +176,7 @@ if ($requests) {
 }
 
 $pills = [
-    'all' => ['All', 't'],
+    'unread' => ['Unread', 'u'],
     'Open' => ['Open', 'o'],
     'In Progress' => ['In Progress', 'p'],
     'Resolved' => ['Resolved', 'd'],
@@ -257,10 +269,7 @@ page_header('Maintenance', '', [
                     <?php endforeach; ?>
                 </div>
 
-                <form method="GET" action="maintenance.php" class="m-0">
-                    <?php if ($statusFilter !== 'all'): ?>
-                        <input type="hidden" name="status" value="<?= h($statusFilter) ?>">
-                    <?php endif; ?>
+                <input type="hidden" name="status" value="<?= h($statusFilter) ?>">
                     <?php if ($q !== ''): ?>
                         <input type="hidden" name="q" value="<?= h($q) ?>">
                     <?php endif; ?>
@@ -277,30 +286,19 @@ page_header('Maintenance', '', [
             </div>
         </div>
 
-        <?php if ($q !== '' || $statusFilter !== 'all'):
+        <?php if ($q !== ''):
             $scopeLabels = ['all' => 'All', 'request' => 'Request', 'tenant' => 'Tenant', 'property' => 'Property'];
-            $noSearchQuery = array_filter(['status' => $statusFilter !== 'all' ? $statusFilter : '', 'sort' => $sort !== 'recent' ? $sort : ''], fn($v) => $v !== '');
+            $noSearchQuery = array_filter(['status' => $statusFilter, 'sort' => $sort !== 'recent' ? $sort : ''], fn($v) => $v !== '');
             $noSearchHref = 'maintenance.php' . ($noSearchQuery ? '?' . http_build_query($noSearchQuery) : '');
-            $noStatusHref = 'maintenance.php?' . http_build_query(array_merge($baseQuery, ['status' => 'all']));
             ?>
             <div class="active-filter-bar">
                 <span class="text-muted fw-semibold">Active:</span>
-                <?php if ($q !== ''): ?>
-                    <span class="active-pill">
-                        <?= h($scopeLabels[$scope]) ?>: "<?= h($q) ?>"
-                        <a href="<?= h($noSearchHref) ?>" class="text-decoration-none text-reset fw-bold"
-                            aria-label="Remove search">&times;</a>
-                    </span>
-                <?php endif; ?>
-                <?php if ($statusFilter !== 'all'): ?>
-                    <span class="active-pill">
-                        Status: <?= h($statusFilter) ?>
-                        <a href="<?= h($noStatusHref) ?>" class="text-decoration-none text-reset fw-bold"
-                            aria-label="Remove status filter">&times;</a>
-                    </span>
-                <?php endif; ?>
-                <a href="maintenance.php?status=all" class="btn btn-link btn-sm text-decoration-none p-0 ms-auto">Clear
-                    all</a>
+                <span class="active-pill">
+                    <?= h($scopeLabels[$scope]) ?>: "<?= h($q) ?>"
+                    <a href="<?= h($noSearchHref) ?>" class="text-decoration-none text-reset fw-bold"
+                        aria-label="Remove search">&times;</a>
+                </span>
+                <a href="maintenance.php?status=<?= h($statusFilter) ?>" class="btn btn-link btn-sm text-decoration-none p-0 ms-auto">Clear search</a>
             </div>
         <?php endif; ?>
 
@@ -311,13 +309,13 @@ page_header('Maintenance', '', [
                     <i class="fas fa-wrench text-primary fa-lg"></i>
                 </div>
                 <h6 class="fw-bold mb-1">
-                    <?= ($q !== '' || $statusFilter !== 'all') ? 'No Matching Requests' : 'No Maintenance Requests' ?>
+                    <?= $q !== '' ? 'No Matching Requests' : ($statusFilter === 'unread' ? 'All Caught Up' : 'No ' . h($statusFilter) . ' Requests') ?>
                 </h6>
                 <p class="text-muted small mb-3">
-                    <?= ($q !== '' || $statusFilter !== 'all') ? 'No maintenance requests match your current search or status filter.' : 'Tenant maintenance requests will appear here.' ?>
+                    <?= $q !== '' ? 'No maintenance requests match your current search.' : ($statusFilter === 'unread' ? 'You have no unread maintenance messages.' : 'No maintenance requests in this status.') ?>
                 </p>
-                <?php if ($q !== '' || $statusFilter !== 'all'): ?>
-                    <a href="maintenance.php?status=all" class="btn btn-sm btn-outline-secondary">Reset Filters</a>
+                <?php if ($q !== ''): ?>
+                    <a href="maintenance.php?status=<?= h($statusFilter) ?>" class="btn btn-sm btn-outline-secondary">Clear Search</a>
                 <?php endif; ?>
             </div>
         <?php else: ?>

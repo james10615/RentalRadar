@@ -14,9 +14,22 @@ if (!in_array($statusFilter, ['all', 'approved', 'pending', 'declined'], true)) 
     $statusFilter = 'all';
 }
 
+$activeLeaseId = (int) db_value(
+    "SELECT id FROM leases WHERE tenant_id = ? AND status = 'Active' ORDER BY id DESC LIMIT 1",
+    's',
+    [$me]
+);
+$showAllHistory = (($_GET['history'] ?? '') === '1');
+
 $where = ["r.tenant_id = ?"];
 $params = [$me];
 $types = "s";
+
+if ($activeLeaseId > 0 && !$showAllHistory) {
+    $where[] = "p.lease_id = ?";
+    $params[] = $activeLeaseId;
+    $types .= "i";
+}
 
 if ($statusFilter === 'approved') {
     $where[] = "r.received_by IS NOT NULL";
