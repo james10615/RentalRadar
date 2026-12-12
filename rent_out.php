@@ -55,7 +55,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['rent_out_property']))
             if ($unrefunded) {
                 throw new UserError('Cannot start a new lease: this tenant has an unsettled deposit of ' . money($unrefunded['amount_paid']) . ' awaiting refund in Deposits.');
             }
+            $wasInactive = ((int) db_value("SELECT is_active = 0 FROM users WHERE id_number = ?", 's', [$tenantId])) === 1;
             db_exec("UPDATE users SET is_active = 1 WHERE id_number = ? AND role = 'tenant'", 's', [$tenantId]);
+            if ($wasInactive) {
+                // Password is intentionally left untouched — tenant keeps signing in with their existing password.
+                db_exec("DELETE FROM login_attempts WHERE id_number = ?", 's', [$tenantId]);
+            }
 
             $rent = (float) $prop['rent'];
             $depositAmt = (float) $prop['deposit'];
@@ -96,11 +101,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['rent_out_property']))
                 's',
                 [$tenantId]
             );
-            return ['lease_id' => $leaseId, 'receipt_id' => $receiptId];
+            return ['lease_id' => $leaseId, 'receipt_id' => $receiptId, 'reactivated' => $wasInactive];
         });
 
         log_activity('tenancy_started', 'Property ' . $propertyId . ', tenant ' . $tenantId);
-        flash('success', 'Property rented out successfully.');
+
+        if (!empty($result['reactivated'])) {
+            log_activity('tenant_reactivated', 'Tenant ' . $tenantId . ' reactivated via rent-out');
+            flash('success', 'Property rented out successfully. This tenant account has been reactivated — they keep signing in with their existing password.');
+        } else {
+            flash('success', 'Property rented out successfully.');
+        }
     } catch (Throwable $e) {
         flash_exception($e, 'Rent out failed: ');
     }
@@ -111,7 +122,28 @@ $properties = db_all("SELECT id, property_name, unit_name, rent, deposit FROM pr
 $tenants = db_all(
     "SELECT u.id_number, u.first_name, u.surname, u.lastname, u.phone_no, u.is_active,
             (SELECT d.id FROM deposits d WHERE d.tenant_id = u.id_number AND d.status = 'Awaiting Refund' ORDER BY d.id DESC LIMIT 1) AS unrefunded_deposit_id,
-            (SELECT COALESCE(SUM(d.amount_paid), 0) FROM deposits d WHERE d.tenant_id = u.id_number AND d.status = 'Awaiting Refund') AS unrefunded_deposit_amt
+            (SELECT COALESCE(SUM(d.amount_paid), 0) FROM deposits d WHERE d.tenant_id = u.id_number AND d.status = 'Awaiting Refund') AS unrefunded_deposit_amt,
+            (SELECT CONCAT(p2.property_name, ' - ', p2.unit_name, ': ',
+                    TRIM(SUBSTRING(l2.notes, LOCATE('Arrears at move-out:', l2.notes) + LENGTH('Arrears at move-out:'))))
+             FROM leases l2
+             JOIN properties p2 ON p2.id = l2.property_id
+             WHERE l2.tenant_id = u.id_number AND l2.status = 'Ended'
+               AND l2.notes LIKE '%Arrears at move-out:%'
+             ORDER BY COALESCE(l2.move_out_at, l2.move_out_date) DESC, l2.id DESC
+             LIMIT 1) AS past_arrears_info,
+            (SELECT COUNT(*) FROM leases l3 WHERE l3.tenant_id = u.id_number AND l3.status = 'Ended') AS past_lease_count,
+            (SELECT MAX(COALESCE(l3.move_out_at, l3.move_out_date)) FROM leases l3 WHERE l3.tenant_id = u.id_number AND l3.status = 'Ended') AS last_moveout,
+            (SELECT CONCAT(p4.property_name, ' - ', p4.unit_name, ': ', d4.deduction_reason)
+             FROM deposits d4
+             JOIN leases l4 ON l4.id = d4.lease_id
+             JOIN properties p4 ON p4.id = d4.property_id
+             WHERE d4.tenant_id = u.id_number AND d4.deductions > 0
+             ORDER BY COALESCE(d4.refunded_at, d4.refund_date) DESC, d4.id DESC
+             LIMIT 1) AS past_deduction_info,
+            (SELECT d4.deductions FROM deposits d4
+             WHERE d4.tenant_id = u.id_number AND d4.deductions > 0
+             ORDER BY COALESCE(d4.refunded_at, d4.refund_date) DESC, d4.id DESC
+             LIMIT 1) AS past_deduction_amt
      FROM users u
      WHERE u.role = 'tenant'
        AND u.id_number NOT IN (SELECT tenant_id FROM leases WHERE status = 'Active')
@@ -189,22 +221,51 @@ page_header('Rent Out Property');
                                         $fullName = trim($t['first_name'] . ' ' . $t['surname'] . ' ' . $t['lastname']);
                                         $unrefAmt = (float) ($t['unrefunded_deposit_amt'] ?? 0);
                                         $unrefId = (int) ($t['unrefunded_deposit_id'] ?? 0);
+                                        $pastArrears = trim((string) ($t['past_arrears_info'] ?? ''));
+                                        $pastLeaseCount = (int) ($t['past_lease_count'] ?? 0);
+                                        $lastMoveout = $t['last_moveout'] ?? null;
+                                        $returningLabel = $pastLeaseCount > 0
+                                            ? $pastLeaseCount . ' previous lease(s)' . ($lastMoveout ? ', last ended ' . date('d M Y', strtotime($lastMoveout)) : '')
+                                            : '';
+                                        $pastDeductionAmt = (float) ($t['past_deduction_amt'] ?? 0);
+                                        $pastDeductionInfo = trim((string) ($t['past_deduction_info'] ?? ''));
+                                        $deductionLabel = $pastDeductionAmt > 0
+                                            ? $pastDeductionInfo . ' (' . money($pastDeductionAmt) . ' deducted)'
+                                            : '';
                                         ?>
                                         <option value="<?php echo h($t['id_number']); ?>"
                                             data-name="<?php echo h($fullName); ?>"
                                             data-unrefunded-id="<?php echo $unrefId; ?>"
                                             data-unrefunded-amt="<?php echo h($unrefAmt > 0 ? money($unrefAmt) : ''); ?>"
+                                            data-past-arrears="<?php echo h($pastArrears); ?>"
+                                            data-returning="<?php echo h($returningLabel); ?>"
+                                            data-past-deduction="<?php echo h($deductionLabel); ?>"
                                             <?php echo $preselectedTenant === $t['id_number'] ? 'selected' : ''; ?>>
                                             <?php echo h($fullName . ' (' . $t['phone_no'] . ')'); ?>
                                             <?php echo $t['is_active'] ? '' : ' - Inactive (will reactivate)'; ?>
+                                            <?php echo $pastLeaseCount > 0 ? ' [Returning Tenant]' : ''; ?>
                                             <?php echo $unrefAmt > 0 ? ' [Unrefunded Deposit]' : ''; ?>
+                                            <?php echo $pastArrears !== '' ? ' [Past Arrears]' : ''; ?>
+                                            <?php echo $deductionLabel !== '' ? ' [Prior Damage Deduction]' : ''; ?>
                                         </option>
                                     <?php endforeach; ?>
                                 </select>
+                                <div id="returningTenantInfo" class="alert alert-info small rounded-3 mt-2 mb-0 d-none">
+                                    <i class="fas fa-rotate-left me-1"></i>
+                                    Returning tenant — <strong id="returningTenantText"></strong>
+                                </div>
                                 <div id="unrefundedDepositAlert" class="alert alert-danger small rounded-3 mt-2 mb-0 d-none">
                                     <i class="fas fa-ban me-1"></i>
                                     This tenant has an unsettled deposit of <strong id="unrefundedDepositAmt"></strong> from a previous lease. Refund or settle it before starting a new lease.
                                     <a id="unrefundedDepositLink" href="deposits.php" class="alert-link ms-1">Go to Deposits</a>
+                                </div>
+                                <div id="pastArrearsAlert" class="alert alert-warning small rounded-3 mt-2 mb-0 d-none">
+                                    <i class="fas fa-triangle-exclamation me-1"></i>
+                                    This tenant left a previous unit with unpaid rent: <strong id="pastArrearsText"></strong>
+                                </div>
+                                <div id="pastDeductionAlert" class="alert alert-warning small rounded-3 mt-2 mb-0 d-none">
+                                    <i class="fas fa-house-circle-exclamation me-1"></i>
+                                    Deposit deduction on a previous stay: <strong id="pastDeductionText"></strong>
                                 </div>
                             </div>
 
@@ -503,10 +564,19 @@ document.addEventListener('DOMContentLoaded', function () {
         const amtEl = document.getElementById('unrefundedDepositAmt');
         const linkEl = document.getElementById('unrefundedDepositLink');
         const submitBtn = document.getElementById('rentOutSubmitBtn');
+        const arrearsBox = document.getElementById('pastArrearsAlert');
+        const arrearsText = document.getElementById('pastArrearsText');
+        const returningBox = document.getElementById('returningTenantInfo');
+        const returningText = document.getElementById('returningTenantText');
+        const deductionBox = document.getElementById('pastDeductionAlert');
+        const deductionText = document.getElementById('pastDeductionText');
         if (!tenantSelect || !alertBox) return;
         const opt = tenantSelect.options[tenantSelect.selectedIndex];
         const amt = opt ? (opt.dataset.unrefundedAmt || '') : '';
         const id = opt ? (opt.dataset.unrefundedId || '') : '';
+        const pastArrears = opt ? (opt.dataset.pastArrears || '') : '';
+        const returning = opt ? (opt.dataset.returning || '') : '';
+        const pastDeduction = opt ? (opt.dataset.pastDeduction || '') : '';
         if (amt) {
             amtEl.textContent = amt;
             linkEl.href = id ? ('deposits.php?highlight=' + id) : 'deposits.php';
@@ -515,6 +585,30 @@ document.addEventListener('DOMContentLoaded', function () {
         } else {
             alertBox.classList.add('d-none');
             if (submitBtn) submitBtn.disabled = false;
+        }
+        if (arrearsBox) {
+            if (pastArrears) {
+                if (arrearsText) arrearsText.textContent = pastArrears;
+                arrearsBox.classList.remove('d-none');
+            } else {
+                arrearsBox.classList.add('d-none');
+            }
+        }
+        if (returningBox) {
+            if (returning) {
+                if (returningText) returningText.textContent = returning;
+                returningBox.classList.remove('d-none');
+            } else {
+                returningBox.classList.add('d-none');
+            }
+        }
+        if (deductionBox) {
+            if (pastDeduction) {
+                if (deductionText) deductionText.textContent = pastDeduction;
+                deductionBox.classList.remove('d-none');
+            } else {
+                deductionBox.classList.add('d-none');
+            }
         }
     }
     if (tenantSelect) {

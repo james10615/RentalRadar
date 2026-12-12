@@ -157,6 +157,24 @@ if ($selected_tenant !== '') {
             [$selected_tenant]
         );
 
+        $leaseHistory = db_all(
+            "SELECT l.id AS lease_id, l.start_date, l.end_date, l.move_out_date, l.move_out_at,
+                    l.monthly_rent, l.status, l.notes,
+                    p.property_name, p.unit_name,
+                    d.status AS deposit_status, d.amount_paid AS deposit_paid,
+                    d.deductions AS deposit_deductions, d.refund_amount AS deposit_refund_amount,
+                    (SELECT COALESCE(SUM(p2.amount_paid), 0)
+                     FROM payments p2 JOIN receipts r2 ON p2.receipt_id = r2.id
+                     WHERE p2.lease_id = l.id AND r2.received_by IS NOT NULL) AS total_paid
+             FROM leases l
+             JOIN properties p ON p.id = l.property_id
+             LEFT JOIN deposits d ON d.lease_id = l.id
+             WHERE l.tenant_id = ?
+             ORDER BY l.start_date DESC",
+            's',
+            [$selected_tenant]
+        );
+
         $payments = db_all(
             "SELECT r.id AS receipt_id, r.payment_date, r.payment_method, r.reference_code,
                     p.amount_paid, p.tax_amount, p.payment_due_date,
@@ -195,6 +213,7 @@ if ($selected_tenant !== '') {
         $tenant_report = [
             'info' => $t_info,
             'current_tenancy' => $current_tenancy,
+            'lease_history' => $leaseHistory,
             'payments' => $payments,
             'total_paid' => (float) array_sum(array_column($payments, 'amount_paid')),
             'total_tax' => (float) array_sum(array_column($payments, 'tax_amount')),
@@ -208,6 +227,15 @@ $initialsOf = static function (string $name): string {
     $first = strtoupper(substr($parts[0] ?? 'U', 0, 1));
     $second = isset($parts[1]) ? strtoupper(substr($parts[1], 0, 1)) : '';
     return $first . $second;
+};
+
+$extractArrearsNote = static function (?string $notes): ?string {
+    if (!$notes || strpos($notes, 'Arrears at move-out:') === false) {
+        return null;
+    }
+    $part = substr($notes, strpos($notes, 'Arrears at move-out:') + strlen('Arrears at move-out:'));
+    $part = explode(' | ', $part)[0];
+    return trim($part) ?: null;
 };
 
 $exportUrl = '';
@@ -757,6 +785,12 @@ page_header('Reports & Analytics', $extraHead, [
                             <div class="min-w-0">
                                 <h6 class="mb-0 fw-bold text-truncate"><?php echo h($fullTName); ?></h6>
                                 <small class="text-muted">ID: <?php echo h($tenant_report['info']['id_number']); ?></small>
+                                <div class="mt-1">
+                                    <a href="activity_log.php?user_id=<?php echo urlencode($tenant_report['info']['id_number']); ?>"
+                                        class="small text-decoration-none fw-semibold">
+                                        <i class="fas fa-history me-1"></i>Full Activity Log
+                                    </a>
+                                </div>
                             </div>
                         </div>
 
@@ -872,6 +906,76 @@ page_header('Reports & Analytics', $extraHead, [
                         <?php endif; ?>
                     </div>
                 </div>
+            </div>
+
+            <div class="bento-panel p-0 overflow-hidden mt-4">
+                <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0">
+                    <h6 class="mb-0 fw-bold"><i class="fas fa-rotate-left me-2 text-primary"></i>Lease History</h6>
+                    <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill">
+                        <?php echo count($tenant_report['lease_history']); ?> lease(s)
+                    </span>
+                </div>
+                <?php if (empty($tenant_report['lease_history'])): ?>
+                    <div class="text-center py-5 px-3 text-muted small">No leases recorded for this tenant yet.</div>
+                <?php else: ?>
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Property &amp; Unit</th>
+                                    <th>Period</th>
+                                    <th class="text-end">Monthly Rent</th>
+                                    <th class="text-end">Total Paid</th>
+                                    <th>Deposit Outcome</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($tenant_report['lease_history'] as $lh):
+                                    $isActiveLease = ($lh['status'] === 'Active');
+                                    $arrearsNote = $extractArrearsNote($lh['notes']);
+                                    $endLabel = $isActiveLease
+                                        ? null
+                                        : fmt_date($lh['move_out_date'] ?: $lh['end_date']);
+                                    ?>
+                                    <tr>
+                                        <td>
+                                            <div class="fw-semibold"><?php echo h($lh['property_name']); ?></div>
+                                            <div class="small text-muted"><?php echo h($lh['unit_name']); ?></div>
+                                        </td>
+                                        <td class="small">
+                                            <?php echo fmt_date($lh['start_date']); ?> &rarr;
+                                            <?php echo $isActiveLease ? '<span class="badge badge-occupied">Active</span>' : h($endLabel); ?>
+                                        </td>
+                                        <td class="text-end tabular-nums"><?php echo money($lh['monthly_rent']); ?></td>
+                                        <td class="text-end fw-bold text-success tabular-nums"><?php echo money($lh['total_paid']); ?>
+                                        </td>
+                                        <td class="small">
+                                            <?php if ($lh['deposit_status']): ?>
+                                                <?php echo status_badge($lh['deposit_status']); ?>
+                                                <?php if ($lh['deposit_status'] === 'Refunded'): ?>
+                                                    <div class="text-muted mt-1">
+                                                        Refunded <?php echo money($lh['deposit_refund_amount']); ?>
+                                                        <?php if ((float) $lh['deposit_deductions'] > 0): ?>
+                                                            (<span class="text-danger"><?php echo money($lh['deposit_deductions']); ?>
+                                                                deducted</span>)
+                                                        <?php endif; ?>
+                                                    </div>
+                                                <?php endif; ?>
+                                            <?php else: ?>
+                                                <span class="text-muted">&mdash;</span>
+                                            <?php endif; ?>
+                                            <?php if ($arrearsNote): ?>
+                                                <div class="text-danger mt-1">
+                                                    <i class="fas fa-triangle-exclamation me-1"></i><?php echo h($arrearsNote); ?>
+                                                </div>
+                                            <?php endif; ?>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
             </div>
         <?php elseif ($selected_tenant !== ''): ?>
             <div class="bento-panel text-center py-5 text-muted small">Tenant not found.</div>

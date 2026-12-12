@@ -71,10 +71,11 @@ $leases_data = db_all(
 $leases = [];
 foreach ($leases_data as $row) {
     if ($row['status'] === 'Active') {
-        $row['arrears'] = compute_arrears_optimized($row);
+        $row['arrears'] = compute_arrears_optimized($row)
+            ?? ['owed' => 0.0, 'next_due' => null, 'current_balance' => 0.0];
         $row['current_rent_display'] = rent_for_cycle($row['lease_id'], $row['arrears']['next_due'] ?: $today, (float) $row['monthly_rent']);
     } else {
-        $row['arrears'] = null;
+        $row['arrears'] = ['owed' => 0.0, 'next_due' => null, 'current_balance' => 0.0];
         $row['current_rent_display'] = (float) $row['monthly_rent'];
     }
     $leases[] = $row;
@@ -223,7 +224,7 @@ page_header('Lease Agreements', '', [
                             $endFor = $l['status'] === 'Ended' ? ($l['move_out_date'] ?: $l['end_date'] ?: $today) : $today;
                             $monthsRunning = max(0, (int) floor((strtotime($endFor) - strtotime($l['start_date'])) / (30.44 * 86400)));
 
-                            $paidUpto = ($l['status'] === 'Active' && !empty($a['next_due'])) ? $a['next_due'] : null;
+                            $paidUpto = ($tab === 'Active' && !empty($a['next_due'])) ? $a['next_due'] : null;
                             $leaseStatus = '';
                             $balanceMonths = [];
                             if ($tab === 'Active') {
@@ -239,7 +240,7 @@ page_header('Lease Agreements', '', [
                                     $leaseStatus = 'Up to date';
                             }
 
-                            if ($a['owed'] > 0.004 || $a['owed'] < -0.004) {
+                            if ($tab === 'Active' && ($a['owed'] > 0.004 || $a['owed'] < -0.004)) {
                                 $anchorDate = $l['move_in_date'] ?: $a['next_due'];
                                 $baseRent = (float) $l['monthly_rent'];
                                 $lid = (int) $l['lease_id'];

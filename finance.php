@@ -11,7 +11,7 @@ function payment_methods()
 
 function expense_categories()
 {
-    return ['Repairs & Maintenance', 'Utilities', 'Property Tax', 'Insurance', 'Management Fees', 'Cleaning', 'Security', 'Legal & Professional', 'Marketing', 'Other'];
+    return ['Repairs & Maintenance', 'Utilities', 'Property Tax', 'Insurance', 'Management Fees', 'Cleaning', 'Security', 'Legal & Professional', 'Marketing', 'Bad Debt / Write-off', 'Other'];
 }
 
 function valid_date($d)

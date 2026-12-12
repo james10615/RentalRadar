@@ -21,6 +21,7 @@ $importantActions = [
     'password_changed',
     'tenant_registered',
     'tenant_activated',
+    'tenant_reactivated',
     'tenant_deactivated',
     // Properties & tenancy
     'property_added',
@@ -38,13 +39,23 @@ if ($filter_action !== '' && !in_array($filter_action, $importantActions, true))
     $filter_action = '';
 }
 
+$filter_user = trim((string) ($_GET['user_id'] ?? ''));
+$filter_user_name = '';
+if ($filter_user !== '') {
+    $filter_user_name = (string) (db_value(
+        "SELECT CONCAT(first_name, ' ', surname) FROM users WHERE id_number = ?",
+        's',
+        [$filter_user]
+    ) ?? $filter_user);
+}
+
 $rangeOptions = [
     'today' => ['label' => 'Today', 'sql' => "DATE(al.created_at) = CURRENT_DATE()"],
     '7days' => ['label' => 'Last 7 Days', 'sql' => "al.created_at >= DATE_SUB(NOW(), INTERVAL 7 DAY)"],
     '30days' => ['label' => 'Last 30 Days', 'sql' => "al.created_at >= DATE_SUB(NOW(), INTERVAL 30 DAY)"],
     'all' => ['label' => 'All Time', 'sql' => "1=1"],
 ];
-$range = $_GET['range'] ?? '7days';
+$range = $_GET['range'] ?? ($filter_user !== '' ? 'all' : '7days');
 if (!array_key_exists($range, $rangeOptions)) {
     $range = '7days';
 }
@@ -81,6 +92,12 @@ if ($search !== '') {
 if ($filter_action !== '') {
     $where[] = "al.action = ?";
     $params[] = $filter_action;
+    $types .= "s";
+}
+
+if ($filter_user !== '') {
+    $where[] = "al.user_id = ?";
+    $params[] = $filter_user;
     $types .= "s";
 }
 
@@ -188,6 +205,8 @@ page_header('System Activity Log');
                         value="<?php echo h($search); ?>"><?php endif; ?>
                 <?php if ($scope !== 'all'): ?><input type="hidden" name="scope"
                         value="<?php echo h($scope); ?>"><?php endif; ?>
+                <?php if ($filter_user !== ''): ?><input type="hidden" name="user_id"
+                        value="<?php echo h($filter_user); ?>"><?php endif; ?>
                 <select name="action" class="form-select form-select-sm" aria-label="Filter by action"
                     onchange="this.form.submit()">
                     <option value="">All System Actions</option>
@@ -205,6 +224,8 @@ page_header('System Activity Log');
                 <input type="hidden" name="range" value="<?php echo h($range); ?>">
                 <?php if ($filter_action !== ''): ?><input type="hidden" name="action"
                         value="<?php echo h($filter_action); ?>"><?php endif; ?>
+                <?php if ($filter_user !== ''): ?><input type="hidden" name="user_id"
+                        value="<?php echo h($filter_user); ?>"><?php endif; ?>
                 <div class="smart-search-group">
                     <select name="scope" id="logSearchScope" class="smart-search-scope" aria-label="Search field">
                         <option value="all" <?php echo selected($scope, 'all'); ?>>All Fields</option>
@@ -231,6 +252,7 @@ page_header('System Activity Log');
                     'search' => $search,
                     'scope' => $scope !== 'all' ? $scope : '',
                     'action' => $filter_action,
+                    'user_id' => $filter_user,
                 ], fn($v) => $v !== '');
                 foreach ($rangeOptions as $key => $opt):
                     $rHref = 'activity_log.php?' . http_build_query(array_merge($baseChipQuery, ['range' => $key])) . '#activityLogCard';
@@ -244,15 +266,23 @@ page_header('System Activity Log');
         </div>
 
         <?php
-        $hasActive = ($search !== '' || $filter_action !== '' || $range !== '7days');
+        $hasActive = ($search !== '' || $filter_action !== '' || $range !== '7days' || $filter_user !== '');
         if ($hasActive):
             $scopeLabels = ['all' => 'All', 'details' => 'Details', 'admin' => 'Admin', 'action' => 'Action', 'ip' => 'IP'];
-            $noSearchHref = 'activity_log.php?' . http_build_query(array_filter(['range' => $range, 'action' => $filter_action], fn($v) => $v !== '')) . '#activityLogCard';
-            $noActionHref = 'activity_log.php?' . http_build_query(array_filter(['range' => $range, 'search' => $search, 'scope' => $scope !== 'all' ? $scope : ''], fn($v) => $v !== '')) . '#activityLogCard';
+            $noSearchHref = 'activity_log.php?' . http_build_query(array_filter(['range' => $range, 'action' => $filter_action, 'user_id' => $filter_user], fn($v) => $v !== '')) . '#activityLogCard';
+            $noActionHref = 'activity_log.php?' . http_build_query(array_filter(['range' => $range, 'search' => $search, 'scope' => $scope !== 'all' ? $scope : '', 'user_id' => $filter_user], fn($v) => $v !== '')) . '#activityLogCard';
+            $noUserHref = 'activity_log.php?' . http_build_query(array_filter(['range' => $range, 'search' => $search, 'scope' => $scope !== 'all' ? $scope : '', 'action' => $filter_action], fn($v) => $v !== '')) . '#activityLogCard';
             $noRangeHref = 'activity_log.php?' . http_build_query($baseChipQuery) . '#activityLogCard';
             ?>
             <div class="active-filter-bar">
                 <span class="text-muted fw-semibold">Active:</span>
+                <?php if ($filter_user !== ''): ?>
+                    <span class="active-pill">
+                        Tenant: <?php echo h($filter_user_name); ?>
+                        <a href="<?php echo h($noUserHref); ?>" class="text-decoration-none text-reset fw-bold"
+                            aria-label="Remove tenant filter">&times;</a>
+                    </span>
+                <?php endif; ?>
                 <?php if ($search !== ''): ?>
                     <span class="active-pill">
                         <?php echo h($scopeLabels[$scope]); ?>: "<?php echo h($search); ?>"

@@ -134,13 +134,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
         redirect('move_out.php');
     }
 
+    $hasArrears = $arrears && $arrears['owed'] > 0.004;
+    $arrearsResolution = substr(clean($_POST['arrears_resolution'] ?? ''), 0, 255);
+    $arrearsType = clean($_POST['arrears_type'] ?? '');
+
+    if ($hasArrears && !in_array($arrearsType, ['collected', 'written_off'], true)) {
+        flash_reopen('danger', 'Please choose whether the arrears were collected or written off.', $modalId);
+        redirect('move_out.php');
+    }
+    if ($hasArrears && $arrearsResolution === '') {
+        flash_reopen(
+            'danger',
+            'Please note how the arrears of ' . money($arrears['owed']) . ' were resolved.',
+            $modalId
+        );
+        redirect('move_out.php');
+    }
+
     try {
-        db_transaction(function () use ($propertyId, $moveOutDate, $notes) {
+        db_transaction(function () use ($propertyId, $moveOutDate, $notes, $hasArrears, $arrears, $arrearsResolution, $arrearsType) {
+            $isWriteOff = $hasArrears && $arrearsType === 'written_off';
+            $arrearsNote = $hasArrears
+                ? ' | Arrears at move-out: ' . money($arrears['owed'])
+                . ' — ' . ($isWriteOff ? 'Written off: ' : 'Collected: ') . $arrearsResolution
+                : '';
             db_exec(
                 "UPDATE leases SET status = 'Ended', move_out_date = ?, move_out_at = NOW(), notes = CONCAT(COALESCE(notes,''), ?) WHERE property_id = ? AND status = 'Active'",
                 'ssi',
-                [$moveOutDate, ($notes ? ' | Move-out note: ' . $notes : ''), $propertyId]
+                [$moveOutDate, ($notes ? ' | Move-out note: ' . $notes : '') . $arrearsNote, $propertyId]
             );
+
+            if ($isWriteOff) {
+                db_insert(
+                    "INSERT INTO expenses (property_id, category, description, amount, expense_date, created_by)
+                     VALUES (?, 'Bad Debt / Write-off', ?, ?, ?, ?)",
+                    'issds',
+                    [
+                        $propertyId,
+                        'Unpaid rent written off at move-out: ' . $arrearsResolution,
+                        $arrears['owed'],
+                        $moveOutDate,
+                        current_user_id(),
+                    ]
+                );
+            }
             db_exec(
                 "UPDATE properties SET is_occupied = 'un-occupied', tenant_id = NULL, move_in_date = NULL, rent_due_date = NULL WHERE id = ?",
                 'i',
@@ -211,15 +248,20 @@ if (!in_array($tab, ['tenancies', 'notices'], true)) {
 }
 
 $occupied = db_all(
-    "SELECT p.id, p.property_name, p.unit_name, p.rent_due_date,
-            CONCAT(u.first_name, ' ', u.surname) AS tenant_name,
-            l.monthly_rent, l.start_date
+    "SELECT p.id, p.property_name, p.unit_name, p.rent_due_date, p.move_in_date,
+            l.id AS lease_id, l.monthly_rent AS base_rent, l.monthly_rent, l.start_date,
+            CONCAT(u.first_name, ' ', u.surname) AS tenant_name
      FROM properties p
      JOIN leases l ON l.property_id = p.id AND l.status = 'Active'
      JOIN users u ON u.id_number = l.tenant_id
      WHERE p.is_occupied = 'occupied'
      ORDER BY p.property_name, p.unit_name"
 );
+
+foreach ($occupied as &$occ) {
+    $occ['_arrears'] = compute_arrears($occ, date('Y-m-d'));
+}
+unset($occ);
 
 $pendingNotices = db_all(
     "SELECT n.id, n.intended_move_out_date, n.message, n.status, n.admin_note,
@@ -715,12 +757,39 @@ page_header('Tenancy Termination', '', [
                                         rows="2" placeholder="e.g. Property left in good condition, keys returned."></textarea>
                                 </div>
 
+                                <?php $moArrears = $r['_arrears'] ?? null;
+                                $moHasArrears = $moArrears && $moArrears['owed'] > 0.004; ?>
+                                <?php if ($moHasArrears): ?>
+                                    <div class="moveout-info-strip mb-3"
+                                        style="background:#fef2f2;border-color:#fecaca;color:#991b1b;">
+                                        <i class="fas fa-triangle-exclamation"></i>
+                                        <span>This tenant owes <strong><?php echo money($moArrears['owed']); ?></strong> in unpaid
+                                            rent.</span>
+                                    </div>
+                                <?php endif; ?>
+
                                 <label class="moveout-check-card mb-3" for="confirm_arrears_<?php echo $pid; ?>">
                                     <input class="form-check-input mt-0 flex-shrink-0" type="checkbox" name="confirm_arrears"
                                         id="confirm_arrears_<?php echo $pid; ?>" value="1">
                                     <span class="small fw-semibold text-danger">I confirm any arrears are settled or written
                                         off</span>
                                 </label>
+
+                                <?php if ($moHasArrears): ?>
+                                    <div class="mb-3">
+                                        <label class="form-label small fw-bold text-danger">How were the arrears resolved?</label>
+                                        <select class="form-select mb-2" name="arrears_type" id="arrears_type_<?php echo $pid; ?>"
+                                            required>
+                                            <option value="" disabled selected>Choose...</option>
+                                            <option value="collected">Collected (cash/transfer not yet recorded in Payments)
+                                            </option>
+                                            <option value="written_off">Written off (uncollectable — logs as an expense)</option>
+                                        </select>
+                                        <input type="text" class="form-control" name="arrears_resolution"
+                                            id="arrears_resolution_<?php echo $pid; ?>" maxlength="255" required
+                                            placeholder="Brief detail, e.g. 'Tenant unreachable after move-out' or 'Deducted from deposit'">
+                                    </div>
+                                <?php endif; ?>
 
                                 <div class="moveout-impact-strip">
                                     <div class="moveout-impact-title">What happens on confirm</div>

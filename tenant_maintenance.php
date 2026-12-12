@@ -53,7 +53,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_message'])) {
     $msg = ucfirst(mb_substr(clean($_POST['message'] ?? ''), 0, 2000));
 
     try {
-        $req = db_one("SELECT id, property_id, status FROM maintenance_requests WHERE id = ? AND tenant_id = ?", 'is', [$id, $me]);
+        $req = db_one("SELECT id, property_id, status, created_at FROM maintenance_requests WHERE id = ? AND tenant_id = ?", 'is', [$id, $me]);
         if (!$req) {
             throw new UserError('Request not found.');
         }
@@ -61,8 +61,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_message'])) {
             throw new UserError('Please enter a message.');
         }
         $reopen = ($req['status'] === 'Resolved');
-        if ($reopen && (!$prop || (int) $prop['id'] !== (int) $req['property_id'])) {
-            throw new UserError('This request is closed and can no longer be reopened.');
+        $sameActiveStay = $prop
+            && (int) $prop['id'] === (int) $req['property_id']
+            && $activeLeaseScope
+            && $req['created_at'] >= $activeLeaseScope['start_date'];
+        if ($reopen && !$sameActiveStay) {
+            throw new UserError('This request is from a previous tenancy and can no longer be reopened.');
         }
 
         db_transaction(function () use ($id, $msg, $reopen) {

@@ -153,7 +153,9 @@ if ($search !== '') {
 
 $tenants = db_all(
     "SELECT u.id_number, u.first_name, u.surname, u.lastname, u.phone_no, u.email,
-            (SELECT COUNT(*) FROM properties p WHERE p.tenant_id = u.id_number) AS homes
+            (SELECT COUNT(*) FROM properties p WHERE p.tenant_id = u.id_number) AS homes,
+            (SELECT COUNT(*) FROM leases l WHERE l.tenant_id = u.id_number AND l.status = 'Ended') AS past_lease_count,
+            (SELECT MAX(COALESCE(l.move_out_at, l.move_out_date)) FROM leases l WHERE l.tenant_id = u.id_number AND l.status = 'Ended') AS last_moveout
      FROM users u WHERE $where ORDER BY u.registration_date DESC, u.id_number DESC",
     $types,
     $params
@@ -301,6 +303,7 @@ page_header('Tenant Directory', '', [
                             $fullName = trim($t['first_name'] . ' ' . $t['surname'] . ' ' . $t['lastname']);
                             $hasEmail = trim((string) $t['email']) !== '';
                             $homes = (int) $t['homes'];
+                            $pastLeases = (int) ($t['past_lease_count'] ?? 0);
                             ?>
                             <tr class="align-middle tenant-row" data-id="<?php echo h($t['id_number']); ?>"
                                 data-name="<?php echo h($fullName); ?>" data-phone="<?php echo h($t['phone_no']); ?>"
@@ -311,6 +314,13 @@ page_header('Tenant Directory', '', [
                                 </td>
                                 <td data-hl="name">
                                     <?php echo h($fullName); ?>
+                                    <?php if ($pastLeases > 0): ?>
+                                        <span class="badge bg-light text-dark border ms-1" style="font-size:0.62rem;"
+                                            data-bs-toggle="tooltip"
+                                            title="<?php echo h($pastLeases . ' previous lease(s)' . (!empty($t['last_moveout']) ? ', last ended ' . date('d M Y', strtotime($t['last_moveout'])) : '')); ?>">
+                                            <i class="fas fa-rotate-left me-1"></i>Returning
+                                        </span>
+                                    <?php endif; ?>
                                 </td>
                                 <td>
                                     <div class="small"><i class="fas fa-phone me-1 text-muted"></i>
@@ -354,6 +364,16 @@ page_header('Tenant Directory', '', [
                                                     </span>
                                                 </span>
                                             <?php endif; ?>
+                                            <a href="reports.php?tab=tenant&tenant_id=<?php echo urlencode($t['id_number']); ?>"
+                                                class="btn-icon" data-bs-toggle="tooltip" data-bs-placement="top"
+                                                title="View History" aria-label="View History">
+                                                <i class="fas fa-clock-rotate-left"></i>
+                                            </a>
+                                            <a href="activity_log.php?user_id=<?php echo urlencode($t['id_number']); ?>"
+                                                class="btn-icon" data-bs-toggle="tooltip" data-bs-placement="top"
+                                                title="Activity Log" aria-label="Activity Log">
+                                                <i class="fas fa-history"></i>
+                                            </a>
                                             <span data-bs-toggle="tooltip" data-bs-placement="top" title="Edit">
                                                 <button type="button" class="btn-icon" data-bs-toggle="modal"
                                                     data-bs-target="#editTenantModal<?php echo h($t['id_number']); ?>"
