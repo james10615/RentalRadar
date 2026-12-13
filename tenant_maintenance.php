@@ -12,6 +12,21 @@ $prop = db_one(
     [$me]
 );
 
+$activeLeaseScope = db_one(
+    "SELECT l.property_id, l.start_date,
+            (SELECT MAX(COALESCE(l2.move_out_at, CONCAT(l2.move_out_date, ' 23:59:59')))
+             FROM leases l2
+             WHERE l2.tenant_id = l.tenant_id
+               AND l2.property_id = l.property_id
+               AND l2.status = 'Ended'
+               AND l2.id < l.id) AS prev_move_out_at
+     FROM leases l
+     WHERE l.tenant_id = ? AND l.status = 'Active'
+     ORDER BY l.id DESC LIMIT 1",
+    's',
+    [$me]
+);
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mark_read'])) {
     csrf_verify();
     $id = (int) $_POST['mark_read'];
@@ -64,7 +79,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_message'])) {
         $sameActiveStay = $prop
             && (int) $prop['id'] === (int) $req['property_id']
             && $activeLeaseScope
-            && $req['created_at'] >= $activeLeaseScope['start_date'];
+            && $req['created_at'] >= $activeLeaseScope['start_date']
+            && (empty($activeLeaseScope['prev_move_out_at']) || $req['created_at'] > $activeLeaseScope['prev_move_out_at']);
         if ($reopen && !$sameActiveStay) {
             throw new UserError('This request is from a previous tenancy and can no longer be reopened.');
         }
@@ -98,12 +114,6 @@ if (!in_array($filter, ['all', 'active', 'resolved'], true)) {
     $filter = 'all';
 }
 $q = trim((string) ($_GET['q'] ?? ''));
-
-$activeLeaseScope = db_one(
-    "SELECT property_id, start_date FROM leases WHERE tenant_id = ? AND status = 'Active' ORDER BY id DESC LIMIT 1",
-    's',
-    [$me]
-);
 $showAllHistory = (($_GET['history'] ?? '') === '1');
 
 $where = ['r.tenant_id = ?'];
@@ -371,12 +381,15 @@ page_header('Maintenance', '', [
     </div>
 </div>
 
-<!-- Slide-Over Thread Drawers -->
 <?php foreach ($requests as $r):
     $id = (int) $r['id'];
     $resolved = ($r['status'] === 'Resolved');
     $unread = maint_has_unread($r, $threads[$id] ?? [], 'tenant');
-    $canReopen = $prop && (int) $prop['id'] === (int) $r['property_id'];
+    $canReopen = $prop
+        && (int) $prop['id'] === (int) $r['property_id']
+        && $activeLeaseScope
+        && $r['created_at'] >= $activeLeaseScope['start_date']
+        && (empty($activeLeaseScope['prev_move_out_at']) || $r['created_at'] > $activeLeaseScope['prev_move_out_at']);
     $step = tenant_step_index($r['status']);
     ?>
     <div class="offcanvas offcanvas-end maint-offcanvas" tabindex="-1" id="threadDrawer<?= $id ?>" data-id="<?= $id ?>"

@@ -104,6 +104,7 @@ function status_badge($status)
         'In Progress' => 'warning',
         'Resolved' => 'success',
         'Pending' => 'danger',
+        'Never Paid' => 'secondary',
         'Held' => 'primary',
         'Settled' => 'secondary',
         'Overdue' => 'danger',

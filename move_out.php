@@ -124,16 +124,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
     );
 
     $arrears = $arrearsRow ? compute_arrears($arrearsRow, date('Y-m-d')) : null;
-
-    if ($arrears && $arrears['owed'] > 0.004 && empty($_POST['confirm_arrears'])) {
-        flash_reopen(
-            'danger',
-            'This tenant owes ' . money($arrears['owed']) . ' in unpaid rent. Tick "I confirm the arrears are settled or written off" to proceed.',
-            $modalId
-        );
-        redirect('move_out.php');
-    }
-
     $hasArrears = $arrears && $arrears['owed'] > 0.004;
     $arrearsResolution = substr(clean($_POST['arrears_resolution'] ?? ''), 0, 255);
     $arrearsType = clean($_POST['arrears_type'] ?? '');
@@ -168,7 +158,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
                 db_insert(
                     "INSERT INTO expenses (property_id, category, description, amount, expense_date, created_by)
                      VALUES (?, 'Bad Debt / Write-off', ?, ?, ?, ?)",
-                    'issds',
+                    'isdss',
                     [
                         $propertyId,
                         'Unpaid rent written off at move-out: ' . $arrearsResolution,
@@ -242,7 +232,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
     redirect('move_out.php');
 }
 
-$tab = $_GET['tab'] ?? 'notices';
+$tab = $_GET['tab'] ?? 'tenancies';
 if (!in_array($tab, ['tenancies', 'notices'], true)) {
     $tab = 'tenancies';
 }
@@ -328,14 +318,14 @@ function moveout_initials($name)
 ob_start();
 ?>
 <div class="report-seg-tabs">
+    <a href="move_out.php?tab=tenancies" class="report-seg-btn <?php echo $tab === 'tenancies' ? 'active' : ''; ?>">
+        <i class="fas fa-sign-out-alt me-1"></i> Active Tenancies
+    </a>
     <a href="move_out.php?tab=notices" class="report-seg-btn <?php echo $tab === 'notices' ? 'active' : ''; ?>">
         <i class="fas fa-bell me-1"></i> Move-Out Notices
         <?php if ($workedTotal > 0): ?>
             <span class="maint-seg-count"><?php echo $workedTotal; ?></span>
         <?php endif; ?>
-    </a>
-    <a href="move_out.php?tab=tenancies" class="report-seg-btn <?php echo $tab === 'tenancies' ? 'active' : ''; ?>">
-        <i class="fas fa-sign-out-alt me-1"></i> Active Tenancies
     </a>
 </div>
 <?php
@@ -767,14 +757,6 @@ page_header('Tenancy Termination', '', [
                                             rent.</span>
                                     </div>
                                 <?php endif; ?>
-
-                                <label class="moveout-check-card mb-3" for="confirm_arrears_<?php echo $pid; ?>">
-                                    <input class="form-check-input mt-0 flex-shrink-0" type="checkbox" name="confirm_arrears"
-                                        id="confirm_arrears_<?php echo $pid; ?>" value="1">
-                                    <span class="small fw-semibold text-danger">I confirm any arrears are settled or written
-                                        off</span>
-                                </label>
-
                                 <?php if ($moHasArrears): ?>
                                     <div class="mb-3">
                                         <label class="form-label small fw-bold text-danger">How were the arrears resolved?</label>

@@ -113,7 +113,7 @@ if ($selected_prop > 0) {
              FROM leases l
              JOIN users u ON l.tenant_id = u.id_number
              WHERE l.property_id = ?
-             ORDER BY l.start_date DESC",
+             ORDER BY l.start_date DESC, l.id DESC",
             'i',
             [$selected_prop]
         );
@@ -170,7 +170,7 @@ if ($selected_tenant !== '') {
              JOIN properties p ON p.id = l.property_id
              LEFT JOIN deposits d ON d.lease_id = l.id
              WHERE l.tenant_id = ?
-             ORDER BY l.start_date DESC",
+             ORDER BY l.start_date DESC, l.id DESC",
             's',
             [$selected_tenant]
         );
@@ -189,8 +189,11 @@ if ($selected_tenant !== '') {
         );
 
         $deposit = db_one(
-            "SELECT amount_due, amount_paid, status, deductions, refund_amount
-             FROM deposits WHERE tenant_id = ? ORDER BY id DESC LIMIT 1",
+            "SELECT d.amount_due, d.amount_paid, d.status, d.deductions, d.refund_amount,
+                    l.status AS lease_status
+             FROM deposits d
+             LEFT JOIN leases l ON l.id = d.lease_id
+             WHERE d.tenant_id = ? ORDER BY d.id DESC LIMIT 1",
             's',
             [$selected_tenant]
         );
@@ -839,9 +842,14 @@ page_header('Reports & Analytics', $extraHead, [
                                             class="fw-semibold text-danger tabular-nums"><?php echo money($tenant_report['deposit']['deductions']); ?></span>
                                     </div>
                                 <?php endif; ?>
+                                <?php
+                                $depStatus = ($tenant_report['deposit']['status'] === 'Pending' && ($tenant_report['deposit']['lease_status'] ?? '') === 'Ended')
+                                    ? 'Never Paid'
+                                    : $tenant_report['deposit']['status'];
+                                ?>
                                 <div class="d-flex justify-content-between small align-items-center mt-2 pt-2 border-top">
                                     <span class="text-muted">Status:</span>
-                                    <span><?php echo status_badge($tenant_report['deposit']['status']); ?></span>
+                                    <span><?php echo status_badge($depStatus); ?></span>
                                 </div>
                             <?php else: ?>
                                 <div class="small text-muted">No deposit recorded.</div>
@@ -926,7 +934,7 @@ page_header('Reports & Analytics', $extraHead, [
                                     <th>Period</th>
                                     <th class="text-end">Monthly Rent</th>
                                     <th class="text-end">Total Paid</th>
-                                    <th>Deposit Outcome</th>
+                                    <th>Deposit &amp; Arrears Outcome</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -950,23 +958,38 @@ page_header('Reports & Analytics', $extraHead, [
                                         <td class="text-end fw-bold text-success tabular-nums"><?php echo money($lh['total_paid']); ?>
                                         </td>
                                         <td class="small">
-                                            <?php if ($lh['deposit_status']): ?>
-                                                <?php echo status_badge($lh['deposit_status']); ?>
-                                                <?php if ($lh['deposit_status'] === 'Refunded'): ?>
-                                                    <div class="text-muted mt-1">
-                                                        Refunded <?php echo money($lh['deposit_refund_amount']); ?>
-                                                        <?php if ((float) $lh['deposit_deductions'] > 0): ?>
-                                                            (<span class="text-danger"><?php echo money($lh['deposit_deductions']); ?>
-                                                                deducted</span>)
-                                                        <?php endif; ?>
-                                                    </div>
+                                            <div>
+                                                <span class="text-muted fw-semibold me-1">Deposit:</span>
+                                                <?php if ($lh['deposit_status']):
+                                                    $lhDepStatus = ($lh['deposit_status'] === 'Pending' && $lh['status'] === 'Ended')
+                                                        ? 'Never Paid'
+                                                        : $lh['deposit_status'];
+                                                    ?>
+                                                    <?php echo status_badge($lhDepStatus); ?>
+                                                    <?php if ($lh['deposit_status'] === 'Refunded'): ?>
+                                                        <div class="text-muted mt-1">
+                                                            Refunded <?php echo money($lh['deposit_refund_amount']); ?>
+                                                            <?php if ((float) $lh['deposit_deductions'] > 0): ?>
+                                                                (<span class="text-danger"><?php echo money($lh['deposit_deductions']); ?>
+                                                                    deducted</span>)
+                                                            <?php endif; ?>
+                                                        </div>
+                                                    <?php endif; ?>
+                                                <?php else: ?>
+                                                    <span class="text-muted">&mdash;</span>
                                                 <?php endif; ?>
-                                            <?php else: ?>
-                                                <span class="text-muted">&mdash;</span>
-                                            <?php endif; ?>
-                                            <?php if ($arrearsNote): ?>
-                                                <div class="text-danger mt-1">
-                                                    <i class="fas fa-triangle-exclamation me-1"></i><?php echo h($arrearsNote); ?>
+                                            </div>
+                                            <?php if ($arrearsNote):
+                                                $isWriteOff = stripos($arrearsNote, 'Written off:') !== false;
+                                                $isCollected = stripos($arrearsNote, 'Collected:') !== false;
+                                                ?>
+                                                <div
+                                                    class="mt-1 pt-1 border-top <?php echo $isWriteOff ? 'text-danger' : ($isCollected ? 'text-success' : 'text-warning'); ?>">
+                                                    <span class="fw-semibold">
+                                                        <i
+                                                            class="fas <?php echo $isWriteOff ? 'fa-triangle-exclamation' : ($isCollected ? 'fa-check-circle' : 'fa-info-circle'); ?> me-1"></i><?php echo $isWriteOff ? 'Rent Write-off:' : ($isCollected ? 'Arrears Collected:' : 'Move-out Arrears:'); ?>
+                                                    </span>
+                                                    <?php echo h($arrearsNote); ?>
                                                 </div>
                                             <?php endif; ?>
                                         </td>

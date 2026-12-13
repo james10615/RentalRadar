@@ -421,7 +421,7 @@ page_header('Expenses', '', [
                     class="filter-chip text-decoration-none <?php echo $filterCategory === '' ? 'active' : ''; ?>">
                     All Categories
                 </a>
-                <?php foreach (array_slice(expense_categories(), 0, 3) as $c):
+                <?php foreach (expense_categories() as $c):
                     $cHref = 'expenses.php?' . http_build_query(array_merge($baseChipQuery, ['category' => $c])) . '#expenseRecordsCard';
                     ?>
                     <a href="<?php echo h($cHref); ?>"

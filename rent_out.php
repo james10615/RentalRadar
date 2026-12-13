@@ -129,6 +129,7 @@ $tenants = db_all(
              JOIN properties p2 ON p2.id = l2.property_id
              WHERE l2.tenant_id = u.id_number AND l2.status = 'Ended'
                AND l2.notes LIKE '%Arrears at move-out:%'
+               AND l2.notes NOT LIKE '%Arrears at move-out:%Collected:%'
              ORDER BY COALESCE(l2.move_out_at, l2.move_out_date) DESC, l2.id DESC
              LIMIT 1) AS past_arrears_info,
             (SELECT COUNT(*) FROM leases l3 WHERE l3.tenant_id = u.id_number AND l3.status = 'Ended') AS past_lease_count,

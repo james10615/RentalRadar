@@ -312,8 +312,8 @@ page_header('Tenant Directory', '', [
                                 <td class="fw-semibold" data-hl="id">
                                     <?php echo h($t['id_number']); ?>
                                 </td>
-                                <td data-hl="name">
-                                    <?php echo h($fullName); ?>
+                                <td>
+                                    <span data-hl="name"><?php echo h($fullName); ?></span>
                                     <?php if ($pastLeases > 0): ?>
                                         <span class="badge bg-light text-dark border ms-1" style="font-size:0.62rem;"
                                             data-bs-toggle="tooltip"
@@ -372,7 +372,7 @@ page_header('Tenant Directory', '', [
                                             <a href="activity_log.php?user_id=<?php echo urlencode($t['id_number']); ?>"
                                                 class="btn-icon" data-bs-toggle="tooltip" data-bs-placement="top"
                                                 title="Activity Log" aria-label="Activity Log">
-                                                <i class="fas fa-history"></i>
+                                                <i class="fas fa-clipboard-list"></i>
                                             </a>
                                             <span data-bs-toggle="tooltip" data-bs-placement="top" title="Edit">
                                                 <button type="button" class="btn-icon" data-bs-toggle="modal"
