@@ -80,7 +80,7 @@ if ($filterCategory !== '') {
     $types .= "s";
 }
 if ($q !== '') {
-    $like = "%$q%";
+    $like = like_term($q);
     if ($scope === 'description') {
         $where[] = "(e.description LIKE ? OR e.category LIKE ?)";
         array_push($params, $like, $like);

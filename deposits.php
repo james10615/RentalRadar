@@ -10,7 +10,7 @@ if (
 
     $requestId = (int) ($_POST['request_id'] ?? 0);
     $approve = isset($_POST['approve_deposit_request']);
-    $reason = substr(clean($_POST['decline_reason'] ?? ''), 0, 255);
+    $reason = mb_substr(clean($_POST['decline_reason'] ?? ''), 0, 255, 'UTF-8');
     $adminId = current_user_id();
 
     try {
@@ -75,21 +75,34 @@ if (
             $newTotal = round((float) $deposit['amount_paid'] + (float) $request['amount'], 2);
             $depositStatus = $newTotal >= (float) $deposit['amount_due'] ? 'Paid' : 'Partial';
 
-            db_exec(
-                "UPDATE deposits
-                 SET amount_paid = ?, paid_date = ?, paid_at = NOW(),
-                     payment_method = ?, reference_code = ?, status = ?
-                 WHERE id = ?",
-                'dssssi',
-                [
-                    $newTotal,
-                    $request['payment_date'],
-                    $request['payment_method'],
-                    $request['reference_code'],
-                    $depositStatus,
-                    (int) $deposit['id'],
-                ]
-            );
+            $reqRef = normalize_reference($request['reference_code']);
+            try {
+                with_reference_lock($reqRef, function () use ($reqRef, $requestId, $newTotal, $request, $depositStatus, $deposit) {
+                    if (reference_exists($reqRef, $requestId)) {
+                        throw new UserError('Transaction code already recorded.');
+                    }
+                    db_exec(
+                        "UPDATE deposits
+                         SET amount_paid = ?, paid_date = ?, paid_at = NOW(),
+                             payment_method = ?, reference_code = ?, status = ?
+                         WHERE id = ?",
+                        'dssssi',
+                        [
+                            $newTotal,
+                            $request['payment_date'],
+                            $request['payment_method'],
+                            $reqRef,
+                            $depositStatus,
+                            (int) $deposit['id'],
+                        ]
+                    );
+                });
+            } catch (mysqli_sql_exception $e) {
+                if ((int) $e->getCode() === 1062) {
+                    throw new UserError('Transaction code already recorded.');
+                }
+                throw $e;
+            }
 
             db_exec(
                 "UPDATE deposit_payment_requests
@@ -144,8 +157,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['pay_deposit'])) {
     $depId = (int) ($_POST['deposit_id'] ?? 0);
     $amountPaid = (float) ($_POST['amount_paid'] ?? 0);
     $method = clean($_POST['payment_method'] ?? '');
-    $ref = clean($_POST['reference_code'] ?? '');
-    $ref = $ref === '' ? null : substr($ref, 0, 100);
+    $rawRef = $_POST['reference_code'] ?? '';
     $date = clean($_POST['paid_date'] ?? '');
 
     try {
@@ -160,7 +172,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['pay_deposit'])) {
         if (!in_array($method, payment_methods(), true)) {
             throw new UserError('Choose a valid payment method.');
         }
-
+        $ref = normalize_reference($rawRef);
         $result = db_transaction(function () use ($depId, $amountPaid, $method, $ref, $date) {
             $deposit = db_one(
                 "SELECT id, amount_due, amount_paid, status
@@ -188,11 +200,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['pay_deposit'])) {
             $newTotal = round((float) $deposit['amount_paid'] + $amountPaid, 2);
             $status = $newTotal >= (float) $deposit['amount_due'] ? 'Paid' : 'Partial';
 
-            db_exec(
-                "UPDATE deposits SET amount_paid = ?, paid_date = ?, paid_at = NOW(), payment_method = ?, reference_code = ?, status = ? WHERE id = ?",
-                'dssssi',
-                [$newTotal, $date, $method, $ref, $status, $depId]
-            );
+            try {
+                with_reference_lock($ref, function () use ($ref, $newTotal, $date, $method, $status, $depId) {
+                    if (reference_exists($ref)) {
+                        throw new UserError('Transaction code already recorded.');
+                    }
+                    db_exec(
+                        "UPDATE deposits SET amount_paid = ?, paid_date = ?, paid_at = NOW(), payment_method = ?, reference_code = ?, status = ? WHERE id = ?",
+                        'dssssi',
+                        [$newTotal, $date, $method, $ref, $status, $depId]
+                    );
+                });
+            } catch (mysqli_sql_exception $e) {
+                if ((int) $e->getCode() === 1062) {
+                    throw new UserError('Transaction code already recorded.');
+                }
+                throw $e;
+            }
 
             return ['status' => $status];
         });
@@ -216,8 +240,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['process_refund'])) {
     $deductions = round((float) ($_POST['deductions'] ?? 0), 2);
     $reason = clean($_POST['deduction_reason'] ?? '');
     $refMethod = clean($_POST['refund_method'] ?? 'Cash');
-    $refRef = clean($_POST['refund_reference'] ?? '');
-    $refRef = ($refRef === '') ? null : substr($refRef, 0, 100);
+    $rawRefRef = $_POST['refund_reference'] ?? '';
     $refDate = clean($_POST['refund_date'] ?? date('Y-m-d'));
 
     try {
@@ -233,7 +256,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['process_refund'])) {
         if (!validate_input($refDate, 'date') || $refDate > date('Y-m-d')) {
             throw new UserError('Enter a valid refund date that is not in the future.');
         }
-
+        $refRef = normalize_reference($rawRefRef);
         $result = db_transaction(function () use ($depId, $deductions, $reason, $refMethod, $refRef, $refDate) {
             $dep = db_one(
                 "SELECT tenant_id, amount_paid, status FROM deposits WHERE id = ? FOR UPDATE",
@@ -254,14 +277,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['process_refund'])) {
                 throw new UserError('Deductions cannot exceed the paid deposit amount (' . money($paidAmount) . ').');
             }
 
-            db_exec(
-                "UPDATE deposits
-                 SET deductions = ?, deduction_reason = ?, refund_amount = ?, refund_date = ?,
-                     refunded_at = NOW(), refund_method = ?, refund_reference = ?, status = 'Refunded'
-                 WHERE id = ?",
-                'dsdsssi',
-                [$deductions, $reason, $refundAmount, $refDate, $refMethod, $refRef, $depId]
-            );
+            try {
+                with_reference_lock($refRef, function () use ($refRef, $deductions, $reason, $refundAmount, $refDate, $refMethod, $depId) {
+                    if (reference_exists($refRef)) {
+                        throw new UserError('Transaction code already recorded.');
+                    }
+                    db_exec(
+                        "UPDATE deposits
+                         SET deductions = ?, deduction_reason = ?, refund_amount = ?, refund_date = ?,
+                             refunded_at = NOW(), refund_method = ?, refund_reference = ?, status = 'Refunded'
+                         WHERE id = ?",
+                        'dsdsssi',
+                        [$deductions, $reason, $refundAmount, $refDate, $refMethod, $refRef, $depId]
+                    );
+                });
+            } catch (mysqli_sql_exception $e) {
+                if ((int) $e->getCode() === 1062) {
+                    throw new UserError('Transaction code already recorded.');
+                }
+                throw $e;
+            }
 
             return [
                 'tenant_id' => $dep['tenant_id'],

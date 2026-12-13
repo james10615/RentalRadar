@@ -40,7 +40,7 @@ if ($statusFilter === 'approved') {
 }
 
 if ($q !== '') {
-    $term = "%$q%";
+    $term = like_term($q);
     if ($scope === 'receipt') {
         $digits = preg_replace('/\D+/', '', $q);
         if ($digits !== '') {

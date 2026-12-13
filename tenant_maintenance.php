@@ -30,6 +30,14 @@ $activeLeaseScope = db_one(
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mark_read'])) {
     csrf_verify();
     $id = (int) $_POST['mark_read'];
+    if ($id <= 0) {
+        http_response_code(400);
+        exit;
+    }
+    if (!db_value("SELECT id FROM maintenance_requests WHERE id = ? AND tenant_id = ?", 'is', [$id, $me])) {
+        http_response_code(404);
+        exit;
+    }
     db_exec("UPDATE maintenance_messages m JOIN maintenance_requests r ON r.id = m.request_id SET m.is_read = 1 WHERE m.request_id = ? AND r.tenant_id = ? AND m.sender = 'admin'", 'is', [$id, $me]);
     db_exec("UPDATE maintenance_requests SET tenant_seen = 1 WHERE id = ? AND tenant_id = ?", 'is', [$id, $me]);
     http_response_code(204);
@@ -48,12 +56,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_request'])) {
         if ($title === '' || $desc === '') {
             throw new UserError('Please provide a title and a description.');
         }
-        db_insert(
-            "INSERT INTO maintenance_requests (property_id, tenant_id, title, description, status, tenant_seen, admin_seen)
-             VALUES (?, ?, ?, ?, 'Open', 1, 0)",
-            'isss',
-            [$prop['id'], $me, $title, $desc]
-        );
+        db_transaction(function () use ($prop, $me, $title, $desc) {
+            $lockName = 'rr_maint_' . $me;
+            if ((int) db_value("SELECT GET_LOCK(?, 5)", 's', [$lockName]) !== 1) {
+                throw new UserError('Could not submit request. Please try again.');
+            }
+            try {
+                $dup = db_one(
+                    "SELECT id FROM maintenance_requests
+                     WHERE tenant_id = ? AND property_id = ?
+                       AND LOWER(title) = LOWER(?) AND LOWER(description) = LOWER(?)
+                       AND (status IN ('Open', 'In Progress') OR created_at >= DATE_SUB(NOW(), INTERVAL 60 SECOND))
+                     LIMIT 1",
+                    'siss',
+                    [$me, (int) $prop['id'], $title, $desc]
+                );
+                if ($dup) {
+                    throw new UserError('You already have an open maintenance request with these details.');
+                }
+
+                db_insert(
+                    "INSERT INTO maintenance_requests (property_id, tenant_id, title, description, status, tenant_seen, admin_seen)
+                     VALUES (?, ?, ?, ?, 'Open', 1, 0)",
+                    'isss',
+                    [(int) $prop['id'], $me, $title, $desc]
+                );
+            } finally {
+                db_value("SELECT RELEASE_LOCK(?)", 's', [$lockName]);
+            }
+        });
         log_activity('maintenance_requested', "Tenant $me requested: $title");
         flash('success', 'Repair request submitted.');
     } catch (Throwable $e) {

@@ -28,6 +28,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['make_payment'])) {
             throw new UserError('Amount must be above 0.');
         }
 
+        $ownedProperty = db_value(
+            "SELECT p.id
+             FROM properties p
+             JOIN leases l ON l.property_id = p.id AND l.status = 'Active'
+             WHERE p.id = ? AND p.tenant_id = ? AND p.is_occupied = 'occupied'",
+            'is',
+            [$propertyId, $me]
+        );
+        if (!$ownedProperty) {
+            throw new UserError('Property not found.');
+        }
+
         $result = db_transaction(function () use ($propertyId, $amount, $taxRate, $method, $reference, $paymentDate, $remarks) {
             return record_payment($propertyId, $amount, $taxRate, $method, $reference, $paymentDate, $remarks);
         });

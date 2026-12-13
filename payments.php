@@ -12,7 +12,7 @@ if (
 
     $receiptId = (int) ($_POST['receipt_id'] ?? 0);
     $isApproval = isset($_POST['approve_payment']);
-    $reason = substr(clean($_POST['decline_reason'] ?? ''), 0, 255);
+    $reason = mb_substr(clean($_POST['decline_reason'] ?? ''), 0, 255, 'UTF-8');
 
     try {
         if ($receiptId <= 0) {
@@ -123,7 +123,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['make_payment'])) {
     $reference = ($reference === '') ? null : $reference;
     $paymentDate = clean($_POST['payment_date'] ?? '');
     $remarks = clean($_POST['remarks'] ?? '');
-    $remarks = ($remarks === '') ? null : substr($remarks, 0, 255);
+    $remarks = ($remarks === '') ? null : mb_substr($remarks, 0, 255, 'UTF-8');
 
     if ($paymentDate === '') {
         $paymentDate = date('Y-m-d');
@@ -223,7 +223,7 @@ if ($payMethod !== '') {
 }
 
 if ($paySearch !== '') {
-    $term = "%$paySearch%";
+    $term = like_term($paySearch);
     if ($payScope === 'receipt') {
         $receiptDigits = preg_replace('/\D+/', '', $paySearch);
         if ($receiptDigits !== '') {

@@ -176,7 +176,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_manual'])) {
         $tenant = ['first_name' => $r['first_name'], 'phone_no' => $r['phone_no'], 'email' => $r['email']];
         $message = reminder_message($match['category'], $tenant, $r, $match['a']);
         $result = send_reminder_message($tenant, $message);
-        log_reminder($r['tenant_id'], $r['id'], 'Manual', $r['rent_due_date'], $result, $message);
+        log_reminder($r['tenant_id'], $r['id'], $match['category'], $r['rent_due_date'], $result, $message);
         log_activity('reminder_manual', "Property {$r['id']}, tenant {$r['tenant_id']}, channel {$result['channel']}, ok=" . ($result['ok'] ? '1' : '0'));
         flash($result['ok'] ? 'success' : 'warning', $result['ok'] ? 'Reminder sent.' : 'Reminder not sent: ' . $result['response']);
     }

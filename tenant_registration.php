@@ -62,15 +62,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['reset_tenant_password
     $id = clean($_POST['id_number'] ?? '');
     $tenant = db_one("SELECT first_name, surname FROM users WHERE id_number = ? AND role = 'tenant'", 's', [$id]);
     if ($tenant) {
-        $surname = strtolower(trim($tenant['surname']));
-        $year = date('Y');
-        $temp = $surname . $year;
-        while (strlen($temp) < 8) {
-            $temp .= random_int(0, 9);
-        }
+        $temp = random_password();
         db_exec("UPDATE users SET password = ?, must_change_password = 1 WHERE id_number = ?", 'ss', [password_hash($temp, PASSWORD_DEFAULT), $id]);
         db_exec("DELETE FROM login_attempts WHERE id_number = ?", 's', [$id]);
-        flash('warning', 'Temporary password for ' . h($tenant['first_name'] . ' ' . $tenant['surname']) . ': ' . h($temp), 'general', true);
+        log_activity('tenant_password_reset', $id . ' ' . $tenant['first_name'] . ' ' . $tenant['surname']);
+        flash('warning', 'Temporary password for ' . $tenant['first_name'] . ' ' . $tenant['surname'] . ': ' . $temp, 'general', true);
     } else {
         flash('warning', 'Tenant not found.');
     }

@@ -7,6 +7,14 @@ $statuses = ['Open', 'In Progress', 'Resolved'];
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mark_read'])) {
     csrf_verify();
     $id = (int) $_POST['mark_read'];
+    if ($id <= 0) {
+        http_response_code(400);
+        exit;
+    }
+    if (!db_value("SELECT id FROM maintenance_requests WHERE id = ?", 'i', [$id])) {
+        http_response_code(404);
+        exit;
+    }
     db_exec("UPDATE maintenance_messages SET is_read = 1 WHERE request_id = ? AND sender = 'tenant'", 'i', [$id]);
     db_exec("UPDATE maintenance_requests SET admin_seen = 1 WHERE id = ?", 'i', [$id]);
     http_response_code(204);

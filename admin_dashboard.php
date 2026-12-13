@@ -4,9 +4,12 @@ require_admin();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['dismiss_maintenance'])) {
     csrf_verify();
+    $requestId = (int) ($_POST['request_id'] ?? 0);
     try {
-        db_exec("UPDATE maintenance_requests SET admin_seen = 1 WHERE admin_seen = 0");
-        log_activity('maintenance_dismissed', 'Admin dismissed open maintenance alert');
+        if ($requestId > 0) {
+            db_exec("UPDATE maintenance_requests SET admin_seen = 1 WHERE id = ? AND admin_seen = 0", 'i', [$requestId]);
+            log_activity('maintenance_dismissed', "Admin dismissed maintenance alert for request #$requestId");
+        }
     } catch (Throwable $e) {
         flash_exception($e);
     }
@@ -194,14 +197,15 @@ $initialsOf = static function (string $name): string {
 
 // Consolidated Action Center items
 $actionItems = [];
-if ($openMaintCount > 0) {
+if ($openMaintCount > 0 && $openMaintRow) {
     $actionItems[] = [
         'tone' => 'danger',
         'icon' => 'fa-tools',
         'count' => $openMaintCount,
         'label' => 'Open Maintenance',
-        'href' => 'maintenance.php?open=' . ($openMaintRow ? (int) $openMaintRow['id'] : 'oldest_unseen'),
+        'href' => 'maintenance.php?open=' . (int) $openMaintRow['id'],
         'dismiss_maint' => true,
+        'maint_id' => (int) $openMaintRow['id'],
     ];
 }
 if ($pendingCount > 0) {
@@ -286,6 +290,7 @@ page_header('Admin Dashboard', $extraHead);
                         <?php if (!empty($item['dismiss_maint'])): ?>
                             <form method="POST" action="admin_dashboard.php" class="m-0 d-inline">
                                 <?php echo csrf_field(); ?>
+                                <input type="hidden" name="request_id" value="<?php echo (int) $item['maint_id']; ?>">
                                 <button type="submit" name="dismiss_maintenance" class="action-dismiss-btn" data-bs-toggle="tooltip"
                                     title="Dismiss maintenance alert" aria-label="Dismiss maintenance alert">
                                     <i class="fas fa-times"></i>

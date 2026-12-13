@@ -91,7 +91,7 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['delete_property_id']))
             flash('danger', 'Cannot remove: this property still has an active lease.');
         } else {
             db_exec("DELETE FROM properties WHERE id = ?", 'i', [$delete_id]);
-            flash('success', h($prop['property_name'] . ' - ' . $prop['unit_name']) . ' removed.');
+            flash('success', $prop['property_name'] . ' - ' . $prop['unit_name'] . ' removed.');
         }
     }
     redirect('properties.php');

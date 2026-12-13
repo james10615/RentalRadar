@@ -12,6 +12,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     csrf_verify();
 
     if (!$adminExists) {
+        $configuredToken = defined('ADMIN_SETUP_TOKEN') ? (string) ADMIN_SETUP_TOKEN : '';
+        if ($configuredToken === '') {
+            flash('danger', 'Admin bootstrap is disabled. Set ADMIN_SETUP_TOKEN in config.php to create the first admin.');
+            redirect('admin_registration.php');
+        }
+
         $ip = $_SERVER['REMOTE_ADDR'] ?? 'cli';
         $since = date('Y-m-d H:i:s', time() - LOGIN_LOCK_MINUTES * 60);
         $recentReg = (int) db_value(
@@ -28,6 +34,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'ss',
             [$ip, date('Y-m-d H:i:s')]
         );
+
+        $submittedToken = (string) ($_POST['setup_token'] ?? '');
+        if (!hash_equals($configuredToken, $submittedToken)) {
+            flash('danger', 'Invalid setup token.');
+            redirect('admin_registration.php');
+        }
     }
 
     foreach ($old as $k => $_) {
@@ -47,15 +59,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash('danger', $err);
     } elseif ($pw !== $confirm) {
         flash('danger', 'Passwords do not match.');
-    } elseif (db_value("SELECT COUNT(*) FROM users WHERE id_number = ? OR (email IS NOT NULL AND email = ?)", 'ss', [$old['id_number'], (string) $email]) > 0) {
-        flash('danger', 'That ID number or email is already taken.');
     } else {
         try {
-            db_exec("INSERT INTO users (id_number, first_name, surname, lastname, phone_no, email, password, role, registration_date)
-                     VALUES (?, ?, ?, ?, ?, ?, ?, 'admin', NOW())",
-                'sssssss',
-                [$old['id_number'], $old['first_name'], $old['surname'], $old['lastname'], $old['phone_no'], $email, password_hash($pw, PASSWORD_DEFAULT)]
-            );
+            db_transaction(function () use ($old, $email, $pw, $adminExists) {
+                $locked = (int) db_value("SELECT GET_LOCK('first_admin_bootstrap', 5)");
+                if ($locked !== 1) {
+                    throw new UserError('Could not acquire registration lock. Please try again.');
+                }
+
+                try {
+                    if (!$adminExists && (int) db_value("SELECT COUNT(*) FROM users WHERE role = 'admin'") > 0) {
+                        throw new UserError('An administrator account already exists.');
+                    }
+
+                    if (db_value("SELECT COUNT(*) FROM users WHERE id_number = ? OR (email IS NOT NULL AND email = ?)", 'ss', [$old['id_number'], (string) $email]) > 0) {
+                        throw new UserError('That ID number or email is already taken.');
+                    }
+
+                    db_exec(
+                        "INSERT INTO users (id_number, first_name, surname, lastname, phone_no, email, password, role, registration_date)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, 'admin', NOW())",
+                        'sssssss',
+                        [$old['id_number'], $old['first_name'], $old['surname'], $old['lastname'], $old['phone_no'], $email, password_hash($pw, PASSWORD_DEFAULT)]
+                    );
+                } finally {
+                    db_value("SELECT RELEASE_LOCK('first_admin_bootstrap')");
+                }
+            });
+
             if ($adminExists) {
                 log_activity('admin_created', 'New admin ' . $old['id_number']);
                 flash('success', 'Admin registered.');
@@ -63,6 +94,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
             flash('success', 'First admin created. You can log in now.');
             redirect('login.php');
+        } catch (UserError $e) {
+            flash('danger', $e->getMessage());
         } catch (mysqli_sql_exception $e) {
             flash_exception($e);
         }
@@ -121,6 +154,16 @@ $form = function () use ($old, $adminExists) { ?>
         </div>
 
         <div class="reg-section-label"><i class="fas fa-shield-alt"></i> Account Security</div>
+        <?php if (!$adminExists): ?>
+            <div class="mb-2">
+                <label for="setup_token" class="form-label">Setup Token</label>
+                <div class="input-group">
+                    <span class="input-group-text bg-white border-end-0"><i class="fas fa-key text-muted"></i></span>
+                    <input type="password" name="setup_token" class="form-control border-start-0 ps-0" id="setup_token"
+                        autocomplete="off" placeholder="Enter ADMIN_SETUP_TOKEN from config.php" required>
+                </div>
+            </div>
+        <?php endif; ?>
         <div class="row g-2 mb-3">
             <div class="col-md-6">
                 <label for="password" class="form-label">Password</label>

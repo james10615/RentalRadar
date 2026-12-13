@@ -10,7 +10,7 @@ if (
 
     $noticeId = (int) ($_POST['notice_id'] ?? 0);
     $acknowledge = isset($_POST['acknowledge_move_out_notice']);
-    $adminNote = substr(clean($_POST['admin_note'] ?? ''), 0, 255);
+    $adminNote = mb_substr(clean($_POST['admin_note'] ?? ''), 0, 255, 'UTF-8');
     $adminId = current_user_id();
 
     try {
@@ -85,7 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
     $propertyId = (int) ($_POST['property_id'] ?? 0);
     $moveOutDate = clean($_POST['move_out_date'] ?? '');
     $notes = clean($_POST['notes'] ?? '');
-    $notes = $notes === '' ? null : substr($notes, 0, 255);
+    $notes = $notes === '' ? null : mb_substr($notes, 0, 255, 'UTF-8');
     $modalId = 'moveOutModal' . $propertyId;
 
     if ($propertyId <= 0) {
@@ -125,7 +125,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
 
     $arrears = $arrearsRow ? compute_arrears($arrearsRow, date('Y-m-d')) : null;
     $hasArrears = $arrears && $arrears['owed'] > 0.004;
-    $arrearsResolution = substr(clean($_POST['arrears_resolution'] ?? ''), 0, 255);
+    $arrearsResolution = mb_substr(clean($_POST['arrears_resolution'] ?? ''), 0, 255, 'UTF-8');
     $arrearsType = clean($_POST['arrears_type'] ?? '');
 
     if ($hasArrears && !in_array($arrearsType, ['collected', 'written_off'], true)) {
@@ -143,30 +143,48 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
 
     try {
         db_transaction(function () use ($propertyId, $moveOutDate, $notes, $hasArrears, $arrears, $arrearsResolution, $arrearsType) {
+            $activeLease = db_one(
+                "SELECT id FROM leases WHERE property_id = ? AND status = 'Active' ORDER BY id DESC LIMIT 1 FOR UPDATE",
+                'i',
+                [$propertyId]
+            );
+            if (!$activeLease) {
+                throw new UserError('This tenancy has already been moved out.');
+            }
+            $leaseId = (int) $activeLease['id'];
+
             $isWriteOff = $hasArrears && $arrearsType === 'written_off';
             $arrearsNote = $hasArrears
                 ? ' | Arrears at move-out: ' . money($arrears['owed'])
                 . ' — ' . ($isWriteOff ? 'Written off: ' : 'Collected: ') . $arrearsResolution
                 : '';
             db_exec(
-                "UPDATE leases SET status = 'Ended', move_out_date = ?, move_out_at = NOW(), notes = CONCAT(COALESCE(notes,''), ?) WHERE property_id = ? AND status = 'Active'",
+                "UPDATE leases SET status = 'Ended', move_out_date = ?, move_out_at = NOW(), notes = CONCAT(COALESCE(notes,''), ?) WHERE id = ? AND status = 'Active'",
                 'ssi',
-                [$moveOutDate, ($notes ? ' | Move-out note: ' . $notes : '') . $arrearsNote, $propertyId]
+                [$moveOutDate, ($notes ? ' | Move-out note: ' . $notes : '') . $arrearsNote, $leaseId]
             );
 
             if ($isWriteOff) {
-                db_insert(
-                    "INSERT INTO expenses (property_id, category, description, amount, expense_date, created_by)
-                     VALUES (?, 'Bad Debt / Write-off', ?, ?, ?, ?)",
-                    'isdss',
-                    [
-                        $propertyId,
-                        'Unpaid rent written off at move-out: ' . $arrearsResolution,
-                        $arrears['owed'],
-                        $moveOutDate,
-                        current_user_id(),
-                    ]
-                );
+                $writeOffDesc = 'Unpaid rent written off at move-out (Lease #' . $leaseId . '): ' . $arrearsResolution;
+                $alreadyWrittenOff = (int) db_value(
+                    "SELECT COUNT(*) FROM expenses WHERE property_id = ? AND category = 'Bad Debt / Write-off' AND description LIKE ?",
+                    'is',
+                    [$propertyId, 'Unpaid rent written off at move-out (Lease #' . $leaseId . '):%']
+                ) > 0;
+                if (!$alreadyWrittenOff) {
+                    db_insert(
+                        "INSERT INTO expenses (property_id, category, description, amount, expense_date, created_by)
+                         VALUES (?, 'Bad Debt / Write-off', ?, ?, ?, ?)",
+                        'isdss',
+                        [
+                            $propertyId,
+                            $writeOffDesc,
+                            $arrears['owed'],
+                            $moveOutDate,
+                            current_user_id(),
+                        ]
+                    );
+                }
             }
             db_exec(
                 "UPDATE properties SET is_occupied = 'un-occupied', tenant_id = NULL, move_in_date = NULL, rent_due_date = NULL WHERE id = ?",
@@ -221,12 +239,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
                 'tenant_deposit.php'
             );
 
-            flash('warning', 'Move-out recorded. A deposit of ' . money($depositRow['amount_paid']) . ' is awaiting refund - <a href="deposits.php?highlight=' . (int) $depositRow['id'] . '" class="alert-link">process it in Deposits</a>.', 'general', true);
+            flash('warning', 'Move-out recorded. A deposit of ' . money($depositRow['amount_paid']) . ' is awaiting refund - <a href="deposits.php?highlight=' . (int) $depositRow['id'] . '" class="alert-link">process it in Deposits</a>.', 'general', true, true);
         } else {
             flash('success', 'Move-out recorded. The property is now available.');
         }
     } catch (Throwable $e) {
-        flash('danger', 'A system error occurred. Please try again.', $modalId);
+        if ($e instanceof UserError) {
+            flash('warning', $e->getMessage());
+        } else {
+            error_log('RentalRadar move_out failed: ' . $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
+            flash('danger', 'A system error occurred. Please try again.', $modalId);
+        }
     }
 
     redirect('move_out.php');

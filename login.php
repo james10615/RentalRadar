@@ -30,13 +30,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         [$idNumber]
     );
 
-    if ($user && (int) $user['is_active'] === 0) {
-        db_exec("INSERT INTO login_attempts (ip, id_number, attempted_at) VALUES (?, ?, ?)", 'sss', [$ip, $idNumber, date('Y-m-d H:i:s')]);
-        flash('danger', 'This account has been deactivated. Please contact your landlord if you believe this is an error.');
-        redirect('login.php');
-    }
-
     if ($user && password_verify($password, $user['password'])) {
+        if ((int) $user['is_active'] === 0) {
+            db_exec("INSERT INTO login_attempts (ip, id_number, attempted_at) VALUES (?, ?, ?)", 'sss', [$ip, $idNumber, date('Y-m-d H:i:s')]);
+            flash('danger', 'This account has been deactivated. Please contact your landlord if you believe this is an error.');
+            redirect('login.php');
+        }
+
         db_exec("DELETE FROM login_attempts WHERE id_number = ?", 's', [$idNumber]);
         session_regenerate_id(true);
         $_SESSION['id_number'] = $user['id_number'];

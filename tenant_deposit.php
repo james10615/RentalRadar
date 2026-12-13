@@ -39,7 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['request_deposit_payme
     $amount = (float) ($_POST['amount'] ?? 0);
     $paymentDate = clean($_POST['payment_date'] ?? '');
     $method = clean($_POST['payment_method'] ?? '');
-    $reference = substr(clean($_POST['reference_code'] ?? ''), 0, 30);
+    $rawReference = $_POST['reference_code'] ?? '';
     $notes = substr(clean($_POST['notes'] ?? ''), 0, 255);
 
     try {
@@ -59,9 +59,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['request_deposit_payme
             throw new UserError('Choose a valid payment method.');
         }
 
-        if (in_array($method, ['M-Pesa', 'Bank'], true) && $reference === '') {
-            throw new UserError('A reference code is required for M-Pesa and Bank payments.');
-        }
+        $reference = normalize_reference($rawReference);
 
         $deposit = db_one(
             "SELECT id, amount_due, amount_paid, status
@@ -93,21 +91,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['request_deposit_payme
             throw new UserError('You already have a deposit payment awaiting review.');
         }
 
-        db_insert(
-            "INSERT INTO deposit_payment_requests
-                (deposit_id, tenant_id, amount, payment_date, payment_method, reference_code, notes)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
-            'isdssss',
-            [
-                (int) $deposit['id'],
-                $me,
-                $amount,
-                $paymentDate,
-                $method,
-                $reference ?: null,
-                $notes ?: null,
-            ]
-        );
+        with_reference_lock($reference, function () use ($deposit, $me, $amount, $paymentDate, $method, $reference, $notes) {
+            if (reference_exists($reference)) {
+                throw new UserError('Transaction code already recorded.');
+            }
+            db_insert(
+                "INSERT INTO deposit_payment_requests
+                    (deposit_id, tenant_id, amount, payment_date, payment_method, reference_code, notes)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)",
+                'isdssss',
+                [
+                    (int) $deposit['id'],
+                    $me,
+                    $amount,
+                    $paymentDate,
+                    $method,
+                    $reference,
+                    $notes ?: null,
+                ]
+            );
+        });
 
         log_activity('deposit_payment_requested', 'Tenant requested deposit payment of ' . money($amount));
         flash('success', 'Deposit payment submitted for admin approval.');

@@ -3,12 +3,18 @@ require_once __DIR__ . '/config.php';
 date_default_timezone_set(APP_TIMEZONE);
 
 if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (isset($_SERVER['SERVER_PORT']) && (int) $_SERVER['SERVER_PORT'] === 443)
+        || (!empty($_SERVER['HTTP_X_FORWARDED_PROTO']) && strtolower(trim(explode(',', (string) $_SERVER['HTTP_X_FORWARDED_PROTO'])[0])) === 'https')
+        || (!empty($_SERVER['HTTP_X_FORWARDED_SSL']) && strtolower((string) $_SERVER['HTTP_X_FORWARDED_SSL']) === 'on')
+        || (defined('APP_URL') && stripos((string) APP_URL, 'https://') === 0);
+
     session_set_cookie_params([
         'lifetime' => 0,
         'path' => '/',
         'httponly' => true,
         'samesite' => 'Lax',
-        'secure' => isset($_SERVER['HTTPS'])
+        'secure' => $isHttps,
     ]);
     session_start();
 
@@ -43,6 +49,11 @@ function clean($value)
         return array_map('clean', $value);
     }
     return trim((string) $value);
+}
+
+function like_term($value)
+{
+    return '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], (string) $value) . '%';
 }
 
 function validate_input($value, $type)
@@ -244,12 +255,12 @@ function flash_exception($e, $prefix = '')
     }
 }
 
-function flash($type, $msg, $target = 'general', $sticky = false)
+function flash($type, $msg, $target = 'general', $sticky = false, $rawHtml = false)
 {
     if ($target === 'general') {
-        $_SESSION['flash'][] = ['type' => $type, 'msg' => $msg, 'sticky' => $sticky];
+        $_SESSION['flash'][] = ['type' => $type, 'msg' => $msg, 'sticky' => $sticky, 'raw' => (bool) $rawHtml];
     } else {
-        $_SESSION['modal_flash'][$target][] = ['type' => $type, 'msg' => $msg];
+        $_SESSION['modal_flash'][$target][] = ['type' => $type, 'msg' => $msg, 'raw' => (bool) $rawHtml];
         $_SESSION['reopen_modal'] = $target;
     }
 }
@@ -283,7 +294,7 @@ function render_flash()
         echo '<div class="toast align-items-center text-bg-' . $type . ' border-0" role="alert" aria-live="assertive" aria-atomic="true"'
             . ' data-bs-delay="' . $delay . '"' . ($sticky ? ' data-bs-autohide="false"' : '') . '>'
             . '<div class="d-flex">'
-            . '<div class="toast-body"><i class="fas ' . $icons[$type] . ' me-2"></i>' . $f['msg'] . '</div>'
+            . '<div class="toast-body"><i class="fas ' . $icons[$type] . ' me-2"></i>' . (!empty($f['raw']) ? $f['msg'] : h($f['msg'])) . '</div>'
             . '<button type="button" class="btn-close' . $close . ' me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>'
             . '</div></div>';
     }
@@ -504,6 +515,14 @@ function too_many_attempts($ip, $idNumber)
 
 function is_local_request()
 {
+    if (!defined('APP_DEBUG') || APP_DEBUG !== true) {
+        return false;
+    }
+    foreach (['HTTP_X_FORWARDED_FOR', 'HTTP_X_REAL_IP', 'HTTP_FORWARDED', 'HTTP_CF_CONNECTING_IP', 'HTTP_CLIENT_IP'] as $h) {
+        if (!empty($_SERVER[$h])) {
+            return false;
+        }
+    }
     $ip = $_SERVER['REMOTE_ADDR'] ?? '';
     return $ip === '127.0.0.1' || $ip === '::1';
 }
@@ -716,7 +735,7 @@ function render_flash_inline()
     ];
     foreach ($_SESSION['flash'] as $f) {
         $class = $textColors[$f['type']] ?? 'text-info';
-        echo '<div class="' . $class . ' fw-semibold small mb-3 text-center inline-flash-fade">' . $f['msg'] . '</div>';
+        echo '<div class="' . $class . ' fw-semibold small mb-3 text-center inline-flash-fade">' . (!empty($f['raw']) ? $f['msg'] : h($f['msg'])) . '</div>';
     }
     unset($_SESSION['flash']);
 }

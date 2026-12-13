@@ -41,7 +41,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $confirm = $_POST['confirm_password'] ?? '';
         $hash = db_value("SELECT password FROM users WHERE id_number = ?", 's', [$me]);
 
-        if (!password_verify($current, $hash)) {
+        if (!is_string($hash) || $hash === '' || !password_verify($current, $hash)) {
             flash('danger', 'Your current password is incorrect.');
         } elseif (($err = password_error($new)) !== '') {
             flash('danger', $err);
@@ -103,15 +103,19 @@ page_header('My Profile', '', [
             </div>
             <div>
                 <div class="d-flex align-items-center gap-2 flex-wrap">
-                    <h4 class="fw-bold mb-0 text-dark"><?php echo h($user['first_name'] . ' ' . $user['surname']); ?></h4>
-                    <span class="badge rounded-pill <?php echo $isAdmin ? 'bg-primary bg-opacity-10 text-primary' : 'bg-success bg-opacity-10 text-success'; ?> px-3 py-1">
+                    <h4 class="fw-bold mb-0 text-dark"><?php echo h($user['first_name'] . ' ' . $user['surname']); ?>
+                    </h4>
+                    <span
+                        class="badge rounded-pill <?php echo $isAdmin ? 'bg-primary bg-opacity-10 text-primary' : 'bg-success bg-opacity-10 text-success'; ?> px-3 py-1">
                         <i class="fas <?php echo $isAdmin ? 'fa-user-shield' : 'fa-house-user'; ?> me-1"></i>
                         <?php echo $isAdmin ? 'Administrator' : 'Tenant'; ?>
                     </span>
                 </div>
                 <div class="d-flex flex-wrap align-items-center gap-3 text-muted small mt-1">
-                    <span><i class="fas fa-id-card me-1"></i>ID: <strong class="text-dark"><?php echo h($user['id_number']); ?></strong></span>
-                    <span><i class="fas fa-calendar-alt me-1"></i>Member since <?php echo fmt_date($user['registration_date']); ?></span>
+                    <span><i class="fas fa-id-card me-1"></i>ID: <strong
+                            class="text-dark"><?php echo h($user['id_number']); ?></strong></span>
+                    <span><i class="fas fa-calendar-alt me-1"></i>Member since
+                        <?php echo fmt_date($user['registration_date']); ?></span>
                 </div>
             </div>
         </div>
@@ -125,7 +129,8 @@ page_header('My Profile', '', [
                     <span class="moveout-card-icon tone-primary"><i class="fas fa-address-card"></i></span>
                     <div>
                         <h6 class="fw-bold mb-0">Account &amp; Contact Details</h6>
-                        <div class="small text-muted">Keep your phone and email up to date for alerts and receipts.</div>
+                        <div class="small text-muted">Keep your phone and email up to date for alerts and receipts.
+                        </div>
                     </div>
                 </div>
 
@@ -168,7 +173,8 @@ page_header('My Profile', '', [
                 <!-- Recent Account Activity -->
                 <div class="mt-auto pt-4 border-top">
                     <div class="d-flex align-items-center justify-content-between mb-2">
-                        <span class="moveout-impact-title mb-0"><i class="fas fa-history me-1 text-primary"></i> Recent Account Activity</span>
+                        <span class="moveout-impact-title mb-0"><i class="fas fa-history me-1 text-primary"></i> Recent
+                            Account Activity</span>
                         <?php if ($isAdmin): ?>
                             <a href="activity_log.php" class="small text-decoration-none fw-semibold">View all</a>
                         <?php endif; ?>
@@ -180,7 +186,8 @@ page_header('My Profile', '', [
                     <?php else: ?>
                         <div class="moveout-summary-card py-2 px-3">
                             <?php foreach ($recentActivity as $idx => $act): ?>
-                                <div class="d-flex align-items-center justify-content-between gap-2 py-2 <?php echo $idx > 0 ? 'border-top' : ''; ?>">
+                                <div
+                                    class="d-flex align-items-center justify-content-between gap-2 py-2 <?php echo $idx > 0 ? 'border-top' : ''; ?>">
                                     <div class="min-w-0">
                                         <div class="small fw-semibold text-dark text-truncate">
                                             <?php echo h(ucwords(str_replace('_', ' ', (string) $act['action']))); ?>
@@ -229,8 +236,8 @@ page_header('My Profile', '', [
                     <div class="mb-3">
                         <label for="new_password" class="form-label small fw-bold">New Password</label>
                         <div class="input-group">
-                            <input type="password" id="new_password" class="form-control" name="new_password" minlength="8"
-                                autocomplete="new-password" required>
+                            <input type="password" id="new_password" class="form-control" name="new_password"
+                                minlength="8" autocomplete="new-password" required>
                             <button type="button" class="btn btn-outline-secondary pass-toggle-btn"
                                 title="Show / hide password" aria-label="Show or hide new password">
                                 <i class="fas fa-eye"></i>
@@ -240,8 +247,8 @@ page_header('My Profile', '', [
                     <div class="mb-4">
                         <label for="confirm_password" class="form-label small fw-bold">Confirm New Password</label>
                         <div class="input-group">
-                            <input type="password" id="confirm_password" class="form-control" name="confirm_password" minlength="8"
-                                autocomplete="new-password" required>
+                            <input type="password" id="confirm_password" class="form-control" name="confirm_password"
+                                minlength="8" autocomplete="new-password" required>
                             <button type="button" class="btn btn-outline-secondary pass-toggle-btn"
                                 title="Show / hide password" aria-label="Show or hide confirm password">
                                 <i class="fas fa-eye"></i>
@@ -252,7 +259,8 @@ page_header('My Profile', '', [
                     <div class="moveout-impact-strip mb-4">
                         <div class="moveout-impact-title">Password tips</div>
                         <div class="small text-muted">
-                            Combine uppercase, lowercase, numbers, and symbols. Avoid reusing your ID number or phone number.
+                            Combine uppercase, lowercase, numbers, and symbols. Avoid reusing your ID number or phone
+                            number.
                         </div>
                     </div>
 

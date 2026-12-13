@@ -19,6 +19,7 @@ $importantActions = [
     'deposit_paid',
     // Security & accounts
     'password_changed',
+    'tenant_password_reset',
     'tenant_registered',
     'tenant_activated',
     'tenant_reactivated',

@@ -73,6 +73,17 @@ function previous_due_date($anchor, $currentDue)
     return null;
 }
 
+function next_cycle_after($anchor, $afterDate)
+{
+    for ($k = 0; $k < 600; $k++) {
+        $d = add_months($anchor, $k);
+        if ($d > $afterDate) {
+            return $d;
+        }
+    }
+    return add_months($afterDate, 1);
+}
+
 function normalize_reference($r)
 {
     if ($r === null || trim((string) $r) === '')
@@ -134,11 +145,34 @@ function plan_payment_allocation($amount, $firstDue, $anchor, $cycleInfoFn, $max
     return ['plan' => $plan, 'next_due' => $due];
 }
 
+function lease_rent_changes($leaseId)
+{
+    static $cache = [];
+    $leaseId = (int) $leaseId;
+    if (!isset($cache[$leaseId])) {
+        $cache[$leaseId] = db_all(
+            "SELECT effective_date, new_rent
+             FROM rent_changes
+             WHERE lease_id = ?
+             ORDER BY effective_date ASC, id ASC",
+            'i',
+            [$leaseId]
+        );
+    }
+    return $cache[$leaseId];
+}
+
 function rent_for_cycle($leaseId, $dueDate, $baseRent)
 {
-    $v = db_value("SELECT new_rent FROM rent_changes WHERE lease_id = ? AND effective_date <= ?
-                   ORDER BY effective_date DESC, id DESC LIMIT 1", 'is', [(int) $leaseId, $dueDate]);
-    return $v !== null ? (float) $v : (float) $baseRent;
+    $rent = (float) $baseRent;
+    foreach (lease_rent_changes($leaseId) as $chg) {
+        if ($chg['effective_date'] <= $dueDate) {
+            $rent = (float) $chg['new_rent'];
+        } else {
+            break;
+        }
+    }
+    return $rent;
 }
 
 
@@ -205,10 +239,8 @@ function fetch_active_rentals()
 }
 
 
-function compute_arrears($r, $today = null)
+function compute_arrears_from_totals($lease, $anchorDate, $base, $due, $totalPaid, $today)
 {
-    $today = $today ?: date('Y-m-d');
-    $due = $r['rent_due_date'];
     $out = [
         'owed' => 0.0,
         'cycles' => 0,
@@ -222,12 +254,64 @@ function compute_arrears($r, $today = null)
     if (!$due)
         return $out;
 
+    $lease = (int) $lease;
+    $base = (float) $base;
+    $totalPaid = round((float) $totalPaid, 2);
+
+    $totalExpected = 0.0;
+    $remainingPaid = $totalPaid;
+    $overdueCycles = 0;
+    $firstMissedDue = null;
+
+    for ($k = 0; $k < 600; $k++) {
+        $cycleDue = add_months($anchorDate, $k);
+        if ($cycleDue > $today) {
+            break;
+        }
+        $cycleRent = rent_for_cycle($lease, $cycleDue, $base);
+        $totalExpected = round($totalExpected + $cycleRent, 2);
+
+        $paidForCycle = min($remainingPaid, $cycleRent);
+        $remainingPaid = round($remainingPaid - $paidForCycle, 2);
+
+        if ($paidForCycle < $cycleRent - 0.005) {
+            if ($firstMissedDue === null) {
+                $firstMissedDue = $cycleDue;
+            }
+            $overdueCycles++;
+        }
+    }
+
+    $owed = round($totalExpected - $totalPaid, 2);
+    $out['owed'] = $owed;
+
+    if ($owed > 0.004) {
+        $out['cycles'] = $overdueCycles;
+        $out['first_due'] = $firstMissedDue;
+        $out['days'] = $firstMissedDue
+            ? max(0, (int) floor((strtotime($today) - strtotime($firstMissedDue)) / 86400))
+            : 0;
+    }
+
+    $firstUnpaid = first_unpaid_cycle($lease, $anchorDate, $base, $due, $totalPaid);
+    $out['next_due'] = $firstUnpaid['due'];
+    $out['current_rent'] = $firstUnpaid['rent'];
+    $out['current_balance'] = round($firstUnpaid['rent'] - $firstUnpaid['paid'], 2);
+
+    return $out;
+}
+
+function compute_arrears($r, $today = null)
+{
+    $today = $today ?: date('Y-m-d');
+    $due = $r['rent_due_date'];
+    if (!$due) {
+        return compute_arrears_from_totals(0, $today, 0, null, 0, $today);
+    }
+
     $lease = (int) $r['lease_id'];
     $base = (float) $r['base_rent'];
-
     $anchorDate = $r['move_in_date'] ?: $due;
-    $now = strtotime($today);
-    $totalExpected = cycles_due($anchorDate, $today) * $base;
 
     $totalPaid = (float) db_value(
         "SELECT COALESCE(SUM(p.amount_paid), 0) 
@@ -238,33 +322,45 @@ function compute_arrears($r, $today = null)
         [$lease]
     );
 
-    $owed = round($totalExpected - $totalPaid, 2);
-    $out['owed'] = $owed;
-
-    if ($owed > 0.004) {
-        $out['cycles'] = (int) floor($owed / $base);
-        $firstMissed = add_months($r['move_in_date'], $out['cycles'] - 1);
-        $out['days'] = (int) floor(($now - strtotime($firstMissed)) / 86400);
-    }
-
-    $firstUnpaidDue = $due;
-    $firstUnpaidRent = rent_for_cycle($lease, $due, $base);
-    $firstUnpaidPaid = cycle_paid($lease, $due);
-
-    $firstUnpaid = first_unpaid_cycle($lease, $anchorDate, $base, $due, $totalPaid);
-    $out['next_due'] = $firstUnpaid['due'];
-    $out['current_rent'] = $firstUnpaid['rent'];
-    $out['current_balance'] = round($firstUnpaid['rent'] - $firstUnpaid['paid'], 2);
-
-    return $out;
+    return compute_arrears_from_totals($lease, $anchorDate, $base, $due, $totalPaid, $today);
 }
 
-function reference_exists($code)
+function reference_exists($code, $excludeDepositReqId = null)
 {
     if ($code === null)
         return false;
-    return (int) db_value("SELECT COUNT(*) FROM receipts WHERE reference_code = ?", 's', [$code]) > 0
-        || (int) db_value("SELECT COUNT(*) FROM deposits WHERE reference_code = ?", 's', [$code]) > 0;
+    if ((int) db_value("SELECT COUNT(*) FROM receipts WHERE reference_code = ?", 's', [$code]) > 0)
+        return true;
+    if ((int) db_value("SELECT COUNT(*) FROM deposits WHERE reference_code = ? OR refund_reference = ?", 'ss', [$code, $code]) > 0)
+        return true;
+    if ($excludeDepositReqId !== null) {
+        return (int) db_value(
+            "SELECT COUNT(*) FROM deposit_payment_requests WHERE reference_code = ? AND status <> 'Declined' AND id <> ?",
+            'si',
+            [$code, (int) $excludeDepositReqId]
+        ) > 0;
+    }
+    return (int) db_value(
+        "SELECT COUNT(*) FROM deposit_payment_requests WHERE reference_code = ? AND status <> 'Declined'",
+        's',
+        [$code]
+    ) > 0;
+}
+
+function with_reference_lock($code, callable $fn)
+{
+    if ($code === null) {
+        return $fn();
+    }
+    $lockName = 'rr_ref_' . sha1($code);
+    if ((int) db_value("SELECT GET_LOCK(?, 5)", 's', [$lockName]) !== 1) {
+        throw new UserError('Could not verify transaction code. Please try again.');
+    }
+    try {
+        return $fn();
+    } finally {
+        db_value("SELECT RELEASE_LOCK(?)", 's', [$lockName]);
+    }
 }
 
 
@@ -283,69 +379,82 @@ function record_payment($propertyId, $amount, $taxRate, $method, $reference, $pa
 
     $reference = normalize_reference($reference);
 
-    if (reference_exists($reference))
-        throw new UserError('Transaction code already recorded.');
+    return with_reference_lock($reference, function () use ($propertyId, $amount, $taxRate, $method, $reference, $paymentDate, $remarks) {
+        if (reference_exists($reference))
+            throw new UserError('Transaction code already recorded.');
 
-    $p = db_one("SELECT p.id, p.rent_due_date, p.move_in_date, p.tenant_id, l.id AS lease_id, l.monthly_rent
+        $p = db_one("SELECT p.id, p.rent_due_date, p.move_in_date, p.tenant_id, l.id AS lease_id, l.monthly_rent
                  FROM properties p
                  JOIN leases l ON l.property_id = p.id AND l.status = 'Active'
                  WHERE p.id = ? AND p.is_occupied = 'occupied' FOR UPDATE", 'i', [(int) $propertyId]);
-    if (!$p || !$p['rent_due_date'])
-        throw new UserError('Property not currently rented.');
+        if (!$p || !$p['rent_due_date'])
+            throw new UserError('Property not currently rented.');
 
-    $leaseId = (int) $p['lease_id'];
-    $base = (float) $p['monthly_rent'];
-    $anchor = $p['move_in_date'] ?: $p['rent_due_date'];
+        $currentRole = current_role();
+        if ($currentRole !== 'admin' && (string) $p['tenant_id'] !== (string) current_user_id()) {
+            throw new UserError('You are not authorized to record a payment for this property.');
+        }
 
-    $firstUnpaid = first_unpaid_cycle($leaseId, $anchor, $base, $p['rent_due_date']);
-    $alloc = plan_payment_allocation($amount, $firstUnpaid['due'], $anchor, function ($due) use ($leaseId, $base) {
-        return ['need_rent' => rent_for_cycle($leaseId, $due, $base), 'paid' => cycle_paid($leaseId, $due)];
-    });
-    $plan = $alloc['plan'];
-    $currentRole = current_role();
-    $receivedBy = ($currentRole === 'admin') ? current_user_id() : null;
+        $leaseId = (int) $p['lease_id'];
+        $base = (float) $p['monthly_rent'];
+        $anchor = $p['move_in_date'] ?: $p['rent_due_date'];
 
-    $receiptId = db_insert(
-        "INSERT INTO receipts (property_id, lease_id, tenant_id, total_amount, payment_method, reference_code,
-                               payment_date, tax_rate, remarks, received_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        'iisdsssdss',
-        [(int) $propertyId, $leaseId, $p['tenant_id'], $amount, $method, $reference, $paymentDate, $taxRate, $remarks, $receivedBy]
-    );
+        $firstUnpaid = first_unpaid_cycle($leaseId, $anchor, $base, $p['rent_due_date']);
+        $alloc = plan_payment_allocation($amount, $firstUnpaid['due'], $anchor, function ($due) use ($leaseId, $base) {
+            return ['need_rent' => rent_for_cycle($leaseId, $due, $base), 'paid' => cycle_paid($leaseId, $due)];
+        });
+        $plan = $alloc['plan'];
+        $receivedBy = ($currentRole === 'admin') ? current_user_id() : null;
 
-    $totalTax = round($amount * $taxRate / 100, 2);
-    $taxLeft = $totalTax;
-    $n = count($plan);
-    foreach ($plan as $i => $row) {
-        $tax = ($i === $n - 1) ? $taxLeft : round($totalTax * $row['apply'] / $amount, 2);
-        $taxLeft = round($taxLeft - $tax, 2);
-        db_exec(
-            "INSERT INTO payments (property_id, lease_id, receipt_id, tenant_id, amount_paid, payment_date,
+        try {
+            $receiptId = db_insert(
+                "INSERT INTO receipts (property_id, lease_id, tenant_id, total_amount, payment_method, reference_code,
+                                   payment_date, tax_rate, remarks, received_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                'iisdsssdss',
+                [(int) $propertyId, $leaseId, $p['tenant_id'], $amount, $method, $reference, $paymentDate, $taxRate, $remarks, $receivedBy]
+            );
+        } catch (mysqli_sql_exception $e) {
+            if ((int) $e->getCode() === 1062) {
+                throw new UserError('Transaction code already recorded.');
+            }
+            throw $e;
+        }
+
+        $totalTax = round($amount * $taxRate / 100, 2);
+        $taxLeft = $totalTax;
+        $n = count($plan);
+        foreach ($plan as $i => $row) {
+            $tax = ($i === $n - 1) ? $taxLeft : round($totalTax * $row['apply'] / $amount, 2);
+            $taxLeft = round($taxLeft - $tax, 2);
+            db_exec(
+                "INSERT INTO payments (property_id, lease_id, receipt_id, tenant_id, amount_paid, payment_date,
                                    payment_due_date, base_rent, tax_rate, tax_amount, overpayment_amount,
                                    underpayment_amount, payment_status, remarks)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)",
-            'iiisdssddddss',
-            [
-                (int) $propertyId,
-                $leaseId,
-                $receiptId,
-                $p['tenant_id'],
-                $row['apply'],
-                $paymentDate,
-                $row['due'],
-                $row['base_rent'],
-                $taxRate,
-                $tax,
-                $row['under'],
-                $row['status'],
-                $remarks
-            ]
-        );
-    }
+                'iiisdssddddss',
+                [
+                    (int) $propertyId,
+                    $leaseId,
+                    $receiptId,
+                    $p['tenant_id'],
+                    $row['apply'],
+                    $paymentDate,
+                    $row['due'],
+                    $row['base_rent'],
+                    $taxRate,
+                    $tax,
+                    $row['under'],
+                    $row['status'],
+                    $remarks
+                ]
+            );
+        }
 
-    db_exec("UPDATE properties SET rent_due_date = ? WHERE id = ?", 'si', [$alloc['next_due'], (int) $propertyId]);
+        db_exec("UPDATE properties SET rent_due_date = ? WHERE id = ?", 'si', [$alloc['next_due'], (int) $propertyId]);
 
-    return ['receipt_id' => $receiptId, 'plan' => $plan, 'next_due' => $alloc['next_due']];
+        return ['receipt_id' => $receiptId, 'plan' => $plan, 'next_due' => $alloc['next_due']];
+    });
 }
 
 function normalize_phone($p)
@@ -366,40 +475,14 @@ function compute_arrears_optimized($r, $today = null)
 {
     $today = $today ?: date('Y-m-d');
     $due = $r['rent_due_date'];
-    $out = [
-        'owed' => 0.0,
-        'cycles' => 0,
-        'days' => 0,
-        'first_due' => null,
-        'next_due' => $due,
-        'current_balance' => 0.0,
-        'current_rent' => 0.0
-    ];
-
-    if (!$due)
-        return $out;
-
-    $base = (float) $r['monthly_rent'];
-    $anchorDate = $r['move_in_date'] ?: $due;
-    $now = strtotime($today);
-
-    $totalExpected = cycles_due($anchorDate, $today) * $base;
-
-    $totalPaid = (float) ($r['total_paid_approved'] ?? 0);
-
-    $owed = round($totalExpected - $totalPaid, 2);
-    $out['owed'] = $owed;
-
-    if ($owed > 0.004) {
-        $out['cycles'] = (int) floor($owed / $base);
-        $firstMissed = add_months($r['move_in_date'], $out['cycles'] - 1);
-        $out['days'] = (int) floor(($now - strtotime($firstMissed)) / 86400);
+    if (!$due) {
+        return compute_arrears_from_totals(0, $today, 0, null, 0, $today);
     }
 
-    $firstUnpaid = first_unpaid_cycle((int) $r['lease_id'], $anchorDate, $base, $due, $totalPaid);
-    $out['next_due'] = $firstUnpaid['due'];
-    $out['current_rent'] = $firstUnpaid['rent'];
-    $out['current_balance'] = round($firstUnpaid['rent'] - $firstUnpaid['paid'], 2);
+    $lease = (int) $r['lease_id'];
+    $base = (float) $r['monthly_rent'];
+    $anchorDate = $r['move_in_date'] ?: $due;
+    $totalPaid = (float) ($r['total_paid_approved'] ?? 0);
 
-    return $out;
+    return compute_arrears_from_totals($lease, $anchorDate, $base, $due, $totalPaid, $today);
 }

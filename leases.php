@@ -12,7 +12,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['change_rent'])) {
     $modalId = 'rentChangeModal' . $leaseId;
 
     try {
-        $lease = db_one("SELECT id, property_id, monthly_rent, start_date FROM leases WHERE id = ? AND status = 'Active'", 'i', [$leaseId]);
+        $lease = db_one(
+            "SELECT l.id, l.property_id, l.monthly_rent, l.start_date, p.move_in_date, p.rent_due_date
+             FROM leases l
+             JOIN properties p ON p.id = l.property_id
+             WHERE l.id = ? AND l.status = 'Active'",
+            'i',
+            [$leaseId]
+        );
         if (!$lease) {
             throw new UserError('Lease not found or already ended.');
         }
@@ -22,8 +29,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['change_rent'])) {
         if (!validate_input($effectiveDate, 'date')) {
             throw new UserError('Please provide a valid effective date.');
         }
-        if ($effectiveDate < $lease['start_date']) {
-            throw new UserError('Effective date cannot be before the lease start date.');
+
+        $anchorDate = $lease['move_in_date'] ?: ($lease['rent_due_date'] ?: $lease['start_date']);
+        $nextCycleDue = next_cycle_after($anchorDate, date('Y-m-d'));
+        if ($effectiveDate < $nextCycleDue) {
+            throw new UserError('Rent changes take effect from the next rent cycle (' . fmt_date($nextCycleDue) . ') or later so prior arrears are not affected.');
         }
 
         $currentRent = rent_for_cycle($leaseId, $effectiveDate, (float) $lease['monthly_rent']);
@@ -509,6 +519,10 @@ foreach ($leases as $l):
         'i',
         [$lid]
     );
+    $nextCycleDue = next_cycle_after(
+        $l['move_in_date'] ?: ($l['rent_due_date'] ?: $l['start_date']),
+        date('Y-m-d')
+    );
     ?>
     <div class="modal fade" id="rentChangeModal<?php echo $lid; ?>" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-lg">
@@ -538,7 +552,7 @@ foreach ($leases as $l):
                             <div class="col-md-6">
                                 <label class="form-label fw-bold">Effective From</label>
                                 <input type="date" name="effective_date" class="form-control"
-                                    value="<?php echo date('Y-m-d'); ?>" min="<?php echo h($l['start_date']); ?>" required>
+                                    value="<?php echo h($nextCycleDue); ?>" min="<?php echo h($nextCycleDue); ?>" required>
                             </div>
                             <div class="col-12">
                                 <label class="form-label">Reason (optional)</label>
