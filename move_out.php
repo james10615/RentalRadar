@@ -98,51 +98,23 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
         redirect('move_out.php');
     }
 
-    // Check property is occupied
-    $prop = db_one(
-        "SELECT id, property_name, unit_name, tenant_id FROM properties WHERE id = ? AND is_occupied = 'occupied'",
-        'i',
-        [$propertyId]
-    );
-    if (!$prop) {
-        flash_reopen('danger', 'That property is not occupied.', $modalId);
-        redirect('move_out.php');
-    }
-
-    // Arrears pre-check before any DB writes
-    $arrearsRow = db_one(
-        "SELECT p.id, p.tenant_id, p.rent_due_date, p.move_in_date,
-                l.id AS lease_id, l.monthly_rent AS base_rent, l.start_date,
-                CONCAT(u.first_name,' ',u.surname) AS tenant_name,
-                p.property_name, p.unit_name
-         FROM properties p
-         JOIN leases l ON l.property_id = p.id AND l.status = 'Active'
-         JOIN users u ON u.id_number = p.tenant_id
-         WHERE p.id = ?",
-        'i',
-        [$propertyId]
-    );
-
-    $arrears = $arrearsRow ? compute_arrears($arrearsRow, date('Y-m-d')) : null;
-    $hasArrears = $arrears && $arrears['owed'] > 0.004;
     $arrearsResolution = mb_substr(clean($_POST['arrears_resolution'] ?? ''), 0, 255, 'UTF-8');
     $arrearsType = clean($_POST['arrears_type'] ?? '');
 
-    if ($hasArrears && !in_array($arrearsType, ['collected', 'written_off'], true)) {
-        flash_reopen('danger', 'Please choose whether the arrears were collected or written off.', $modalId);
-        redirect('move_out.php');
-    }
-    if ($hasArrears && $arrearsResolution === '') {
-        flash_reopen(
-            'danger',
-            'Please note how the arrears of ' . money($arrears['owed']) . ' were resolved.',
-            $modalId
-        );
-        redirect('move_out.php');
-    }
-
     try {
-        db_transaction(function () use ($propertyId, $moveOutDate, $notes, $hasArrears, $arrears, $arrearsResolution, $arrearsType) {
+        $moveOutResult = db_transaction(function () use ($propertyId, $moveOutDate, $notes, $arrearsResolution, $arrearsType) {
+            $prop = db_one(
+                "SELECT id, property_name, unit_name, tenant_id
+                 FROM properties
+                 WHERE id = ? AND is_occupied = 'occupied'
+                 FOR UPDATE",
+                'i',
+                [$propertyId]
+            );
+            if (!$prop) {
+                throw new UserError('That property is not occupied.');
+            }
+
             $activeLease = db_one(
                 "SELECT id FROM leases WHERE property_id = ? AND status = 'Active' ORDER BY id DESC LIMIT 1 FOR UPDATE",
                 'i',
@@ -153,7 +125,47 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
             }
             $leaseId = (int) $activeLease['id'];
 
+            $arrearsRow = db_one(
+                "SELECT p.id, p.tenant_id, p.rent_due_date, p.move_in_date,
+                        l.id AS lease_id, l.monthly_rent AS base_rent, l.start_date,
+                        CONCAT(u.first_name,' ',u.surname) AS tenant_name,
+                        p.property_name, p.unit_name
+                 FROM properties p
+                 JOIN leases l ON l.id = ?
+                 JOIN users u ON u.id_number = p.tenant_id
+                 WHERE p.id = ?",
+                'ii',
+                [$leaseId, $propertyId]
+            );
+
+            $arrears = $arrearsRow ? compute_arrears($arrearsRow, date('Y-m-d')) : null;
+            $hasArrears = $arrears && $arrears['owed'] > 0.004;
+
+            if ($hasArrears && !in_array($arrearsType, ['collected', 'written_off'], true)) {
+                throw new UserError('Please choose whether the arrears were collected or written off.');
+            }
+            if ($hasArrears && $arrearsResolution === '') {
+                throw new UserError('Please note how the arrears of ' . money($arrears['owed']) . ' were resolved.');
+            }
+
             $isWriteOff = $hasArrears && $arrearsType === 'written_off';
+            $isCollected = $hasArrears && $arrearsType === 'collected';
+            $collectedAmount = 0.0;
+
+            if ($isCollected) {
+                $taxRate = defined('DEFAULT_TAX_RATE') ? (float) DEFAULT_TAX_RATE : 0.0;
+                record_payment(
+                    $propertyId,
+                    $arrears['owed'],
+                    $taxRate,
+                    'Cash',
+                    null,
+                    $moveOutDate,
+                    'Arrears collected at move-out: ' . $arrearsResolution
+                );
+                $collectedAmount = (float) $arrears['owed'];
+            }
+
             $arrearsNote = $hasArrears
                 ? ' | Arrears at move-out: ' . money($arrears['owed'])
                 . ' — ' . ($isWriteOff ? 'Written off: ' : 'Collected: ') . $arrearsResolution
@@ -221,15 +233,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
                 'i',
                 [$propertyId]
             );
+            return ['prop' => $prop, 'collected_amount' => $collectedAmount];
         });
+        $prop = $moveOutResult['prop'];
+        $collectedAmount = $moveOutResult['collected_amount'];
 
         log_activity('move_out', 'Property ' . $propertyId . ', moved out ' . $moveOutDate);
+
+        if ($collectedAmount > 0.004) {
+            notify_tenant(
+                $prop['tenant_id'],
+                'payment_approved',
+                'An arrears payment of ' . money($collectedAmount) . ' was recorded on your account at move-out.',
+                'tenant_payments.php'
+            );
+        }
 
         $depositRow = db_one(
             "SELECT id, amount_paid FROM deposits WHERE lease_id = (SELECT id FROM leases WHERE property_id = ? AND status = 'Ended' ORDER BY id DESC LIMIT 1) AND status = 'Awaiting Refund'",
             'i',
             [$propertyId]
         );
+
+        $collectedNote = $collectedAmount > 0.004
+            ? ' Arrears of ' . money($collectedAmount) . ' were recorded as a payment.'
+            : '';
 
         if ($depositRow && (float) $depositRow['amount_paid'] > 0.004) {
             notify_tenant(
@@ -239,9 +267,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
                 'tenant_deposit.php'
             );
 
-            flash('warning', 'Move-out recorded. A deposit of ' . money($depositRow['amount_paid']) . ' is awaiting refund - <a href="deposits.php?highlight=' . (int) $depositRow['id'] . '" class="alert-link">process it in Deposits</a>.', 'general', true, true);
+            flash('warning', 'Move-out recorded.' . $collectedNote . ' A deposit of ' . money($depositRow['amount_paid']) . ' is awaiting refund - <a href="deposits.php?highlight=' . (int) $depositRow['id'] . '" class="alert-link">process it in Deposits</a>.', 'general', true, true);
         } else {
-            flash('success', 'Move-out recorded. The property is now available.');
+            flash('success', 'Move-out recorded.' . $collectedNote . ' The property is now available.');
         }
     } catch (Throwable $e) {
         if ($e instanceof UserError) {

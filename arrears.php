@@ -3,7 +3,6 @@ require_once 'helpers.php';
 require_admin();
 
 $today = date('Y-m-d');
-
 $rentals = fetch_active_rentals();
 $arrearsList = [];
 
@@ -15,7 +14,6 @@ foreach ($rentals as $r) {
     }
 }
 
-// --- Sort ---
 $sort = $_GET['sort'] ?? 'owed';
 if (!in_array($sort, ['owed', 'days'], true)) {
     $sort = 'owed';
@@ -27,7 +25,6 @@ usort($arrearsList, function ($x, $y) use ($sort) {
     return $y['arrears']['owed'] <=> $x['arrears']['owed'];
 });
 
-// --- KPIs ---
 $totalOwed = (float) array_sum(array_map(fn($r) => $r['arrears']['owed'], $arrearsList));
 $tenantCount = count($arrearsList);
 $avgDays = $tenantCount > 0
@@ -80,6 +77,7 @@ ob_start(); ?>
     class="btn tax-header-control tax-header-btn-primary no-print">
     <i class="fas fa-download"></i><span>Export CSV</span>
 </a>
+
 <?php
 $headerActions = ob_get_clean();
 $printCss = '<style>
@@ -107,8 +105,6 @@ page_header('Arrears', $printCss, [
 ?>
 
 <div class="container-fluid px-0">
-
-    <!-- Bento KPI Strip -->
     <div class="row g-3 g-xl-4 mb-4">
         <div class="col-6 col-xl-3">
             <div class="bento-kpi h-100">
@@ -243,7 +239,6 @@ page_header('Arrears', $printCss, [
             </div>
 
             <div class="active-filter-bar d-none no-print" id="arrearsActiveFilterBar"></div>
-
             <div class="table-responsive" id="arrearsTableWrap">
                 <table class="table table-hover mb-0" id="arrearsTable">
                     <thead>

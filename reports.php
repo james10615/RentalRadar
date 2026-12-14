@@ -148,9 +148,11 @@ if ($selected_tenant !== '') {
     $t_info = db_one("SELECT * FROM users WHERE id_number = ? AND role = 'tenant'", 's', [$selected_tenant]);
     if ($t_info) {
         $current_tenancy = db_one(
-            "SELECT p.property_name, p.unit_name, l.monthly_rent, l.start_date
+            "SELECT COALESCE(p.property_name, 'Deleted Property') AS property_name,
+                    COALESCE(p.unit_name, '—') AS unit_name,
+                    l.monthly_rent, l.start_date
              FROM leases l
-             JOIN properties p ON l.property_id = p.id
+             LEFT JOIN properties p ON l.property_id = p.id
              WHERE l.tenant_id = ? AND l.status = 'Active'
              LIMIT 1",
             's',
@@ -160,14 +162,15 @@ if ($selected_tenant !== '') {
         $leaseHistory = db_all(
             "SELECT l.id AS lease_id, l.start_date, l.end_date, l.move_out_date, l.move_out_at,
                     l.monthly_rent, l.status, l.notes,
-                    p.property_name, p.unit_name,
+                    COALESCE(p.property_name, 'Deleted Property') AS property_name,
+                    COALESCE(p.unit_name, '—') AS unit_name,
                     d.status AS deposit_status, d.amount_paid AS deposit_paid,
                     d.deductions AS deposit_deductions, d.refund_amount AS deposit_refund_amount,
                     (SELECT COALESCE(SUM(p2.amount_paid), 0)
                      FROM payments p2 JOIN receipts r2 ON p2.receipt_id = r2.id
                      WHERE p2.lease_id = l.id AND r2.received_by IS NOT NULL) AS total_paid
              FROM leases l
-             JOIN properties p ON p.id = l.property_id
+             LEFT JOIN properties p ON p.id = l.property_id
              LEFT JOIN deposits d ON d.lease_id = l.id
              WHERE l.tenant_id = ?
              ORDER BY l.start_date DESC, l.id DESC",
@@ -178,10 +181,11 @@ if ($selected_tenant !== '') {
         $payments = db_all(
             "SELECT r.id AS receipt_id, r.payment_date, r.payment_method, r.reference_code,
                     p.amount_paid, p.tax_amount, p.payment_due_date,
-                    pr.property_name, pr.unit_name
+                    COALESCE(pr.property_name, 'Deleted Property') AS property_name,
+                    COALESCE(pr.unit_name, '—') AS unit_name
              FROM payments p
              JOIN receipts r ON p.receipt_id = r.id
-             JOIN properties pr ON p.property_id = pr.id
+             LEFT JOIN properties pr ON p.property_id = pr.id
              WHERE p.tenant_id = ? AND r.received_by IS NOT NULL
              ORDER BY r.payment_date DESC, p.id DESC",
             's',

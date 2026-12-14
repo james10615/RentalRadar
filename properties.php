@@ -86,9 +86,9 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['delete_property_id']))
     } elseif ($prop['is_occupied'] === 'occupied') {
         flash('danger', 'Cannot remove an occupied property. End the tenancy first.');
     } else {
-        $activeLeases = (int) db_value("SELECT COUNT(*) FROM leases WHERE property_id = ? AND status = 'Active'", 'i', [$delete_id]);
-        if ($activeLeases > 0) {
-            flash('danger', 'Cannot remove: this property still has an active lease.');
+        $leaseCount = (int) db_value("SELECT COUNT(*) FROM leases WHERE property_id = ?", 'i', [$delete_id]);
+        if ($leaseCount > 0) {
+            flash('danger', 'Cannot remove: this property has lease history (deposits, payments, or maintenance records).');
         } else {
             db_exec("DELETE FROM properties WHERE id = ?", 'i', [$delete_id]);
             flash('success', $prop['property_name'] . ' - ' . $prop['unit_name'] . ' removed.');
@@ -119,7 +119,8 @@ $whereClause = implode(" AND ", $where);
 
 $properties = db_all(
     "SELECT p.*, CONCAT(u.first_name, ' ', u.surname) AS tenant_name,
-            l.id AS active_lease_id
+            l.id AS active_lease_id,
+            (SELECT COUNT(*) FROM leases lh WHERE lh.property_id = p.id) AS lease_count
      FROM properties p
      LEFT JOIN users u ON p.tenant_id = u.id_number
      LEFT JOIN leases l ON l.property_id = p.id AND l.status = 'Active'
@@ -281,31 +282,29 @@ page_header('Property Portfolio', '', [
                                 <td class="text-end">
                                     <div class="d-flex justify-content-end align-items-center gap-1">
                                         <span data-bs-toggle="tooltip" data-bs-placement="top" title="Edit">
-                                            <button type="button" class="btn-icon" data-bs-toggle="modal"
+                                            <button type="button" class="btn-icon btn-icon-warning" data-bs-toggle="modal"
                                                 data-bs-target="#editPropertyModal<?php echo (int) $p['id']; ?>"
                                                 aria-label="Edit">
                                                 <i class="fas fa-pen"></i>
                                             </button>
                                         </span>
-                                        <?php if ($occupied): ?>
+                                        <?php if ($occupied || (int) $p['lease_count'] > 0): ?>
+                                            <?php $deleteBlockMsg = $occupied ? 'Cannot delete occupied units' : 'Cannot delete units with lease history'; ?>
                                             <span data-bs-toggle="tooltip" data-bs-placement="top"
-                                                title="Cannot delete occupied units">
+                                                title="<?php echo $deleteBlockMsg; ?>">
                                                 <span class="btn-icon disabled" aria-disabled="true"
-                                                    aria-label="Cannot delete occupied units">
-                                                    <i class="fas fa-trash-alt"></i>
+                                                    aria-label="<?php echo $deleteBlockMsg; ?>">
+                                                    <i class="far fa-trash-alt"></i>
                                                 </span>
                                             </span>
                                         <?php else: ?>
-                                            <form action="properties.php" method="POST" class="d-inline">
-                                                <?php echo csrf_field(); ?>
-                                                <input type="hidden" name="delete_property_id"
-                                                    value="<?php echo (int) $p['id']; ?>">
-                                                <button type="submit" class="btn-icon btn-icon-danger" data-bs-toggle="tooltip"
-                                                    data-bs-placement="top" title="Delete" aria-label="Delete"
-                                                    onclick="return confirm('Are you sure you want to delete this unit?');">
-                                                    <i class="fas fa-trash-alt"></i>
+                                            <span data-bs-toggle="tooltip" data-bs-placement="top" title="Delete">
+                                                <button type="button" class="btn-icon btn-icon-danger" data-bs-toggle="modal"
+                                                    data-bs-target="#deletePropertyModal<?php echo (int) $p['id']; ?>"
+                                                    aria-label="Delete">
+                                                    <i class="far fa-trash-alt"></i>
                                                 </button>
-                                            </form>
+                                            </span>
                                         <?php endif; ?>
                                     </div>
                                 </td>
@@ -460,6 +459,60 @@ page_header('Property Portfolio', '', [
                 </div>
             </div>
         </div>
+        <?php if (!$occupied && (int) $p['lease_count'] === 0): ?>
+            <div class="modal fade" id="deletePropertyModal<?php echo (int) $p['id']; ?>" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content moveout-modal">
+                        <div class="moveout-modal-hero border-bottom">
+                            <div class="moveout-hero-icon tone-danger">
+                                <i class="fas fa-building-circle-xmark"></i>
+                            </div>
+                            <div class="flex-grow-1 min-w-0">
+                                <div class="moveout-hero-eyebrow">Property</div>
+                                <h5 class="modal-title fw-bold mb-0">Delete Property</h5>
+                            </div>
+                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+
+                        <div class="modal-body p-4">
+                            <div class="moveout-summary-card mb-3">
+                                <div class="moveout-summary-grid">
+                                    <div>
+                                        <span class="moveout-meta-label">Property</span>
+                                        <span class="moveout-meta-val">
+                                            <?php echo h($p['property_name']); ?>
+                                        </span>
+                                    </div>
+                                    <div>
+                                        <span class="moveout-meta-label">Unit</span>
+                                        <span class="moveout-meta-val">
+                                            <?php echo h($p['unit_name']); ?>
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="moveout-info-strip">
+                                <i class="fas fa-triangle-exclamation"></i>
+                                <span>This unit will be permanently removed. This action cannot be undone.</span>
+                            </div>
+                        </div>
+
+                        <form action="properties.php" method="POST">
+                            <?php echo csrf_field(); ?>
+                            <input type="hidden" name="delete_property_id" value="<?php echo (int) $p['id']; ?>">
+                            <div class="modal-footer border-top bg-light px-4 py-3 d-flex justify-content-end gap-2">
+                                <button type="button" class="btn btn-light rounded-pill px-4"
+                                    data-bs-dismiss="modal">Cancel</button>
+                                <button type="submit" class="btn btn-danger rounded-pill px-4 fw-semibold">
+                                    <i class="fas fa-trash-alt me-2"></i>Confirm Delete
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        <?php endif; ?>
     <?php endforeach; ?>
 
     <div class="modal fade" id="addPropertyModal" tabindex="-1" aria-hidden="true">

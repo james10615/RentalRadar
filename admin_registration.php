@@ -13,11 +13,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!$adminExists) {
         $configuredToken = defined('ADMIN_SETUP_TOKEN') ? (string) ADMIN_SETUP_TOKEN : '';
-        if ($configuredToken === '') {
-            flash('danger', 'Admin bootstrap is disabled. Set ADMIN_SETUP_TOKEN in config.php to create the first admin.');
+        if ($configuredToken === '' || $configuredToken === 'replace-with-a-long-random-secret-token') {
+            flash('danger', 'Admin bootstrap is disabled. Set a unique random ADMIN_SETUP_TOKEN in config.php to create the first admin.');
             redirect('admin_registration.php');
         }
 
+        cleanup_login_attempts();
         $ip = $_SERVER['REMOTE_ADDR'] ?? 'cli';
         $since = date('Y-m-d H:i:s', time() - LOGIN_LOCK_MINUTES * 60);
         $recentReg = (int) db_value(
@@ -49,8 +50,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $confirm = $_POST['confirm_password'] ?? '';
     $email = $old['email'] === '' ? null : $old['email'];
 
-    if (strlen($old['id_number']) === 0 || strlen($old['id_number']) > 8) {
-        flash('danger', 'ID number is required and can be at most 8 characters.');
+    if (!preg_match('/^\d{8}$/', $old['id_number'])) {
+        flash('danger', 'ID number must be exactly 8 digits.');
     } elseif (!$old['first_name'] || !$old['surname'] || !$old['phone_no']) {
         flash('danger', 'First name, surname and phone number are required.');
     } elseif ($email !== null && !validate_input($email, 'email')) {
@@ -105,7 +106,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $form = function () use ($old, $adminExists) { ?>
     <form method="POST" action="admin_registration.php">
         <?php echo csrf_field(); ?>
-
         <div class="reg-section-label"><i class="fas fa-id-card"></i> Identity</div>
         <div class="row g-2 mb-1">
             <div class="col-md-6">
@@ -113,7 +113,8 @@ $form = function () use ($old, $adminExists) { ?>
                 <div class="input-group">
                     <span class="input-group-text bg-white border-end-0"><i class="fas fa-hashtag text-muted"></i></span>
                     <input type="text" name="id_number" class="form-control border-start-0 ps-0" id="id_number"
-                        maxlength="8" value="<?php echo h($old['id_number']); ?>" placeholder="e.g. 12345678" required>
+                        maxlength="8" minlength="8" pattern="\d{8}" value="<?php echo h($old['id_number']); ?>"
+                        placeholder="e.g. 12345678" required>
                 </div>
             </div>
             <div class="col-md-6">
@@ -199,7 +200,6 @@ $form = function () use ($old, $adminExists) { ?>
     </form>
 <?php };
 
-
 if ($adminExists) {
     page_header('Register New Admin');
     ?>
@@ -215,7 +215,6 @@ if ($adminExists) {
             </div>
         </div>
     </div>
-
 
     <?php
     page_footer();

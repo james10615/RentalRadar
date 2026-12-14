@@ -58,7 +58,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['rent_out_property']))
             $wasInactive = ((int) db_value("SELECT is_active = 0 FROM users WHERE id_number = ?", 's', [$tenantId])) === 1;
             db_exec("UPDATE users SET is_active = 1 WHERE id_number = ? AND role = 'tenant'", 's', [$tenantId]);
             if ($wasInactive) {
-                // Password is intentionally left untouched — tenant keeps signing in with their existing password.
                 db_exec("DELETE FROM login_attempts WHERE id_number = ?", 's', [$tenantId]);
             }
 
@@ -180,10 +179,7 @@ page_header('Rent Out Property');
             <?php echo csrf_field(); ?>
 
             <div class="row g-4 align-items-start">
-                <!-- Left Workspace: Form Steps -->
                 <div class="col-12 col-xl-8">
-
-                    <!-- Step 1: Core Lease Details -->
                     <div class="bento-panel mb-4">
                         <div class="bento-panel-head border-bottom pb-3 mb-3">
                             <div class="d-flex align-items-center gap-2">
@@ -297,7 +293,6 @@ page_header('Rent Out Property');
                         </div>
                     </div>
 
-                    <!-- Step 2: Move-In Payments -->
                     <div class="row g-4">
                         <div class="col-md-6">
                             <div class="bento-panel h-100 payment-card-toggle" id="rentCard">
@@ -400,7 +395,6 @@ page_header('Rent Out Property');
                     </div>
                 </div>
 
-                <!-- Right Sidebar: Live Lease Summary -->
                 <div class="col-12 col-xl-4">
                     <div class="bento-panel lease-summary-card">
                         <div class="bento-panel-head border-bottom pb-3 mb-3">

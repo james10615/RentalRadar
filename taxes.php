@@ -25,17 +25,17 @@ $months = db_all(
 );
 
 $byProperty = db_all(
-    "SELECT pr.id AS property_id,
-            pr.property_name,
-            pr.unit_name,
+    "SELECT COALESCE(pr.id, 0) AS property_id,
+            COALESCE(pr.property_name, 'Deleted Property') AS property_name,
+            COALESCE(pr.unit_name, '—') AS unit_name,
             COUNT(*) AS payment_count,
             SUM(p.amount_paid) AS collected,
             SUM(p.tax_amount) AS tax
      FROM payments p
      JOIN receipts r ON p.receipt_id = r.id
-     JOIN properties pr ON pr.id = p.property_id
+     LEFT JOIN properties pr ON pr.id = p.property_id
      WHERE r.received_by IS NOT NULL AND YEAR(p.payment_date) = ?
-     GROUP BY pr.id, pr.property_name, pr.unit_name
+     GROUP BY COALESCE(pr.id, 0), COALESCE(pr.property_name, 'Deleted Property'), COALESCE(pr.unit_name, '—')
      ORDER BY tax DESC, collected DESC",
     'i',
     [$year]
@@ -52,8 +52,8 @@ $yearReceipts = db_all(
             r.payment_method,
             r.reference_code,
             CONCAT(u.first_name, ' ', u.surname) AS tenant_name,
-            pr.property_name,
-            pr.unit_name
+            COALESCE(pr.property_name, 'Deleted Property') AS property_name,
+            COALESCE(pr.unit_name, '—') AS unit_name
      FROM payments p
      JOIN receipts r ON p.receipt_id = r.id
      LEFT JOIN users u ON p.tenant_id = u.id_number

@@ -29,12 +29,10 @@ $prevMonthlyRent = 0.0;
 $totalTaxes = 0.0;
 $monthlyTaxes = 0.0;
 $prevMonthlyTaxes = 0.0;
-
 $properties = [];
 $recentPayments = [];
 $monthlySeries = [];
 $dashboardErrors = [];
-
 $pendingCount = 0;
 $pendingDepositReqCount = 0;
 $pendingMoveOutNoticeCount = 0;
@@ -173,7 +171,6 @@ try {
     $dashboardErrors[] = 'Recent payments could not be loaded.';
 }
 
-// Derived metrics for modern KPIs
 $vacantProperties = max(0, $totalProperties - $occupiedProperties);
 $occupancyRate = $totalProperties > 0 ? round(($occupiedProperties / $totalProperties) * 100, 1) : 0.0;
 $collectionRate = $expectedMonthlyRent > 0 ? min(100, round(($monthlyRent / $expectedMonthlyRent) * 100, 1)) : 0.0;
@@ -185,9 +182,9 @@ $calcDelta = static function (float $curr, float $prev): ?float {
     }
     return round((($curr - $prev) / $prev) * 100, 1);
 };
+
 $rentDelta = $calcDelta($monthlyRent, $prevMonthlyRent);
 $taxDelta = $calcDelta($monthlyTaxes, $prevMonthlyTaxes);
-
 $initialsOf = static function (string $name): string {
     $parts = preg_split('/\s+/', trim($name));
     $first = strtoupper(substr($parts[0] ?? 'U', 0, 1));
@@ -195,7 +192,6 @@ $initialsOf = static function (string $name): string {
     return $first . $second;
 };
 
-// Consolidated Action Center items
 $actionItems = [];
 if ($openMaintCount > 0 && $openMaintRow) {
     $actionItems[] = [
@@ -600,7 +596,6 @@ $vacCount = (int) $vacantProperties;
 
 $extraJs = <<<JS
 document.addEventListener('DOMContentLoaded', function () {
-    // Property filter chips
     var chipWrap = document.getElementById('dashPropFilter');
     if (chipWrap) {
         var rows = document.querySelectorAll('#dashPropTable tbody tr');
@@ -617,7 +612,6 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     if (typeof Chart === 'undefined') return;
-
     var trendEl = document.getElementById('revenueTrendChart');
     if (trendEl) {
         new Chart(trendEl, {
@@ -675,6 +669,15 @@ document.addEventListener('DOMContentLoaded', function () {
                 plugins: { legend: { display: false } }
             }
         });
+    }
+    var clearBar = document.querySelector('.action-center-bar.is-clear');
+    if (clearBar) {
+        setTimeout(function () {
+            clearBar.classList.add('is-dismissed');
+            setTimeout(function () {
+                clearBar.remove();
+            }, 450);
+        }, 3500);
     }
 });
 JS;

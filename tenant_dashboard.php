@@ -9,7 +9,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['make_payment'])) {
     csrf_verify();
     $propertyId = (int) ($_POST['property_id'] ?? 0);
     $amount = (float) ($_POST['payment_amount'] ?? 0);
-    $taxRate = (float) ($_POST['tax_rate'] ?? DEFAULT_TAX_RATE);
+    $taxRate = (float) DEFAULT_TAX_RATE;
     $method = (string) ($_POST['payment_method'] ?? 'Cash');
     $reference = (string) ($_POST['reference_code'] ?? '');
     $paymentDate = trim((string) ($_POST['payment_date'] ?? ''));
@@ -220,11 +220,15 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
         <?php if (!empty($endedLease)):
             $depStatus = $endedLease['deposit_status'] ?? '';
             $deductions = (float) ($endedLease['deductions'] ?? 0);
+            $depositPaid = (float) ($endedLease['amount_paid'] ?? 0);
+            $noDepositPaid = $depositPaid <= 0.004 && $depStatus !== 'Refunded';
+            $heroTone = $noDepositPaid ? 'tone-primary' : ($depStatus === 'Refunded' ? 'tone-success' : 'tone-warning');
+            $heroIcon = $noDepositPaid ? 'fa-circle-info' : ($depStatus === 'Refunded' ? 'fa-hand-holding-usd' : 'fa-door-open');
             ?>
             <div class="bento-panel p-4">
                 <div class="d-flex align-items-start gap-3 flex-wrap">
-                    <span class="moveout-hero-icon <?php echo $depStatus === 'Refunded' ? 'tone-success' : 'tone-warning'; ?>">
-                        <i class="fas <?php echo $depStatus === 'Refunded' ? 'fa-hand-holding-usd' : 'fa-door-open'; ?>"></i>
+                    <span class="moveout-hero-icon <?php echo $heroTone; ?>">
+                        <i class="fas <?php echo $heroIcon; ?>"></i>
                     </span>
                     <div class="flex-grow-1 min-w-0">
                         <div class="moveout-hero-eyebrow">Tenancy Ended</div>
@@ -267,6 +271,17 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
                                         <strong>Deduction Reason:</strong> <?php echo h($endedLease['deduction_reason']); ?>
                                     </div>
                                 <?php endif; ?>
+                            </div>
+                        <?php elseif ($noDepositPaid): ?>
+                            <div class="alert alert-info border-0 rounded-4 mb-3">
+                                <div class="fw-bold mb-1">
+                                    <i class="fas fa-info-circle me-2"></i>
+                                    No Deposit Was Paid
+                                </div>
+                                <div class="small">
+                                    No security deposit was paid for this tenancy, so there is nothing to refund and no further
+                                    action is needed.
+                                </div>
                             </div>
                         <?php endif; ?>
 
@@ -623,7 +638,6 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
                                 <textarea name="remarks" class="form-control" rows="2"
                                     placeholder="Note for the landlord..."></textarea>
                             </div>
-                            <input type="hidden" name="tax_rate" value="<?php echo h(DEFAULT_TAX_RATE); ?>">
                         </div>
                         <div class="modal-footer border-0 pt-0">
                             <button type="button" class="btn btn-light rounded-pill px-4"
@@ -649,5 +663,6 @@ if ($scrollTargetId !== '') {
     $pageJs .= " var hl = document.getElementById('" . $scrollTargetId . "'); if (hl) { hl.scrollIntoView({behavior: 'smooth', block: 'center'}); }";
 }
 
+$pageJs .= " var clearBar = document.querySelector('.action-center-bar.is-clear'); if (clearBar) { setTimeout(function () { clearBar.classList.add('is-dismissed'); setTimeout(function () { clearBar.remove(); }, 450); }, 3500); }";
 page_footer($pageJs);
 ?>

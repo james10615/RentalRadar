@@ -1,6 +1,57 @@
 <?php
 require_once __DIR__ . '/config.php';
 date_default_timezone_set(APP_TIMEZONE);
+$isDebug = defined('APP_DEBUG') && APP_DEBUG === true;
+error_reporting(E_ALL);
+ini_set('display_errors', $isDebug ? '1' : '0');
+ini_set('display_startup_errors', $isDebug ? '1' : '0');
+ini_set('log_errors', '1');
+
+$renderServerError = static function (string $logMessage, string $debugDetail = '') use ($isDebug): void {
+    error_log($logMessage);
+
+    if (PHP_SAPI === 'cli') {
+        fwrite(STDERR, $isDebug && $debugDetail !== '' ? $debugDetail . PHP_EOL : "Internal server error.\n");
+        exit(1);
+    }
+
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+
+    if (!headers_sent()) {
+        http_response_code(500);
+        header('Content-Type: text/html; charset=UTF-8');
+    }
+
+    $body = $isDebug && $debugDetail !== ''
+        ? '<pre style="white-space:pre-wrap;background:#f8f9fa;padding:1rem;border-radius:6px;">'
+        . htmlspecialchars($debugDetail, ENT_QUOTES, 'UTF-8') . '</pre>'
+        : '<p>Something went wrong on our end. Please try again later.</p>';
+
+    echo '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        . '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        . '<title>500 - Server Error</title>'
+        . '<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:640px;margin:4rem auto;padding:0 1rem;color:#212529;}'
+        . 'h1{font-size:1.5rem;margin-bottom:.5rem;}</style></head>'
+        . '<body><h1>500 — Server Error</h1>' . $body . '</body></html>';
+    exit(1);
+};
+
+set_exception_handler(static function (Throwable $e) use ($renderServerError): void {
+    $detail = get_class($e) . ': ' . $e->getMessage()
+        . ' in ' . $e->getFile() . ':' . $e->getLine()
+        . "\n" . $e->getTraceAsString();
+    $renderServerError('RentalRadar uncaught ' . $detail, $detail);
+});
+
+register_shutdown_function(static function () use ($renderServerError): void {
+    $err = error_get_last();
+    if ($err && in_array($err['type'], [E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR], true)) {
+        $detail = $err['message'] . ' in ' . $err['file'] . ':' . $err['line'];
+        $renderServerError('RentalRadar fatal error: ' . $detail, $detail);
+    }
+});
 
 if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
     $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
@@ -18,26 +69,20 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
     ]);
     session_start();
 
-    if (!isset($_SESSION['user_ip'])) {
-        $_SESSION['user_ip'] = $_SERVER['REMOTE_ADDR'];
-        $_SESSION['user_agent'] = $_SERVER['HTTP_USER_AGENT'];
-    } else {
-        if (
-            $_SESSION['user_ip'] !== $_SERVER['REMOTE_ADDR'] ||
-            $_SESSION['user_agent'] !== $_SERVER['HTTP_USER_AGENT']
-        ) {
-            session_unset();
-            session_destroy();
-            session_start();
-            flash('danger', 'Session security violation. Please log in again.');
-            redirect('login.php');
-        }
+    $ua = (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
+    if (!isset($_SESSION['user_agent'])) {
+        $_SESSION['user_agent'] = $ua;
+    } elseif (!hash_equals((string) $_SESSION['user_agent'], $ua)) {
+        session_unset();
+        session_destroy();
+        session_start();
+        flash('danger', 'Your session expired. Please log in again.');
+        redirect('login.php');
     }
 }
 
 require_once __DIR__ . '/db_connect.php';
 require_once __DIR__ . '/finance.php';
-
 function h($v)
 {
     return htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
@@ -505,8 +550,33 @@ function require_tenant()
     }
 }
 
+function cleanup_login_attempts()
+{
+    try {
+        $lastRun = db_value("SELECT setting_value FROM app_settings WHERE setting_key = 'login_attempts_cleanup_last_run'");
+        if ($lastRun !== null && strtotime($lastRun) > strtotime('-1 day')) {
+            return;
+        }
+        db_exec(
+            "DELETE FROM login_attempts WHERE attempted_at < ?",
+            's',
+            [date('Y-m-d H:i:s', time() - 86400)]
+        );
+        $now = date('Y-m-d H:i:s');
+        db_exec(
+            "INSERT INTO app_settings (setting_key, setting_value) VALUES ('login_attempts_cleanup_last_run', ?)
+             ON DUPLICATE KEY UPDATE setting_value = ?",
+            'ss',
+            [$now, $now]
+        );
+    } catch (Throwable $e) {
+        error_log('RentalRadar cleanup_login_attempts failed: ' . $e->getMessage());
+    }
+}
+
 function too_many_attempts($ip, $idNumber)
 {
+    cleanup_login_attempts();
     $since = date('Y-m-d H:i:s', time() - LOGIN_LOCK_MINUTES * 60);
     $byIp = (int) db_value("SELECT COUNT(*) FROM login_attempts WHERE ip = ? AND attempted_at >= ?", 'ss', [$ip, $since]);
     $byId = (int) db_value("SELECT COUNT(*) FROM login_attempts WHERE id_number = ? AND attempted_at >= ?", 'ss', [$idNumber, $since]);
@@ -590,12 +660,13 @@ function cleanup_old_notifications()
         $lastRun = db_value("SELECT setting_value FROM app_settings WHERE setting_key = 'notif_cleanup_last_run'");
 
         if ($lastRun !== null && (strtotime($lastRun) > strtotime('-1 day'))) {
-            return; // already ran within the last 24 hours
+            return;
         }
 
         db_exec(
             "DELETE FROM tenant_notifications WHERE is_read = 1 AND created_at < DATE_SUB(NOW(), INTERVAL 90 DAY)"
         );
+        cleanup_login_attempts();
 
         db_exec(
             "INSERT INTO app_settings (setting_key, setting_value) VALUES ('notif_cleanup_last_run', ?)
@@ -749,7 +820,7 @@ function auth_header($title, $width = 420, $inlineFlash = false, $icon = null)
         . '<link rel="stylesheet" href="assets/css/style.css">'
         . '<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">'
         . '<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">'
-        . '</head><body>'; // No nav_bar here!
+        . '</head><body>';
 
     echo '<div class="auth-card" style="max-width:' . (int) $width . 'px;">';
     echo '<div class="text-center mb-2">';
@@ -784,14 +855,26 @@ function payment_years()
     return $years;
 }
 
+function csv_safe_cell($value)
+{
+    if ($value === null || is_int($value) || is_float($value)) {
+        return $value;
+    }
+    $str = (string) $value;
+    if ($str !== '' && !preg_match('/^-\d+(?:\.\d+)?$/', $str) && preg_match('/^([\t\r]| *[=+\-@])/', $str)) {
+        return "'" . $str;
+    }
+    return $str;
+}
+
 function export_csv($filename, $headers, $rows)
 {
     header('Content-Type: text/csv; charset=utf-8');
     header('Content-Disposition: attachment; filename="' . $filename . '"');
     $out = fopen('php://output', 'w');
-    fputcsv($out, $headers);
+    fputcsv($out, array_map('csv_safe_cell', $headers));
     foreach ($rows as $row) {
-        fputcsv($out, $row);
+        fputcsv($out, array_map('csv_safe_cell', $row));
     }
     fclose($out);
     exit();

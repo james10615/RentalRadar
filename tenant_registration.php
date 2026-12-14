@@ -21,7 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register_tenant'])) {
     $l_name = ucwords(strtolower($l_name));
     $emailOrNull = $email === '' ? null : $email;
 
-    if (!validate_input($id_num, 'string') || strlen($id_num) !== 8) {
+    if (!preg_match('/^\d{8}$/', $id_num)) {
         flash_reopen('danger', 'ID number must be exactly 8 digits.', 'registerTenantModal');
     } elseif (!$f_name || !$s_name || !$phone) {
         flash_reopen('danger', 'First name, surname and phone number are required.', 'registerTenantModal');
@@ -47,7 +47,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['register_tenant'])) {
             flash('success', 'Tenant registered successfully.');
             redirect('tenant_registration.php');
         } catch (Throwable $e) {
-            // Logs the real error and shows one toast; keep the modal open so nothing typed is lost.
             flash_exception($e, 'Could not register tenant: ');
             $_SESSION['reopen_modal'] = 'registerTenantModal';
         }
@@ -190,11 +189,17 @@ page_header('Tenant Directory', '', [
     $unassignedCount = 0;
     $assignedCount = 0;
     $noEmailCount = 0;
+    $movedOutCount = 0;
     foreach ($tenants as $t) {
-        if ((int) $t['homes'] === 0) {
+        $homes = (int) $t['homes'];
+        $pastLeases = (int) ($t['past_lease_count'] ?? 0);
+        if ($homes === 0) {
             $unassignedCount++;
         } else {
             $assignedCount++;
+        }
+        if ($homes === 0 && $pastLeases > 0) {
+            $movedOutCount++;
         }
         if (trim((string) $t['email']) === '') {
             $noEmailCount++;
@@ -251,6 +256,11 @@ page_header('Tenant Directory', '', [
                                 <?php echo $assignedCount; ?>
                             </span>
                         </button>
+                        <button type="button" class="filter-chip" data-chip="moved-out">
+                            Moved Out <span class="filter-chip-count">
+                                <?php echo $movedOutCount; ?>
+                            </span>
+                        </button>
                         <button type="button" class="filter-chip" data-chip="no-email">
                             Missing Email <span class="filter-chip-count">
                                 <?php echo $noEmailCount; ?>
@@ -304,7 +314,8 @@ page_header('Tenant Directory', '', [
                             <tr class="align-middle tenant-row" data-id="<?php echo h($t['id_number']); ?>"
                                 data-name="<?php echo h($fullName); ?>" data-phone="<?php echo h($t['phone_no']); ?>"
                                 data-email="<?php echo h($t['email'] ?? ''); ?>" data-homes="<?php echo $homes; ?>"
-                                data-no-email="<?php echo $hasEmail ? '0' : '1'; ?>">
+                                data-no-email="<?php echo $hasEmail ? '0' : '1'; ?>"
+                                data-moved-out="<?php echo ($homes === 0 && $pastLeases > 0) ? '1' : '0'; ?>">
                                 <td class="fw-semibold" data-hl="id">
                                     <?php echo h($t['id_number']); ?>
                                 </td>
@@ -335,16 +346,13 @@ page_header('Tenant Directory', '', [
                                 <td class="text-end">
                                     <div class="d-flex justify-content-end align-items-center gap-1">
                                         <?php if ($tab === 'inactive'): ?>
-                                            <form action="tenant_registration.php" method="POST" class="d-inline">
-                                                <?php echo csrf_field(); ?>
-                                                <input type="hidden" name="id_number" value="<?php echo h($t['id_number']); ?>">
-                                                <button type="submit" name="activate_tenant" class="btn-icon btn-icon-success"
-                                                    data-bs-toggle="tooltip" data-bs-placement="top" title="Activate"
-                                                    aria-label="Activate"
-                                                    onclick="return confirm('Reactivate this tenant? They will be able to log in again.');">
+                                            <span data-bs-toggle="tooltip" data-bs-placement="top" title="Activate">
+                                                <button type="button" class="btn-icon btn-icon-success" data-bs-toggle="modal"
+                                                    data-bs-target="#activateTenantModal<?php echo h($t['id_number']); ?>"
+                                                    aria-label="Activate">
                                                     <i class="fas fa-user-check"></i>
                                                 </button>
-                                            </form>
+                                            </span>
                                         <?php else: ?>
                                             <?php if ($homes === 0): ?>
                                                 <a href="rent_out.php?tenant_id=<?php echo urlencode($t['id_number']); ?>"
@@ -361,31 +369,29 @@ page_header('Tenant Directory', '', [
                                                 </span>
                                             <?php endif; ?>
                                             <a href="reports.php?tab=tenant&tenant_id=<?php echo urlencode($t['id_number']); ?>"
-                                                class="btn-icon" data-bs-toggle="tooltip" data-bs-placement="top"
+                                                class="btn-icon btn-icon-purple" data-bs-toggle="tooltip" data-bs-placement="top"
                                                 title="View History" aria-label="View History">
                                                 <i class="fas fa-clock-rotate-left"></i>
                                             </a>
                                             <a href="activity_log.php?user_id=<?php echo urlencode($t['id_number']); ?>"
-                                                class="btn-icon" data-bs-toggle="tooltip" data-bs-placement="top"
+                                                class="btn-icon btn-icon-info" data-bs-toggle="tooltip" data-bs-placement="top"
                                                 title="Activity Log" aria-label="Activity Log">
                                                 <i class="fas fa-clipboard-list"></i>
                                             </a>
                                             <span data-bs-toggle="tooltip" data-bs-placement="top" title="Edit">
-                                                <button type="button" class="btn-icon" data-bs-toggle="modal"
+                                                <button type="button" class="btn-icon btn-icon-warning" data-bs-toggle="modal"
                                                     data-bs-target="#editTenantModal<?php echo h($t['id_number']); ?>"
                                                     aria-label="Edit">
                                                     <i class="fas fa-pen"></i>
                                                 </button>
                                             </span>
-                                            <form action="delete_tenant.php" method="POST" class="d-inline">
-                                                <?php echo csrf_field(); ?>
-                                                <input type="hidden" name="id_number" value="<?php echo h($t['id_number']); ?>">
-                                                <button type="submit" class="btn-icon btn-icon-danger" data-bs-toggle="tooltip"
-                                                    data-bs-placement="top" title="Deactivate" aria-label="Deactivate"
-                                                    onclick="return confirm('Deactivate this tenant?');">
-                                                    <i class="fas fa-trash-alt"></i>
+                                            <span data-bs-toggle="tooltip" data-bs-placement="top" title="Deactivate">
+                                                <button type="button" class="btn-icon btn-icon-danger" data-bs-toggle="modal"
+                                                    data-bs-target="#deactivateTenantModal<?php echo h($t['id_number']); ?>"
+                                                    aria-label="Deactivate">
+                                                    <i class="far fa-trash-alt"></i>
                                                 </button>
-                                            </form>
+                                            </span>
                                         <?php endif; ?>
                                     </div>
                                 </td>
@@ -491,6 +497,113 @@ page_header('Tenant Directory', '', [
                 </div>
             </div>
         </div>
+        <div class="modal fade" id="deactivateTenantModal<?php echo h($t['id_number']); ?>" tabindex="-1"
+            aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content moveout-modal">
+                    <div class="moveout-modal-hero border-bottom">
+                        <div class="moveout-hero-icon tone-danger">
+                            <i class="fas fa-user-slash"></i>
+                        </div>
+                        <div class="flex-grow-1 min-w-0">
+                            <div class="moveout-hero-eyebrow">Tenant Account</div>
+                            <h5 class="modal-title fw-bold mb-0">Deactivate Tenant</h5>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+
+                    <div class="modal-body p-4">
+                        <div class="moveout-summary-card mb-3">
+                            <div class="moveout-summary-grid">
+                                <div>
+                                    <span class="moveout-meta-label">Tenant</span>
+                                    <span class="moveout-meta-val">
+                                        <?php echo h(trim($t['first_name'] . ' ' . $t['surname'])); ?>
+                                    </span>
+                                </div>
+                                <div>
+                                    <span class="moveout-meta-label">ID Number</span>
+                                    <span class="moveout-meta-val">
+                                        <?php echo h($t['id_number']); ?>
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="moveout-info-strip">
+                            <i class="fas fa-triangle-exclamation"></i>
+                            <span>The tenant will no longer be able to log in. You can reactivate them later from the
+                                Deactivated tab.</span>
+                        </div>
+                    </div>
+
+                    <form action="delete_tenant.php" method="POST">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="id_number" value="<?php echo h($t['id_number']); ?>">
+                        <div class="modal-footer border-top bg-light px-4 py-3 d-flex justify-content-end gap-2">
+                            <button type="button" class="btn btn-light rounded-pill px-4"
+                                data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-danger rounded-pill px-4 fw-semibold">
+                                <i class="fas fa-trash-alt me-2"></i>Confirm Deactivate
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+        <div class="modal fade" id="activateTenantModal<?php echo h($t['id_number']); ?>" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content moveout-modal">
+                    <div class="moveout-modal-hero border-bottom">
+                        <div class="moveout-hero-icon tone-success">
+                            <i class="fas fa-user-check"></i>
+                        </div>
+                        <div class="flex-grow-1 min-w-0">
+                            <div class="moveout-hero-eyebrow">Tenant Account</div>
+                            <h5 class="modal-title fw-bold mb-0">Activate Tenant</h5>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+
+                    <div class="modal-body p-4">
+                        <div class="moveout-summary-card mb-3">
+                            <div class="moveout-summary-grid">
+                                <div>
+                                    <span class="moveout-meta-label">Tenant</span>
+                                    <span class="moveout-meta-val">
+                                        <?php echo h(trim($t['first_name'] . ' ' . $t['surname'])); ?>
+                                    </span>
+                                </div>
+                                <div>
+                                    <span class="moveout-meta-label">ID Number</span>
+                                    <span class="moveout-meta-val">
+                                        <?php echo h($t['id_number']); ?>
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="moveout-info-strip">
+                            <i class="fas fa-circle-info"></i>
+                            <span>The tenant will be able to log in again and access their account.</span>
+                        </div>
+                    </div>
+
+                    <form action="tenant_registration.php" method="POST">
+                        <?php echo csrf_field(); ?>
+                        <input type="hidden" name="id_number" value="<?php echo h($t['id_number']); ?>">
+                        <div class="modal-footer border-top bg-light px-4 py-3 d-flex justify-content-end gap-2">
+                            <button type="button" class="btn btn-light rounded-pill px-4"
+                                data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" name="activate_tenant"
+                                class="btn btn-success rounded-pill px-4 fw-semibold">
+                                <i class="fas fa-user-check me-2"></i>Confirm Activate
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
     <?php endforeach; ?>
 
     <div class="modal fade" id="registerTenantModal" tabindex="-1" aria-hidden="true">
@@ -579,7 +692,6 @@ page_header('Tenant Directory', '', [
                             </div>
                             <div class="form-text">The tenant can change this later from their own profile.</div>
                         </div>
-
                         <div class="text-end mt-4">
                             <button type="button" class="btn btn-light me-2" data-bs-dismiss="modal">Cancel</button>
                             <button type="submit" name="register_tenant" class="btn btn-primary px-4 fw-bold">
@@ -618,11 +730,12 @@ document.addEventListener('DOMContentLoaded', function () {
             email: 'Search by email address...'
         },
         scopeLabels: { all: 'All', name: 'Name', id: 'ID', phone: 'Phone', email: 'Email' },
-        chipLabels: { unassigned: 'Unassigned', assigned: 'Assigned', 'no-email': 'Missing Email' },
+        chipLabels: { unassigned: 'Unassigned', assigned: 'Assigned', 'moved-out': 'Moved Out', 'no-email': 'Missing Email' },
         matchChip: function (row, chip) {
             var homes = parseInt(row.dataset.homes || '0', 10);
             if (chip === 'unassigned') return homes === 0;
             if (chip === 'assigned') return homes > 0;
+            if (chip === 'moved-out') return row.dataset.movedOut === '1';
             if (chip === 'no-email') return row.dataset.noEmail === '1';
             return true;
         }

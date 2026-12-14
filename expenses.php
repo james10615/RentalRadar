@@ -41,9 +41,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_expense_id']))
     csrf_verify();
     $delId = (int) $_POST['delete_expense_id'];
     try {
-        $n = db_exec("DELETE FROM expenses WHERE id = ?", 'i', [$delId]);
-        if ($n > 0) {
-            log_activity('expense_deleted', "Expense #$delId removed");
+        $deleted = db_transaction(function () use ($delId) {
+            $row = db_one(
+                "SELECT e.id, e.category, e.description, e.amount, e.expense_date,
+                        p.property_name, p.unit_name
+                 FROM expenses e
+                 LEFT JOIN properties p ON p.id = e.property_id
+                 WHERE e.id = ?
+                 FOR UPDATE",
+                'i',
+                [$delId]
+            );
+            if (!$row) {
+                return null;
+            }
+            $n = db_exec("DELETE FROM expenses WHERE id = ?", 'i', [$delId]);
+            return $n > 0 ? $row : null;
+        });
+
+        if ($deleted) {
+            $unit = !empty($deleted['property_name'])
+                ? $deleted['property_name'] . ' - ' . $deleted['unit_name']
+                : 'General';
+            $desc = trim((string) ($deleted['description'] ?? ''));
+            $summary = "Expense #$delId ({$deleted['category']}, " . money($deleted['amount'])
+                . ", {$deleted['expense_date']}, $unit"
+                . ($desc !== '' ? ", \"$desc\"" : '')
+                . ') removed';
+            log_activity('expense_deleted', $summary);
             flash('success', 'Expense removed.');
         } else {
             flash('warning', 'Expense not found.');
@@ -56,7 +81,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_expense_id']))
 
 $years = array_map('intval', array_column(db_all("SELECT DISTINCT YEAR(expense_date) AS y FROM expenses ORDER BY y DESC"), 'y'));
 $year = isset($_GET['year']) ? (int) $_GET['year'] : (isset($years[0]) ? $years[0] : (int) date('Y'));
-
 $filterProperty = (int) ($_GET['property_id'] ?? 0);
 $filterCategory = clean($_GET['category'] ?? '');
 $q = trim((string) ($_GET['q'] ?? ''));
@@ -99,8 +123,8 @@ if ($q !== '') {
         $types .= "sssss";
     }
 }
-$whereClause = implode(" AND ", $where);
 
+$whereClause = implode(" AND ", $where);
 $total_count = (int) db_value(
     "SELECT COUNT(*) FROM expenses e
      LEFT JOIN properties p ON e.property_id = p.id
@@ -109,8 +133,8 @@ $total_count = (int) db_value(
     $types,
     $params
 );
-$pg = paginate($total_count);
 
+$pg = paginate($total_count);
 $expenses = db_all(
     "SELECT e.id, e.category, e.description, e.amount, e.expense_date, e.created_at,
             p.property_name, p.unit_name,
@@ -129,10 +153,10 @@ $yearlyTotal = (float) db_value("SELECT COALESCE(SUM(amount),0) FROM expenses WH
 $monthlyTotal = (float) db_value(
     "SELECT COALESCE(SUM(amount),0) FROM expenses WHERE MONTH(expense_date) = MONTH(CURRENT_DATE()) AND YEAR(expense_date) = YEAR(CURRENT_DATE())"
 );
+
 $allTimeExpenses = (float) db_value("SELECT COALESCE(SUM(amount),0) FROM expenses");
 $allTimeRevenue = (float) db_value("SELECT COALESCE(SUM(amount_paid),0) FROM payments p JOIN receipts r ON p.receipt_id = r.id WHERE r.received_by IS NOT NULL");
 $netIncome = $allTimeRevenue - $allTimeExpenses;
-
 $byCategory = db_all(
     "SELECT category, COUNT(*) AS cnt, SUM(amount) AS total
      FROM expenses WHERE YEAR(expense_date) = ?
@@ -191,7 +215,6 @@ page_header('Expenses', '', [
 ?>
 
 <div class="container-fluid px-0">
-
     <div class="row g-3 g-xl-4 mb-4">
         <div class="col-6 col-md-3">
             <div class="bento-kpi h-100">
@@ -524,15 +547,13 @@ page_header('Expenses', '', [
                                 <td class="small"><?php echo h($e['recorded_by'] ?: '—'); ?></td>
                                 <td class="text-end fw-bold text-danger"><?php echo money($e['amount']); ?></td>
                                 <td class="text-end">
-                                    <form action="expenses.php" method="POST" class="d-inline">
-                                        <?php echo csrf_field(); ?>
-                                        <input type="hidden" name="delete_expense_id" value="<?php echo (int) $e['id']; ?>">
-                                        <button type="submit" class="btn-icon btn-icon-danger" data-bs-toggle="tooltip"
-                                            data-bs-placement="top" title="Delete Expense" aria-label="Delete Expense"
-                                            onclick="return confirm('Remove this expense record?');">
-                                            <i class="fas fa-trash-alt"></i>
+                                    <span data-bs-toggle="tooltip" data-bs-placement="top" title="Delete Expense">
+                                        <button type="button" class="btn-icon btn-icon-danger" data-bs-toggle="modal"
+                                            data-bs-target="#deleteExpenseModal<?php echo (int) $e['id']; ?>"
+                                            aria-label="Delete Expense">
+                                            <i class="far fa-trash-alt"></i>
                                         </button>
-                                    </form>
+                                    </span>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
@@ -542,6 +563,79 @@ page_header('Expenses', '', [
             <?php if ($pg['pages'] > 1): ?>
                 <div class="px-4 py-3 border-top"><?php echo pagination_html($pg); ?></div>
             <?php endif; ?>
+            <?php foreach ($expenses as $e): ?>
+                <div class="modal fade" id="deleteExpenseModal<?php echo (int) $e['id']; ?>" tabindex="-1" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered">
+                        <div class="modal-content moveout-modal">
+                            <div class="moveout-modal-hero border-bottom">
+                                <div class="moveout-hero-icon tone-danger">
+                                    <i class="fas fa-receipt"></i>
+                                </div>
+                                <div class="flex-grow-1 min-w-0">
+                                    <div class="moveout-hero-eyebrow">Expense Record</div>
+                                    <h5 class="modal-title fw-bold mb-0">Delete Expense</h5>
+                                </div>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                            </div>
+
+                            <div class="modal-body p-4">
+                                <div class="moveout-summary-card mb-3">
+                                    <div class="moveout-summary-grid">
+                                        <div>
+                                            <span class="moveout-meta-label">Category</span>
+                                            <span class="moveout-meta-val">
+                                                <?php echo h($e['category']); ?>
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span class="moveout-meta-label">Amount</span>
+                                            <span class="moveout-meta-val">
+                                                <?php echo money($e['amount']); ?>
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span class="moveout-meta-label">Date</span>
+                                            <span class="moveout-meta-val">
+                                                <?php echo h(fmt_date($e['expense_date'])); ?>
+                                            </span>
+                                        </div>
+                                        <div>
+                                            <span class="moveout-meta-label">Property</span>
+                                            <span class="moveout-meta-val">
+                                                <?php echo $e['property_name']
+                                                    ? h($e['property_name'] . ' - ' . $e['unit_name'])
+                                                    : 'General'; ?>
+                                            </span>
+                                        </div>
+                                    </div>
+                                    <?php if (!empty($e['description'])): ?>
+                                        <div class="mt-2 small text-muted">
+                                            <strong>Description:</strong>
+                                            <?php echo h($e['description']); ?>
+                                        </div>
+                                    <?php endif; ?>
+                                </div>
+
+                                <div class="moveout-info-strip">
+                                    <i class="fas fa-triangle-exclamation"></i>
+                                    <span>This expense record will be permanently removed. This action cannot be undone.</span>
+                                </div>
+                            </div>
+                            <form action="expenses.php" method="POST">
+                                <?php echo csrf_field(); ?>
+                                <input type="hidden" name="delete_expense_id" value="<?php echo (int) $e['id']; ?>">
+                                <div class="modal-footer border-top bg-light px-4 py-3 d-flex justify-content-end gap-2">
+                                    <button type="button" class="btn btn-light rounded-pill px-4"
+                                        data-bs-dismiss="modal">Cancel</button>
+                                    <button type="submit" class="btn btn-danger rounded-pill px-4 fw-semibold">
+                                        <i class="fas fa-trash-alt me-2"></i>Confirm Delete
+                                    </button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            <?php endforeach; ?>
         <?php endif; ?>
     </div>
 </div>
@@ -550,7 +644,6 @@ page_header('Expenses', '', [
     <div class="modal-dialog modal-lg modal-dialog-centered">
         <form method="POST" action="expenses.php" class="modal-content moveout-modal">
             <?php echo csrf_field(); ?>
-
             <div class="moveout-modal-hero border-bottom">
                 <span class="moveout-hero-icon tone-warning"><i class="fas fa-receipt"></i></span>
                 <div class="flex-grow-1 min-w-0">
@@ -563,7 +656,6 @@ page_header('Expenses', '', [
 
             <div class="modal-body p-4">
                 <?php echo render_modal_flash('addExpenseModal'); ?>
-
                 <div class="moveout-summary-card mb-3">
                     <div class="reg-section-label mt-0"><i class="fas fa-tags"></i> Category &amp; Property</div>
                     <div class="row g-3">

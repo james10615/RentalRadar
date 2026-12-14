@@ -131,21 +131,56 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_message'])) {
     }
 
     $redirectParams = array_filter([
-        'filter' => $_GET['filter'] ?? '',
-        'q' => $_GET['q'] ?? '',
-        'page' => isset($_GET['page']) ? (int) $_GET['page'] : '',
-        'open' => $id,
-    ], fn($v) => $v !== '' && $v !== 'all');
+    'filter' => $_GET['filter'] ?? '',
+    'q' => $_GET['q'] ?? '',
+    'page' => isset($_GET['page']) ? (int) $_GET['page'] : '',
+    'open' => $id,
+], fn($v) => $v !== '');
     redirect('tenant_maintenance.php' . ($redirectParams ? '?' . http_build_query($redirectParams) : ''));
 }
 
-// --- Filters + list ---
-$filter = trim((string) ($_GET['filter'] ?? 'all'));
-if (!in_array($filter, ['all', 'active', 'resolved'], true)) {
-    $filter = 'all';
-}
 $q = trim((string) ($_GET['q'] ?? ''));
 $showAllHistory = (($_GET['history'] ?? '') === '1');
+
+$countSql = "SELECT COUNT(*) AS all_cnt,
+                    SUM(status IN ('Open', 'In Progress')) AS active_cnt,
+                    SUM(status = 'Resolved') AS resolved_cnt,
+                    SUM(CASE WHEN (tenant_seen = 0 OR EXISTS (
+                        SELECT 1 FROM maintenance_messages m
+                        WHERE m.request_id = maintenance_requests.id
+                          AND m.sender = 'admin' AND m.is_read = 0
+                    )) THEN 1 ELSE 0 END) AS unread_cnt
+             FROM maintenance_requests
+             WHERE tenant_id = ?";
+$countTypes = 's';
+$countParams = [$me];
+if ($activeLeaseScope && !$showAllHistory) {
+    $countSql .= " AND property_id = ? AND DATE(created_at) >= ?";
+    $countTypes .= 'is';
+    $countParams[] = (int) $activeLeaseScope['property_id'];
+    $countParams[] = $activeLeaseScope['start_date'];
+}
+$counts = db_one($countSql, $countTypes, $countParams);
+
+$unreadCnt   = (int) ($counts['unread_cnt']   ?? 0);
+$activeCnt   = (int) ($counts['active_cnt']   ?? 0);
+$resolvedCnt = (int) ($counts['resolved_cnt'] ?? 0);
+
+$validFilters = ['all', 'active', 'resolved', 'unread'];
+$rawFilter = $_GET['filter'] ?? null;
+if ($rawFilter !== null && in_array($rawFilter, $validFilters, true)) {
+    $filter = $rawFilter;
+} else {
+    if ($unreadCnt > 0) {
+        $filter = 'unread';
+    } elseif ($activeCnt > 0) {
+        $filter = 'active';
+    } elseif ($resolvedCnt > 0) {
+        $filter = 'resolved';
+    } else {
+        $filter = 'all';
+    }
+}
 
 $where = ['r.tenant_id = ?'];
 $types = 's';
@@ -162,6 +197,8 @@ if ($filter === 'active') {
     $where[] = "r.status IN ('Open', 'In Progress')";
 } elseif ($filter === 'resolved') {
     $where[] = "r.status = 'Resolved'";
+} elseif ($filter === 'unread') {
+    $where[] = "(r.tenant_seen = 0 OR EXISTS (SELECT 1 FROM maintenance_messages m WHERE m.request_id = r.id AND m.sender = 'admin' AND m.is_read = 0))";
 }
 if ($q !== '') {
     $like = '%' . $q . '%';
@@ -169,21 +206,6 @@ if ($q !== '') {
     $types .= 'ss';
     array_push($params, $like, $like);
 }
-
-$countSql = "SELECT COUNT(*) AS all_cnt,
-                    SUM(status IN ('Open', 'In Progress')) AS active_cnt,
-                    SUM(status = 'Resolved') AS resolved_cnt
-             FROM maintenance_requests
-             WHERE tenant_id = ?";
-$countTypes = 's';
-$countParams = [$me];
-if ($activeLeaseScope && !$showAllHistory) {
-    $countSql .= " AND property_id = ? AND DATE(created_at) >= ?";
-    $countTypes .= 'is';
-    $countParams[] = (int) $activeLeaseScope['property_id'];
-    $countParams[] = $activeLeaseScope['start_date'];
-}
-$counts = db_one($countSql, $countTypes, $countParams);
 
 $whereSql = 'WHERE ' . implode(' AND ', $where);
 $pg = paginate((int) db_value("SELECT COUNT(*) FROM maintenance_requests r $whereSql", $types, $params), 12);
@@ -222,13 +244,14 @@ page_header('Maintenance', '', [
             <div class="report-seg-tabs" role="tablist" aria-label="Filter repairs">
                 <?php
                 $tabs = [
-                    'all' => ['All', (int) ($counts['all_cnt'] ?? 0)],
-                    'active' => ['Active', (int) ($counts['active_cnt'] ?? 0)],
+                    'unread'   => ['Unread',   (int) ($counts['unread_cnt']   ?? 0)],
+                    'active'   => ['Active',   (int) ($counts['active_cnt']   ?? 0)],
                     'resolved' => ['Resolved', (int) ($counts['resolved_cnt'] ?? 0)],
+                    'all'      => ['All',      (int) ($counts['all_cnt']      ?? 0)],
                 ];
                 foreach ($tabs as $key => [$label, $cnt]):
                     $tabQuery = array_filter([
-                        'filter' => $key !== 'all' ? $key : '',
+                        'filter' => $key,
                         'q' => $q,
                     ], fn($v) => $v !== '');
                     $tabHref = 'tenant_maintenance.php' . ($tabQuery ? '?' . http_build_query($tabQuery) : '');
@@ -241,15 +264,13 @@ page_header('Maintenance', '', [
             </div>
 
             <form method="GET" action="tenant_maintenance.php" class="m-0 ms-auto" id="tenantMaintSearch">
-                <?php if ($filter !== 'all'): ?>
-                    <input type="hidden" name="filter" value="<?= h($filter) ?>">
-                <?php endif; ?>
+                <input type="hidden" name="filter" value="<?= h($filter) ?>">
                 <div class="smart-search-group">
                     <i class="fas fa-search smart-search-icon"></i>
                     <input type="text" name="q" class="smart-search-input" placeholder="Search your requests..."
                         autocomplete="off" value="<?= h($q) ?>">
                     <?php if ($q !== ''): ?>
-                        <a href="tenant_maintenance.php<?= $filter !== 'all' ? '?filter=' . urlencode($filter) : '' ?>"
+                        <a href="tenant_maintenance.php?filter=<?= urlencode($filter) ?>"
                             class="smart-search-clear text-decoration-none" title="Clear search" aria-label="Clear search">
                             <i class="fas fa-times"></i>
                         </a>
@@ -259,25 +280,33 @@ page_header('Maintenance', '', [
         </div>
 
         <?php if (empty($requests)): ?>
-            <div class="text-center py-5 px-3">
-                <div class="rounded-circle bg-primary bg-opacity-10 d-inline-flex align-items-center justify-content-center mb-3"
+            <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
                     style="width:64px;height:64px;">
-                    <i class="fas fa-tools text-primary fa-lg"></i>
+                    <i class="fas fa-wrench text-primary fa-lg"></i>
                 </div>
-                <h6 class="fw-bold mb-1">
-                    <?= ($q !== '' || $filter !== 'all') ? 'No matching requests' : 'No repair requests yet' ?>
-                </h6>
-                <p class="text-muted small mb-3">
-                    <?= ($q !== '' || $filter !== 'all')
-                        ? 'Try clearing your filter or search term.'
-                        : 'Need something fixed? Submit a request and track its progress live here.' ?>
-                </p>
-                <?php if ($q !== '' || $filter !== 'all'): ?>
-                    <a href="tenant_maintenance.php" class="btn btn-sm btn-outline-secondary">Reset Filters</a>
-                <?php elseif ($prop): ?>
-                    <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#newRequest">
-                        <i class="fas fa-plus me-1"></i>New Request
-                    </button>
+                <?php if ($q !== ''): ?>
+                    <h6 class="fw-bold mb-1">No Matching Requests</h6>
+                    <p class="text-muted small mb-3">No maintenance requests match your current search.</p>
+                    <a href="tenant_maintenance.php?filter=<?= urlencode($filter) ?>"
+                        class="btn btn-sm btn-outline-secondary">Clear Search</a>
+                <?php elseif ($filter === 'unread'): ?>
+                    <h6 class="fw-bold mb-1">All Caught Up</h6>
+                    <p class="text-muted small mb-0">You have no unread maintenance messages.</p>
+                <?php elseif ($filter === 'active'): ?>
+                    <h6 class="fw-bold mb-1">No Active Requests</h6>
+                    <p class="text-muted small mb-0">No active repair requests.</p>
+                <?php elseif ($filter === 'resolved'): ?>
+                    <h6 class="fw-bold mb-1">No Resolved Requests</h6>
+                    <p class="text-muted small mb-0">No resolved repair requests.</p>
+                <?php else: ?>
+                    <h6 class="fw-bold mb-1">No repair requests yet</h6>
+                    <p class="text-muted small mb-3">Need something fixed? Submit a request and track its progress live here.</p>
+                    <?php if ($prop): ?>
+                        <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#newRequest">
+                            <i class="fas fa-plus me-1"></i>New Request
+                        </button>
+                    <?php endif; ?>
                 <?php endif; ?>
             </div>
         <?php else: ?>
@@ -362,7 +391,6 @@ page_header('Maintenance', '', [
     </div>
 </div>
 
-<!-- Guided New Request Modal -->
 <div class="modal fade" id="newRequest" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <form method="POST" class="modal-content">

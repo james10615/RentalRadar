@@ -63,7 +63,6 @@ if (($_GET['format'] ?? '') === 'pdf') {
     $pdf->AddPage();
     $pdf->SetTitle('Receipt ' . $receiptNo);
 
-    // Top dark header banner
     $pdf->SetFillColor(15, 23, 42);
     $pdf->Rect(0, 0, 210, 38, 'F');
 
@@ -88,7 +87,6 @@ if (($_GET['format'] ?? '') === 'pdf') {
     }
     $pdf->Cell(0, 6, pdf_txt($statusText), 0, 1, 'R');
 
-    // Meta bar
     $pdf->SetY(44);
     $pdf->SetFillColor(248, 250, 252);
     $pdf->SetDrawColor(226, 232, 240);
@@ -110,7 +108,6 @@ if (($_GET['format'] ?? '') === 'pdf') {
     $pdf->Cell(44, 6, pdf_txt($receipt['payment_method'] ?: 'N/A'), 0, 0);
     $pdf->Cell(0, 6, pdf_txt($receipt['reference_code'] ?: 'N/A'), 0, 1);
 
-    // Two-column Tenant & Property cards
     $cardY = 66;
     $cardH = 34;
     $pdf->SetFillColor(255, 255, 255);
@@ -166,7 +163,6 @@ if (($_GET['format'] ?? '') === 'pdf') {
         $pdf->Ln(5);
     }
 
-    // Breakdown Table
     $pdf->SetFillColor(15, 23, 42);
     $pdf->SetTextColor(255, 255, 255);
     $pdf->SetDrawColor(15, 23, 42);
@@ -190,7 +186,6 @@ if (($_GET['format'] ?? '') === 'pdf') {
 
     $pdf->Ln(6);
 
-    // Totals summary box
     $totX = 114;
     $pdf->SetX($totX);
     $pdf->SetFont('Helvetica', '', 9.5);
@@ -214,7 +209,6 @@ if (($_GET['format'] ?? '') === 'pdf') {
     $pdf->Cell(42, 9.5, ' Total Paid:', 'LTB', 0, 'L', true);
     $pdf->Cell(38, 9.5, pdf_txt(money($receipt['total_amount'])) . ' ', 'RTB', 1, 'R', true);
 
-    // Signatures
     $pdf->Ln(18);
     $pdf->SetDrawColor(148, 163, 184);
     $pdf->SetTextColor(71, 85, 105);

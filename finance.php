@@ -1,19 +1,15 @@
 <?php
-
 class UserError extends Exception
 {
 }
-
 function payment_methods()
 {
     return ['Cash', 'M-Pesa', 'Bank', 'Other'];
 }
-
 function expense_categories()
 {
     return ['Repairs & Maintenance', 'Utilities', 'Property Tax', 'Insurance', 'Management Fees', 'Cleaning', 'Security', 'Legal & Professional', 'Marketing', 'Bad Debt / Write-off', 'Other'];
 }
-
 function valid_date($d)
 {
     if (!is_string($d) || $d === '')
@@ -21,7 +17,6 @@ function valid_date($d)
     $x = DateTime::createFromFormat('Y-m-d', $d);
     return $x && $x->format('Y-m-d') === $d;
 }
-
 function add_months($date, $n)
 {
     $d = new DateTime($date);
@@ -32,7 +27,6 @@ function add_months($date, $n)
     $d->setDate((int) $d->format('Y'), (int) $d->format('n'), min($day, $last));
     return $d->format('Y-m-d');
 }
-
 function next_due_date($anchor, $current)
 {
     for ($k = 0; $k < 600; $k++) {
@@ -43,10 +37,8 @@ function next_due_date($anchor, $current)
     }
     return add_months($current, 1);
 }
-
 function cycles_due($anchor, $today)
 {
-    // Counts scheduled due dates (anchor, anchor+1mo, anchor+2mo, ...) on or before $today.
     $count = 0;
     for ($k = 0; $k < 600; $k++) {
         if (add_months($anchor, $k) > $today) {
@@ -56,11 +48,8 @@ function cycles_due($anchor, $today)
     }
     return $count;
 }
-
 function previous_due_date($anchor, $currentDue)
 {
-    // The due date immediately before $currentDue on the anchor's own schedule.
-    // (Not simply -1 month — that breaks once the schedule has crossed a shorter month.)
     for ($k = 0; $k < 600; $k++) {
         $d = add_months($anchor, $k);
         if ($d === $currentDue) {
@@ -72,7 +61,6 @@ function previous_due_date($anchor, $currentDue)
     }
     return null;
 }
-
 function next_cycle_after($anchor, $afterDate)
 {
     for ($k = 0; $k < 600; $k++) {
@@ -83,7 +71,6 @@ function next_cycle_after($anchor, $afterDate)
     }
     return add_months($afterDate, 1);
 }
-
 function normalize_reference($r)
 {
     if ($r === null || trim((string) $r) === '')
@@ -94,47 +81,68 @@ function normalize_reference($r)
     }
     return $r;
 }
-
 function receipt_no($id)
 {
     return 'RR-' . str_pad((string) (int) $id, 6, '0', STR_PAD_LEFT);
 }
-
-
+function to_cents($value): int
+{
+    if (is_int($value)) {
+        return $value * 100;
+    }
+    $str = trim((string) $value);
+    if ($str === '') {
+        return 0;
+    }
+    if (preg_match('/^([+-]?)(\d+)(?:\.(\d+))?$/', $str, $m)) {
+        $sign = $m[1] === '-' ? -1 : 1;
+        $whole = (int) $m[2];
+        $fracRaw = $m[3] ?? '';
+        $frac = (int) str_pad(substr($fracRaw, 0, 2), 2, '0', STR_PAD_RIGHT);
+        if (strlen($fracRaw) > 2 && (int) $fracRaw[2] >= 5) {
+            $frac++;
+        }
+        return $sign * ($whole * 100 + $frac);
+    }
+    return is_numeric($str) ? (int) round((float) $str * 100) : 0;
+}
+function from_cents(int $cents): float
+{
+    return $cents / 100;
+}
 function plan_payment_allocation($amount, $firstDue, $anchor, $cycleInfoFn, $maxCycles = 24)
 {
-    $remaining = round((float) $amount, 2);
+    $remainingCents = to_cents($amount);
     $due = $firstDue;
     $plan = [];
     $guard = 0;
 
-    while ($remaining > 0.004) {
+    while ($remainingCents > 0) {
         if (++$guard > 240)
             throw new UserError('Payment covers too many months.');
         $info = call_user_func($cycleInfoFn, $due);
-        $needRent = round((float) $info['need_rent'], 2);
-        $paid = round((float) $info['paid'], 2);
-        $need = round($needRent - $paid, 2);
+        $needRentCents = to_cents($info['need_rent']);
+        $paidCents = to_cents($info['paid']);
+        $needCents = $needRentCents - $paidCents;
 
-        if ($need <= 0.004) {
+        if ($needCents <= 0) {
             $due = next_due_date($anchor, $due);
             continue;
         }
         if (count($plan) >= $maxCycles)
             throw new UserError('Payment covers too many months.');
 
-        $apply = round(min($remaining, $need), 2);
-        $totalPaid = round($paid + $apply, 2);
-        $complete = $totalPaid >= $needRent - 0.005;
-
+        $applyCents = min($remainingCents, $needCents);
+        $totalPaidCents = $paidCents + $applyCents;
+        $complete = $totalPaidCents >= $needRentCents;
         $plan[] = [
             'due' => $due,
-            'apply' => $apply,
-            'base_rent' => $needRent,
+            'apply' => from_cents($applyCents),
+            'base_rent' => from_cents($needRentCents),
             'status' => $complete ? 'Paid' : 'Partial',
-            'under' => $complete ? 0.0 : round($needRent - $totalPaid, 2),
+            'under' => $complete ? 0.0 : from_cents($needRentCents - $totalPaidCents),
         ];
-        $remaining = round($remaining - $apply, 2);
+        $remainingCents -= $applyCents;
 
         if ($complete) {
             $due = next_due_date($anchor, $due);
@@ -174,8 +182,6 @@ function rent_for_cycle($leaseId, $dueDate, $baseRent)
     }
     return $rent;
 }
-
-
 function cycle_paid($leaseId, $dueDate)
 {
     $ym = substr((string) $dueDate, 0, 7);
@@ -202,17 +208,17 @@ function first_unpaid_cycle($leaseId, $anchorDate, $baseRent, $fallbackDue, $tot
         );
     }
 
-    $remaining = round((float) $totalPaid, 2);
+    $remainingCents = to_cents($totalPaid);
     for ($k = 0; $k < 600; $k++) {
         $cycleDue = add_months($anchorDate, $k);
-        $cycleRent = rent_for_cycle($leaseId, $cycleDue, $baseRent);
-        $paidForCycle = min($remaining, $cycleRent);
-        $remaining = round($remaining - $paidForCycle, 2);
-        if ($paidForCycle < $cycleRent - 0.005) {
+        $cycleRentCents = to_cents(rent_for_cycle($leaseId, $cycleDue, $baseRent));
+        $paidForCycleCents = min($remainingCents, $cycleRentCents);
+        $remainingCents -= $paidForCycleCents;
+        if ($paidForCycleCents < $cycleRentCents) {
             return [
                 'due' => $cycleDue,
-                'rent' => $cycleRent,
-                'paid' => round($paidForCycle, 2),
+                'rent' => from_cents($cycleRentCents),
+                'paid' => from_cents($paidForCycleCents),
             ];
         }
     }
@@ -237,8 +243,6 @@ function fetch_active_rentals()
                    WHERE p.is_occupied = 'occupied'
                    ORDER BY p.property_name, p.unit_name");
 }
-
-
 function compute_arrears_from_totals($lease, $anchorDate, $base, $due, $totalPaid, $today)
 {
     $out = [
@@ -256,10 +260,9 @@ function compute_arrears_from_totals($lease, $anchorDate, $base, $due, $totalPai
 
     $lease = (int) $lease;
     $base = (float) $base;
-    $totalPaid = round((float) $totalPaid, 2);
-
-    $totalExpected = 0.0;
-    $remainingPaid = $totalPaid;
+    $totalPaidCents = to_cents($totalPaid);
+    $totalExpectedCents = 0;
+    $remainingPaidCents = $totalPaidCents;
     $overdueCycles = 0;
     $firstMissedDue = null;
 
@@ -268,13 +271,13 @@ function compute_arrears_from_totals($lease, $anchorDate, $base, $due, $totalPai
         if ($cycleDue > $today) {
             break;
         }
-        $cycleRent = rent_for_cycle($lease, $cycleDue, $base);
-        $totalExpected = round($totalExpected + $cycleRent, 2);
+        $cycleRentCents = to_cents(rent_for_cycle($lease, $cycleDue, $base));
+        $totalExpectedCents += $cycleRentCents;
 
-        $paidForCycle = min($remainingPaid, $cycleRent);
-        $remainingPaid = round($remainingPaid - $paidForCycle, 2);
+        $paidForCycleCents = min($remainingPaidCents, $cycleRentCents);
+        $remainingPaidCents -= $paidForCycleCents;
 
-        if ($paidForCycle < $cycleRent - 0.005) {
+        if ($paidForCycleCents < $cycleRentCents) {
             if ($firstMissedDue === null) {
                 $firstMissedDue = $cycleDue;
             }
@@ -282,10 +285,10 @@ function compute_arrears_from_totals($lease, $anchorDate, $base, $due, $totalPai
         }
     }
 
-    $owed = round($totalExpected - $totalPaid, 2);
-    $out['owed'] = $owed;
+    $owedCents = $totalExpectedCents - $totalPaidCents;
+    $out['owed'] = from_cents($owedCents);
 
-    if ($owed > 0.004) {
+    if ($owedCents > 0) {
         $out['cycles'] = $overdueCycles;
         $out['first_due'] = $firstMissedDue;
         $out['days'] = $firstMissedDue
@@ -293,10 +296,10 @@ function compute_arrears_from_totals($lease, $anchorDate, $base, $due, $totalPai
             : 0;
     }
 
-    $firstUnpaid = first_unpaid_cycle($lease, $anchorDate, $base, $due, $totalPaid);
+    $firstUnpaid = first_unpaid_cycle($lease, $anchorDate, $base, $due, from_cents($totalPaidCents));
     $out['next_due'] = $firstUnpaid['due'];
     $out['current_rent'] = $firstUnpaid['rent'];
-    $out['current_balance'] = round($firstUnpaid['rent'] - $firstUnpaid['paid'], 2);
+    $out['current_balance'] = from_cents(to_cents($firstUnpaid['rent']) - to_cents($firstUnpaid['paid']));
 
     return $out;
 }
@@ -363,12 +366,12 @@ function with_reference_lock($code, callable $fn)
     }
 }
 
-
 function record_payment($propertyId, $amount, $taxRate, $method, $reference, $paymentDate, $remarks = null)
 {
-    $amount = round((float) $amount, 2);
+    $amountCents = to_cents($amount);
+    $amount = from_cents($amountCents);
     $taxRate = (float) $taxRate;
-    if ($amount <= 0)
+    if ($amountCents <= 0)
         throw new UserError('Amount must be above 0.');
     if ($taxRate < 0 || $taxRate > 100)
         throw new UserError('Tax rate must be 0-100.');
@@ -421,12 +424,15 @@ function record_payment($propertyId, $amount, $taxRate, $method, $reference, $pa
             throw $e;
         }
 
-        $totalTax = round($amount * $taxRate / 100, 2);
-        $taxLeft = $totalTax;
+        $amountCents = to_cents($amount);
+        $totalTaxCents = (int) round($amountCents * $taxRate / 100);
+        $taxLeftCents = $totalTaxCents;
         $n = count($plan);
         foreach ($plan as $i => $row) {
-            $tax = ($i === $n - 1) ? $taxLeft : round($totalTax * $row['apply'] / $amount, 2);
-            $taxLeft = round($taxLeft - $tax, 2);
+            $applyCents = to_cents($row['apply']);
+            $taxCents = ($i === $n - 1) ? $taxLeftCents : (int) round($totalTaxCents * $applyCents / $amountCents);
+            $taxLeftCents -= $taxCents;
+            $tax = from_cents($taxCents);
             db_exec(
                 "INSERT INTO payments (property_id, lease_id, receipt_id, tenant_id, amount_paid, payment_date,
                                    payment_due_date, base_rent, tax_rate, tax_amount, overpayment_amount,

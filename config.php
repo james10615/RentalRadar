@@ -8,8 +8,8 @@ define('APP_URL', '');                  // e.g. 'https://rentals.example.com' - 
 // ---- Rent and tax defaults -------------------------------------------------------------
 // Default tax rate (%) pre-filled on payment forms; you can still change it per payment.
 // 7.5 is the Kenya residential Monthly Rental Income rate at the time of writing - confirm with KRA or your accountant.
-define('ADMIN_SETUP_TOKEN', 'replace-with-a-long-random-secret-token');
-define('APP_DEBUG', true);
+define('ADMIN_SETUP_TOKEN', '');         // set to a long random secret to enable first-admin registration
+define('APP_DEBUG', false);
 define('DEFAULT_TAX_RATE', 7.5);
 define('DEFAULT_LEASE_MONTHS', 12);     // pre-filled lease length on the Rent Out form (0 = open-ended)
 

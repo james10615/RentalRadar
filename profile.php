@@ -24,6 +24,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (!validate_input($phone, 'string')) {
             flash('danger', 'Phone number is required.');
+        } elseif (!preg_match('/^\+254\d{9}$/', $phone)) {
+            flash('danger', 'Phone number must be in +254XXXXXXXXX format (e.g. +254712345678).');
         } elseif ($emailOrNull !== null && !validate_input($emailOrNull, 'email')) {
             flash('danger', 'Please enter a valid email address.');
         } elseif ($emailOrNull !== null && db_value("SELECT COUNT(*) FROM users WHERE email = ? AND id_number <> ?", 'ss', [$emailOrNull, $me]) > 0) {
@@ -94,7 +96,6 @@ page_header('My Profile', '', [
         </div>
     <?php endif; ?>
 
-    <!-- Profile Hero Banner -->
     <div class="bento-panel mb-4 p-4">
         <div class="d-flex align-items-center gap-3">
             <div class="d-flex align-items-center justify-content-center text-white fw-bold flex-shrink-0"
@@ -122,7 +123,6 @@ page_header('My Profile', '', [
     </div>
 
     <div class="row g-4">
-        <!-- Left Column: Account Details & Recent Activity -->
         <div class="col-lg-7">
             <div class="bento-panel p-4 h-100 d-flex flex-column">
                 <div class="d-flex align-items-center gap-2 mb-3">
@@ -153,7 +153,8 @@ page_header('My Profile', '', [
                         <div class="col-md-6">
                             <label for="profile_phone" class="form-label small fw-bold">Phone Number</label>
                             <input type="text" id="profile_phone" class="form-control tabular-nums" name="phone_no"
-                                value="<?php echo h($user['phone_no']); ?>" required>
+                                value="<?php echo h($user['phone_no']); ?>" pattern="\+254[0-9]{9}"
+                                placeholder="+254712345678" title="Use +254XXXXXXXXX format" required>
                         </div>
                         <div class="col-md-6">
                             <label for="profile_email" class="form-label small fw-bold">
@@ -170,7 +171,6 @@ page_header('My Profile', '', [
                     </div>
                 </form>
 
-                <!-- Recent Account Activity -->
                 <div class="mt-auto pt-4 border-top">
                     <div class="d-flex align-items-center justify-content-between mb-2">
                         <span class="moveout-impact-title mb-0"><i class="fas fa-history me-1 text-primary"></i> Recent
@@ -209,7 +209,6 @@ page_header('My Profile', '', [
             </div>
         </div>
 
-        <!-- Right Column: Security Settings -->
         <div class="col-lg-5">
             <div class="bento-panel p-4 h-100 d-flex flex-column">
                 <div class="d-flex align-items-center gap-2 mb-3">

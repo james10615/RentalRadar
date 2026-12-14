@@ -153,11 +153,10 @@ $orderMap = [
     'unread' => 'r.admin_seen ASC, last_activity DESC, r.id DESC',
     'oldest' => 'r.created_at ASC, r.id ASC',
 ];
-$orderBy = $orderMap[$sort] ?? 'last_activity DESC, r.id DESC';
 
+$orderBy = $orderMap[$sort] ?? 'last_activity DESC, r.id DESC';
 $total = (int) db_value("SELECT COUNT(*) $from", $types, $params);
 $pg = paginate($total, 15);
-
 $requests = db_all(
     "SELECT r.*, p.property_name, p.unit_name,
             CONCAT(u.first_name, ' ', u.surname) AS tenant_name,
@@ -169,8 +168,8 @@ $requests = db_all(
     $types . 'ii',
     array_merge($params, [$pg['per'], $pg['offset']])
 );
-$threads = maint_threads(array_column($requests, 'id'));
 
+$threads = maint_threads(array_column($requests, 'id'));
 $rawOpen = $_GET['open'] ?? ($_GET['highlight'] ?? '');
 $requestedOpen = ($rawOpen === 'oldest_unseen')
     ? (int) db_value("SELECT id FROM maintenance_requests WHERE admin_seen = 0 ORDER BY created_at ASC, id ASC LIMIT 1")
@@ -242,9 +241,6 @@ page_header('Maintenance', '', [
                 <?php if ($statusFilter !== 'all'): ?>
                     <input type="hidden" name="status" value="<?= h($statusFilter) ?>">
                 <?php endif; ?>
-                <?php if ($sort !== 'recent'): ?>
-                    <input type="hidden" name="sort" value="<?= h($sort) ?>">
-                <?php endif; ?>
                 <div class="smart-search-group">
                     <select name="scope" id="maintSearchScope" class="smart-search-scope" aria-label="Search field">
                         <option value="all" <?= selected($scope, 'all') ?>>All Fields</option>
@@ -276,21 +272,6 @@ page_header('Maintenance', '', [
                         </a>
                     <?php endforeach; ?>
                 </div>
-
-                <input type="hidden" name="status" value="<?= h($statusFilter) ?>">
-                    <?php if ($q !== ''): ?>
-                        <input type="hidden" name="q" value="<?= h($q) ?>">
-                    <?php endif; ?>
-                    <?php if ($scope !== 'all'): ?>
-                        <input type="hidden" name="scope" value="<?= h($scope) ?>">
-                    <?php endif; ?>
-                    <select name="sort" class="form-select form-select-sm maint-sort-select" aria-label="Sort requests"
-                        onchange="this.form.submit()">
-                        <option value="recent" <?= selected($sort, 'recent') ?>>Recent activity</option>
-                        <option value="unread" <?= selected($sort, 'unread') ?>>Unread first</option>
-                        <option value="oldest" <?= selected($sort, 'oldest') ?>>Oldest first</option>
-                    </select>
-                </form>
             </div>
         </div>
 
@@ -306,7 +287,8 @@ page_header('Maintenance', '', [
                     <a href="<?= h($noSearchHref) ?>" class="text-decoration-none text-reset fw-bold"
                         aria-label="Remove search">&times;</a>
                 </span>
-                <a href="maintenance.php?status=<?= h($statusFilter) ?>" class="btn btn-link btn-sm text-decoration-none p-0 ms-auto">Clear search</a>
+                <a href="maintenance.php?status=<?= h($statusFilter) ?>"
+                    class="btn btn-link btn-sm text-decoration-none p-0 ms-auto">Clear search</a>
             </div>
         <?php endif; ?>
 
@@ -323,12 +305,12 @@ page_header('Maintenance', '', [
                     <?= $q !== '' ? 'No maintenance requests match your current search.' : ($statusFilter === 'unread' ? 'You have no unread maintenance messages.' : 'No maintenance requests in this status.') ?>
                 </p>
                 <?php if ($q !== ''): ?>
-                    <a href="maintenance.php?status=<?= h($statusFilter) ?>" class="btn btn-sm btn-outline-secondary">Clear Search</a>
+                    <a href="maintenance.php?status=<?= h($statusFilter) ?>" class="btn btn-sm btn-outline-secondary">Clear
+                        Search</a>
                 <?php endif; ?>
             </div>
         <?php else: ?>
             <div class="maint-workspace" id="maintWorkspace">
-                <!-- Left Queue Rail -->
                 <aside class="maint-queue" aria-label="Maintenance queue">
                     <div class="maint-queue-head">
                         <span>Queue</span>
@@ -382,7 +364,6 @@ page_header('Maintenance', '', [
                     <?php endif; ?>
                 </aside>
 
-                <!-- Right Conversation & Dispatch Canvas -->
                 <section class="maint-detail" aria-label="Ticket details">
                     <div class="maint-empty-state<?= $activeId === 0 ? '' : ' d-none' ?>" id="maintEmptyState">
                         <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
@@ -390,7 +371,8 @@ page_header('Maintenance', '', [
                             <i class="far fa-comments text-primary fa-lg"></i>
                         </div>
                         <h6 class="fw-bold mb-1">Select a maintenance request</h6>
-                        <p class="text-muted small mb-0">Click any request on the left to view the conversation and update its status.</p>
+                        <p class="text-muted small mb-0">Click any request on the left to view the conversation and update
+                            its status.</p>
                     </div>
                     <?php foreach ($requests as $r):
                         $id = (int) $r['id'];
@@ -426,19 +408,6 @@ page_header('Maintenance', '', [
                             </div>
 
                             <div class="maint-composer">
-                                <div class="maint-quick-chips">
-                                    <button type="button" class="maint-quick-chip"
-                                        data-snippet="We have received your request and are reviewing it.">Reviewing</button>
-                                    <button type="button" class="maint-quick-chip"
-                                        data-snippet="A technician has been scheduled to inspect this.">Technician
-                                        scheduled</button>
-                                    <button type="button" class="maint-quick-chip"
-                                        data-snippet="Could you share a bit more detail or when you are available for access?">Request
-                                        access/details</button>
-                                    <button type="button" class="maint-quick-chip"
-                                        data-snippet="This repair has been completed. Let us know if anything else is needed.">Repair
-                                        completed</button>
-                                </div>
                                 <form method="POST" action="maintenance.php<?= h($actionSuffix) ?>" class="maint-reply-form">
                                     <?= csrf_field() ?>
                                     <input type="hidden" name="request_id" value="<?= $id ?>">
@@ -461,28 +430,6 @@ page_header('Maintenance', '', [
                                         </div>
                                     </div>
                                 </form>
-
-                                <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mt-3 pt-2 border-top">
-                                    <span class="small fw-semibold text-muted">Quick status:</span>
-                                    <div class="maint-stepper" role="group" aria-label="Ticket status">
-                                        <?php foreach ($statuses as $idx => $s):
-                                            $isCurrent = ($r['status'] === $s);
-                                            ?>
-                                            <form method="POST" action="maintenance.php<?= h($actionSuffix) ?>" class="m-0 d-inline">
-                                                <?= csrf_field() ?>
-                                                <input type="hidden" name="request_id" value="<?= $id ?>">
-                                                <input type="hidden" name="status" value="<?= h($s) ?>">
-                                                <input type="hidden" name="message" value="">
-                                                <button type="submit" name="reply"
-                                                    class="maint-step-btn<?= $isCurrent ? ' is-current' : '' ?>"
-                                                    <?= $isCurrent ? 'disabled' : '' ?>>
-                                                    <span class="maint-step-num"><?= $idx + 1 ?></span>
-                                                    <span><?= h($s) ?></span>
-                                                </button>
-                                            </form>
-                                        <?php endforeach; ?>
-                                    </div>
-                                </div>
                             </div>
                         </div>
                     <?php endforeach; ?>
@@ -557,7 +504,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
-    // Initial active pane scroll & mark read
     var initialPane = document.querySelector('.maint-detail-pane.is-active');
     if (initialPane) {
         scrollThreadBottom(initialPane);
@@ -566,7 +512,6 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    // Quick-reply chips
     document.querySelectorAll('.maint-quick-chip').forEach(function (chip) {
         chip.addEventListener('click', function () {
             var composer = chip.closest('.maint-composer');
@@ -577,7 +522,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
-    // Ctrl+Enter / Cmd+Enter to send
     document.querySelectorAll('.maint-reply-textarea').forEach(function (ta) {
         ta.addEventListener('keydown', function (e) {
             if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -589,7 +533,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
-    // Smart search
     var mForm = document.getElementById('maintSearchForm');
     var mInput = document.getElementById('maintSearchInput');
     var mScope = document.getElementById('maintSearchScope');

@@ -24,7 +24,8 @@ function send_sms_at($phone, $message)
         CURLOPT_POSTFIELDS => http_build_query($fields),
         CURLOPT_HTTPHEADER => ['apiKey: ' . AT_API_KEY, 'Accept: application/json', 'Content-Type: application/x-www-form-urlencoded'],
         CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 15,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT => 10,
     ]);
     $result = curl_exec($ch);
     $err = curl_error($ch);
@@ -36,6 +37,69 @@ function send_sms_at($phone, $message)
     $data = json_decode($result, true);
     $status = $data['SMSMessageData']['Recipients'][0]['status'] ?? null;
     return ['ok' => ($status === 'Success'), 'response' => substr($result, 0, 250)];
+}
+
+function send_sms_bulk_at(array $jobs, int $concurrency = 20): array
+{
+    if (!function_exists('curl_multi_init')) {
+        $results = [];
+        foreach ($jobs as $idx => $job) {
+            $results[$idx] = send_sms_at($job['phone'], $job['message']);
+        }
+        return $results;
+    }
+
+    $results = [];
+    foreach (array_chunk($jobs, max(1, $concurrency), true) as $chunk) {
+        $mh = curl_multi_init();
+        $handles = [];
+
+        foreach ($chunk as $idx => $job) {
+            $fields = ['username' => AT_USERNAME, 'to' => $job['phone'], 'message' => $job['message']];
+            if (AT_SENDER_ID !== '') {
+                $fields['from'] = AT_SENDER_ID;
+            }
+            $ch = curl_init(at_endpoint());
+            curl_setopt_array($ch, [
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => http_build_query($fields),
+                CURLOPT_HTTPHEADER => ['apiKey: ' . AT_API_KEY, 'Accept: application/json', 'Content-Type: application/x-www-form-urlencoded'],
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_CONNECTTIMEOUT => 5,
+                CURLOPT_TIMEOUT => 10,
+            ]);
+            curl_multi_add_handle($mh, $ch);
+            $handles[$idx] = $ch;
+        }
+
+        $running = null;
+        do {
+            $status = curl_multi_exec($mh, $running);
+            if ($running && $status === CURLM_OK) {
+                if (curl_multi_select($mh, 1.0) === -1) {
+                    usleep(10000);
+                }
+            }
+        } while ($running > 0 && $status === CURLM_OK);
+
+        foreach ($handles as $idx => $ch) {
+            $body = curl_multi_getcontent($ch);
+            $err = curl_error($ch);
+            if ($err !== '' || $body === false || $body === null) {
+                $results[$idx] = ['ok' => false, 'response' => 'cURL error: ' . $err];
+            } else {
+                $data = json_decode($body, true);
+                $statusText = $data['SMSMessageData']['Recipients'][0]['status'] ?? null;
+                $results[$idx] = ['ok' => ($statusText === 'Success'), 'response' => substr($body, 0, 250)];
+            }
+            curl_multi_remove_handle($mh, $ch);
+            curl_close($ch);
+        }
+
+        curl_multi_close($mh);
+    }
+
+    return $results;
 }
 
 function send_email_at($email, $subject, $message)
@@ -102,7 +166,6 @@ function log_reminder($tenantId, $propertyId, $category, $dueDate, $result, $mes
 }
 
 $today = date('Y-m-d');
-
 $rentals = fetch_active_rentals();
 $candidates = [];
 foreach ($rentals as $r) {
@@ -134,9 +197,18 @@ foreach ($rentals as $r) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_bulk'])) {
     csrf_verify();
+    if (function_exists('set_time_limit')) {
+        @set_time_limit(120);
+    }
+    ignore_user_abort(true);
+
     $sent = 0;
     $skipped = 0;
-    foreach ($candidates as $c) {
+    $smsEnabled = (AT_API_KEY !== '' && AT_USERNAME !== '');
+    $smsJobs = [];
+    $smsMeta = [];
+
+    foreach ($candidates as $idx => $c) {
         if ($c['cooldown_active']) {
             $skipped++;
             continue;
@@ -144,7 +216,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_bulk'])) {
         $r = $c['r'];
         $tenant = ['first_name' => $r['first_name'], 'phone_no' => $r['phone_no'], 'email' => $r['email']];
         $message = reminder_message($c['category'], $tenant, $r, $c['a']);
-        $result = send_reminder_message($tenant, $message);
+
+        if ($smsEnabled) {
+            $phone = normalize_phone($tenant['phone_no']);
+            if ($phone) {
+                $smsJobs[$idx] = ['phone' => $phone, 'message' => $message];
+                $smsMeta[$idx] = ['c' => $c, 'phone' => $phone, 'message' => $message];
+                continue;
+            }
+            $result = ['channel' => 'SMS', 'recipient' => (string) $tenant['phone_no'], 'ok' => false, 'response' => 'Phone number could not be normalized.'];
+        } else {
+            $result = send_reminder_message($tenant, $message);
+        }
+
         log_reminder($r['tenant_id'], $r['id'], $c['category'], $r['rent_due_date'], $result, $message);
         if ($result['ok']) {
             $sent++;
@@ -152,6 +236,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_bulk'])) {
             $skipped++;
         }
     }
+
+    if ($smsJobs) {
+        $bulkResults = send_sms_bulk_at($smsJobs, 20);
+        foreach ($bulkResults as $idx => $res) {
+            $meta = $smsMeta[$idx];
+            $r = $meta['c']['r'];
+            $result = ['channel' => 'SMS', 'recipient' => $meta['phone'], 'ok' => $res['ok'], 'response' => $res['response']];
+            log_reminder($r['tenant_id'], $r['id'], $meta['c']['category'], $r['rent_due_date'], $result, $meta['message']);
+            if ($result['ok']) {
+                $sent++;
+            } else {
+                $skipped++;
+            }
+        }
+    }
+
     log_activity('reminders_sent', "Bulk run: $sent sent, $skipped skipped/failed");
     flash('success', "Reminder run complete: $sent sent, $skipped skipped or failed.");
     redirect('reminders.php');

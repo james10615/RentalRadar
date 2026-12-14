@@ -49,7 +49,7 @@ if (
                 }
 
                 db_exec(
-                    "UPDATE receipts SET received_by = ? WHERE id = ?",
+                    "UPDATE receipts SET received_by = ?, approved_at = NOW() WHERE id = ?",
                     'si',
                     [$admin_id, $receiptId]
                 );
@@ -107,7 +107,6 @@ if (
     } catch (Throwable $e) {
         flash_exception($e);
     }
-
     redirect('payments.php');
 }
 
@@ -129,7 +128,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['make_payment'])) {
         $paymentDate = date('Y-m-d');
     }
 
-
     try {
         if ($propertyId <= 0) {
             throw new UserError('Choose a property.');
@@ -145,7 +143,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['make_payment'])) {
 
         $result = db_transaction(function () use ($propertyId, $amount, $taxRate, $method, $reference, $paymentDate, $remarks) {
             $res = record_payment($propertyId, $amount, $taxRate, $method, $reference, $paymentDate, $remarks);
-            db_exec("UPDATE receipts SET received_by = ? WHERE id = ?", 'si', [current_user_id(), $res['receipt_id']]);
+            db_exec("UPDATE receipts SET received_by = ?, approved_at = NOW() WHERE id = ?", 'si', [current_user_id(), $res['receipt_id']]);
             return $res;
         });
 
@@ -165,7 +163,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['make_payment'])) {
 }
 
 $today = date('Y-m-d');
-
 $rentals_data = db_all(
     "SELECT p.id, p.property_name, p.unit_name, p.rent, p.rent_due_date, p.move_in_date,
             l.id AS lease_id, l.monthly_rent,
@@ -200,14 +197,13 @@ $pendingReceipts = db_all(
      GROUP BY r.id"
 );
 
-
 $paySearch = trim((string) ($_GET['psearch'] ?? ''));
 $payScope = trim((string) ($_GET['pscope'] ?? 'all'));
 if (!in_array($payScope, ['all', 'receipt', 'tenant', 'property', 'ref'], true)) {
     $payScope = 'all';
 }
-$payMethod = trim((string) ($_GET['pmethod'] ?? ''));
 
+$payMethod = trim((string) ($_GET['pmethod'] ?? ''));
 $tab = $_GET['tab'] ?? 'status';
 if (!in_array($tab, ['status', 'history'], true))
     $tab = 'status';
@@ -312,7 +308,7 @@ if (($_GET['export'] ?? '') === 'history') {
          LEFT JOIN properties pr ON pr.id = p.property_id
          WHERE $payWhere
          GROUP BY r.id
-         ORDER BY r.payment_date DESC, r.id DESC",
+         ORDER BY COALESCE(r.approved_at, r.created_at) DESC, r.id DESC",
         $payTypes,
         $payParams
     );
@@ -431,8 +427,6 @@ page_header('Payments', '', [
             </div>
         <?php endif; ?>
 
-
-
         <?php if (count($rentals) === 0): ?>
             <div class="bento-panel">
                 <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
@@ -516,7 +510,6 @@ page_header('Payments', '', [
                 </div>
 
                 <div class="active-filter-bar d-none" id="statusActiveFilterBar"></div>
-
                 <div class="table-responsive" id="statusTableWrap">
                     <table class="table table-hover mb-0" id="statusTable">
                         <thead>
@@ -632,7 +625,7 @@ page_header('Payments', '', [
                 </div>
             </div>
         <?php endif; ?>
-    <?php endif; // $tab === 'status' ?>
+    <?php endif; ?>
 
     <?php if ($tab === 'history'): ?>
         <div class="bento-panel" id="approvedHistoryCard">
@@ -787,7 +780,7 @@ page_header('Payments', '', [
                 <?php endif; ?>
             <?php endif; ?>
         </div>
-    <?php endif; // $tab === 'history' ?>
+    <?php endif; ?>
 
     <?php if ($tab === 'status'): ?>
         <?php foreach ($rentals as $r):
@@ -1037,7 +1030,7 @@ page_header('Payments', '', [
                 </div>
             </div>
         <?php endforeach; ?>
-    <?php endif; // $tab === 'status' ?>
+    <?php endif; ?>
 
 </div>
 
@@ -1077,7 +1070,6 @@ page_header('Payments', '', [
 <?php
 $paymentsJs = <<<'JS'
 document.addEventListener('DOMContentLoaded', function () {
-    // 1. Client-side smart search for Payment Status
     initSmartTable({
         inputId: 'statusSearchInput',
         scopeId: 'statusSearchScope',
@@ -1107,7 +1099,6 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
 
-    // 2. Debounced server-side search for Approved History
     var hForm = document.getElementById('historySearchForm');
     var hInput = document.getElementById('historySearchInput');
     var hScope = document.getElementById('historySearchScope');

@@ -4,7 +4,6 @@ require_admin();
 
 $since = date('Y-m-d H:i:s', time() - LOGIN_LOCK_MINUTES * 60);
 
-// Accounts/IPs currently locked out right now, per the same rule login.php enforces.
 $lockedIps = db_all(
     "SELECT ip, COUNT(*) AS attempts, MAX(attempted_at) AS last_attempt
      FROM login_attempts WHERE attempted_at >= ? GROUP BY ip HAVING attempts >= ?",
@@ -46,7 +45,6 @@ page_header('Login Security', '', [
 ?>
 
 <div class="container-fluid px-0">
-
     <div class="row g-3 g-xl-4 mb-4">
         <div class="col-12 col-sm-4">
             <div class="bento-kpi h-100">

@@ -7,35 +7,28 @@ $scope = trim((string) ($_GET['scope'] ?? 'all'));
 if (!in_array($scope, ['all', 'details', 'admin', 'action', 'ip'], true)) {
     $scope = 'all';
 }
-// Important actions worth surfacing in the filter dropdown.
-// Order below drives the dropdown order (grouped by category).
+
 $importantActions = [
-    // Payments
     'payment_approved',
     'tenant_payment_request',
-    // Deposits
     'deposit_payment_requested',
     'deposit_payment_approved',
     'deposit_paid',
-    // Security & accounts
     'password_changed',
     'tenant_password_reset',
     'tenant_registered',
     'tenant_activated',
     'tenant_reactivated',
     'tenant_deactivated',
-    // Properties & tenancy
     'property_added',
     'tenancy_started',
     'move_out_notice_submitted',
-    // Maintenance (tenant-initiated signals only)
     'maintenance_requested',
     'maintenance_reopened',
     'maintenance_dismissed',
 ];
 
 $filter_action = trim((string) ($_GET['action'] ?? ''));
-// Drop stale ?action= values that are no longer in the important set.
 if ($filter_action !== '' && !in_array($filter_action, $importantActions, true)) {
     $filter_action = '';
 }
@@ -103,7 +96,6 @@ if ($filter_user !== '') {
 }
 
 $where_clause = implode(" AND ", $where);
-
 $total_count = (int) db_value(
     "SELECT COUNT(*) FROM activity_log al LEFT JOIN users u ON al.user_id = u.id_number WHERE $where_clause",
     $types,
@@ -111,7 +103,6 @@ $total_count = (int) db_value(
 );
 
 $pg = paginate($total_count);
-
 $logs = db_all(
     "SELECT al.id, al.created_at, al.action, al.details, al.ip, 
             CONCAT(u.first_name, ' ', u.surname) AS admin_name
@@ -125,8 +116,6 @@ $logs = db_all(
 );
 
 $unique_actions = db_all("SELECT DISTINCT action FROM activity_log ORDER BY action ASC");
-// Keep only whitelisted actions that actually exist in the log,
-// ordered by the curated category order in $importantActions.
 $unique_actions = array_values(array_filter(
     $unique_actions,
     fn($ua) => in_array($ua['action'], $importantActions, true)
@@ -143,9 +132,7 @@ $stats_admins = (int) db_value("SELECT COUNT(DISTINCT user_id) FROM activity_log
 page_header('System Activity Log');
 ?>
 
-
 <div class="container-fluid px-0">
-
     <div class="row g-3 g-xl-4 mb-4">
         <div class="col-md-4">
             <div class="bento-kpi h-100">

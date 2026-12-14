@@ -16,8 +16,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $idNumber = trim($_POST['id_number'] ?? '');
     $password = $_POST['password'] ?? '';
 
-    db_exec("DELETE FROM login_attempts WHERE attempted_at < ?", 's', [date('Y-m-d H:i:s', time() - 86400)]);
-
     if (too_many_attempts($ip, $idNumber)) {
         flash('danger', 'Too many failed attempts. Please wait ' . LOGIN_LOCK_MINUTES . ' minutes.');
         redirect('login.php');
@@ -30,13 +28,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         [$idNumber]
     );
 
-    if ($user && password_verify($password, $user['password'])) {
-        if ((int) $user['is_active'] === 0) {
-            db_exec("INSERT INTO login_attempts (ip, id_number, attempted_at) VALUES (?, ?, ?)", 'sss', [$ip, $idNumber, date('Y-m-d H:i:s')]);
-            flash('danger', 'This account has been deactivated. Please contact your landlord if you believe this is an error.');
-            redirect('login.php');
-        }
-
+    $validPassword = $user && password_verify($password, $user['password']);
+    if ($validPassword && (int) $user['is_active'] === 1) {
         db_exec("DELETE FROM login_attempts WHERE id_number = ?", 's', [$idNumber]);
         session_regenerate_id(true);
         $_SESSION['id_number'] = $user['id_number'];
@@ -68,7 +61,6 @@ auth_header('Sign in to your account', 430, true, 'fa-building');
 
 <form method="POST" action="login.php" id="loginForm">
     <?php echo csrf_field(); ?>
-
     <div class="mb-3">
         <label for="id_number" class="form-label small fw-semibold text-muted text-uppercase">ID Number</label>
         <div class="auth-input-wrap">
@@ -98,7 +90,6 @@ auth_header('Sign in to your account', 430, true, 'fa-building');
         <span>Sign In</span>
         <i class="fas fa-arrow-right ms-2"></i>
     </button>
-
     <div class="text-center text-muted small pt-2 border-top">
         <i class="fas fa-lock me-1 opacity-75"></i> Protected session access
     </div>

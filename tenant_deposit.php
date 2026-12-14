@@ -75,20 +75,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['request_deposit_payme
 
         $remaining = (float) $deposit['amount_due'] - (float) $deposit['amount_paid'];
 
-        if ($amount > $remaining + 0.004) {
-            throw new UserError('Your request cannot exceed the remaining balance of ' . money($remaining) . '.');
-        }
-
-        $pending = (int) db_value(
-            "SELECT COUNT(*)
+        $pendingTotal = (float) db_value(
+            "SELECT COALESCE(SUM(amount), 0)
              FROM deposit_payment_requests
              WHERE deposit_id = ? AND tenant_id = ? AND status = 'Pending'",
             'is',
             [(int) $deposit['id'], $me]
         );
 
-        if ($pending > 0) {
-            throw new UserError('You already have a deposit payment awaiting review.');
+        $available = max(0, $remaining - $pendingTotal);
+
+        if ($available <= 0.004) {
+            throw new UserError('You already have pending deposit payment requests covering the full remaining balance.');
+        }
+
+        if ($amount > $available + 0.004) {
+            throw new UserError('Your request cannot exceed the available balance of ' . money($available) . '.');
         }
 
         with_reference_lock($reference, function () use ($deposit, $me, $amount, $paymentDate, $method, $reference, $notes) {
@@ -212,6 +214,13 @@ $paymentRequests = ($lease && !empty($lease['deposit_id'])) ? db_all(
     [(int) $lease['deposit_id'], $me]
 ) : [];
 
+$pendingRequestTotal = 0.0;
+foreach ($paymentRequests as $pr) {
+    if ($pr['status'] === 'Pending') {
+        $pendingRequestTotal += (float) $pr['amount'];
+    }
+}
+
 $moveOutNotices = $lease ? db_all(
     "SELECT id, intended_move_out_date, message, status, admin_note, created_at
      FROM move_out_notices
@@ -248,17 +257,20 @@ if (!in_array($tab, ['deposit', 'moveout'], true)) {
     $tab = (strpos($highlightId, 'notice-') === 0) ? 'moveout' : 'deposit';
 }
 
-ob_start(); ?>
-<nav class="report-seg-tabs no-print" aria-label="Deposit Views">
-    <a href="tenant_deposit.php?tab=deposit" class="report-seg-btn <?php echo $tab === 'deposit' ? 'active' : ''; ?>">
-        <i class="fas fa-vault"></i><span>Deposit</span>
-    </a>
-    <a href="tenant_deposit.php?tab=moveout" class="report-seg-btn <?php echo $tab === 'moveout' ? 'active' : ''; ?>">
-        <i class="fas fa-door-open"></i><span>Move-Out</span>
-    </a>
-</nav>
-<?php
-$headerActions = ob_get_clean();
+$headerActions = '';
+if (empty($endedLease)) {
+    ob_start(); ?>
+    <nav class="report-seg-tabs no-print" aria-label="Deposit Views">
+        <a href="tenant_deposit.php?tab=deposit" class="report-seg-btn <?php echo $tab === 'deposit' ? 'active' : ''; ?>">
+            <i class="fas fa-vault"></i><span>Deposit</span>
+        </a>
+        <a href="tenant_deposit.php?tab=moveout" class="report-seg-btn <?php echo $tab === 'moveout' ? 'active' : ''; ?>">
+            <i class="fas fa-door-open"></i><span>Move-Out</span>
+        </a>
+    </nav>
+    <?php
+    $headerActions = ob_get_clean();
+}
 
 page_header('My Deposit & Move-Out', '', [
     'icon' => $tab === 'moveout' ? 'fa-door-open' : 'fa-vault',
@@ -270,6 +282,7 @@ page_header('My Deposit & Move-Out', '', [
 $amountDue = (float) ($lease['amount_due'] ?? 0);
 $amountPaid = (float) ($lease['amount_paid'] ?? 0);
 $remaining = max(0, $amountDue - $amountPaid);
+$availableToRequest = max(0, $remaining - $pendingRequestTotal);
 $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
 ?>
 
@@ -279,11 +292,15 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
         <?php if (!empty($endedLease)):
             $depStatus = $endedLease['deposit_status'] ?? '';
             $deductions = (float) ($endedLease['deductions'] ?? 0);
+            $depositPaid = (float) ($endedLease['amount_paid'] ?? 0);
+            $noDepositPaid = $depositPaid <= 0.004 && $depStatus !== 'Refunded';
+            $heroTone = $noDepositPaid ? 'tone-primary' : ($depStatus === 'Refunded' ? 'tone-success' : 'tone-warning');
+            $heroIcon = $noDepositPaid ? 'fa-circle-info' : ($depStatus === 'Refunded' ? 'fa-hand-holding-usd' : 'fa-door-open');
             ?>
             <div class="bento-panel p-4">
                 <div class="d-flex align-items-start gap-3 flex-wrap mb-4">
-                    <span class="moveout-hero-icon <?php echo $depStatus === 'Refunded' ? 'tone-success' : 'tone-warning'; ?>">
-                        <i class="fas <?php echo $depStatus === 'Refunded' ? 'fa-hand-holding-usd' : 'fa-door-open'; ?>"></i>
+                    <span class="moveout-hero-icon <?php echo $heroTone; ?>">
+                        <i class="fas <?php echo $heroIcon; ?>"></i>
                     </span>
                     <div>
                         <div class="moveout-hero-eyebrow">Moved Out</div>
@@ -347,6 +364,13 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
                             <?php endif; ?>
                         </div>
                     </div>
+                <?php elseif ($noDepositPaid): ?>
+                    <div class="alert alert-info border-0 rounded-4 mb-0">
+                        <strong><i class="fas fa-info-circle me-2"></i>No Deposit Was Paid</strong>
+                        <div class="small mt-1">
+                            No security deposit was paid for this tenancy, so there is nothing to refund and no further action is needed.
+                        </div>
+                    </div>
                 <?php else: ?>
                     <div class="alert alert-info border-0 rounded-4 mb-0">
                         You have been moved out of this unit. No deposit refund is pending.
@@ -393,6 +417,15 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
                 <div class="progress deposit-progress mt-3">
                     <div class="progress-bar bg-success" style="width: <?php echo $progress; ?>%"></div>
                 </div>
+                <?php if ($pendingRequestTotal > 0.004): ?>
+                    <div class="small text-muted mt-2">
+                        <i class="fas fa-hourglass-half me-1"></i>
+                        <?php echo money($pendingRequestTotal); ?> pending review
+                        <?php if ($availableToRequest > 0.004): ?>
+                            &middot; <?php echo money($availableToRequest); ?> still available to request
+                        <?php endif; ?>
+                    </div>
+                <?php endif; ?>
             <?php else: ?>
                 <div class="alert alert-warning mb-0 mt-3">Your lease has no deposit record yet. Contact the property manager.</div>
             <?php endif; ?>
@@ -405,13 +438,13 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
                         <h5 class="fw-bold"><i class="fas fa-vault text-primary me-2"></i>Submit Deposit Payment</h5>
                         <p class="text-muted small">Your payment is recorded only after manager approval.</p>
 
-                        <?php if (!empty($lease['deposit_id']) && $remaining > 0): ?>
+                        <?php if (!empty($lease['deposit_id']) && $availableToRequest > 0.004): ?>
                             <form method="post" action="tenant_deposit.php" class="d-flex flex-column flex-grow-1">
                                 <?php echo csrf_field(); ?>
                                 <div class="row g-3 mb-3">
                                     <div class="col-md-6">
                                         <label class="form-label">Amount (Kshs)</label>
-                                        <input name="amount" type="number" min="0.01" max="<?php echo h($remaining); ?>"
+                                        <input name="amount" type="number" min="0.01" max="<?php echo h($availableToRequest); ?>"
                                             step="0.01" class="form-control" required>
                                     </div>
                                     <div class="col-md-6">
@@ -447,10 +480,17 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
                                     style="width:72px;height:72px;">
                                     <i class="fas fa-circle-check text-success fa-2x"></i>
                                 </div>
-                                <h6 class="fw-bold mb-1">Deposit Fully Paid</h6>
-                                <p class="text-muted small mb-0">
-                                    <?php echo !empty($lease['deposit_id']) ? 'No further deposit payment is required.' : 'No deposit payment is currently required.'; ?>
-                                </p>
+                                <?php if ($remaining > 0.004 && $availableToRequest <= 0.004): ?>
+                                    <h6 class="fw-bold mb-1">Pending Approval</h6>
+                                    <p class="text-muted small mb-0">
+                                        Your pending payment request(s) cover the full remaining balance. Wait for them to be reviewed.
+                                    </p>
+                                <?php else: ?>
+                                    <h6 class="fw-bold mb-1">Deposit Fully Paid</h6>
+                                    <p class="text-muted small mb-0">
+                                        <?php echo !empty($lease['deposit_id']) ? 'No further deposit payment is required.' : 'No deposit payment is currently required.'; ?>
+                                    </p>
+                                <?php endif; ?>
                             </div>
                         <?php endif; ?>
                     </div>

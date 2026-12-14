@@ -62,7 +62,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['change_rent'])) {
 }
 
 $today = date('Y-m-d');
-
 $leases_data = db_all(
     "SELECT l.id AS lease_id, l.status, l.start_date, l.end_date, l.move_out_date, l.monthly_rent, l.notes,
             p.id AS property_id, p.property_name, p.unit_name, p.rent_due_date, p.move_in_date,
@@ -76,7 +75,6 @@ $leases_data = db_all(
      JOIN users u ON u.id_number = l.tenant_id
      ORDER BY l.status ASC, l.start_date DESC"
 );
-
 
 $leases = [];
 foreach ($leases_data as $row) {
@@ -207,7 +205,6 @@ page_header('Lease Agreements', '', [
             </div>
 
             <div class="active-filter-bar d-none no-print" id="leaseActiveFilterBar"></div>
-
             <div class="table-responsive" id="leaseTableWrap">
                 <table class="table table-hover mb-0" id="leaseTable">
                     <thead>
@@ -233,7 +230,6 @@ page_header('Lease Agreements', '', [
                             $a = $l['arrears'];
                             $endFor = $l['status'] === 'Ended' ? ($l['move_out_date'] ?: $l['end_date'] ?: $today) : $today;
                             $monthsRunning = max(0, (int) floor((strtotime($endFor) - strtotime($l['start_date'])) / (30.44 * 86400)));
-
                             $paidUpto = ($tab === 'Active' && !empty($a['next_due'])) ? $a['next_due'] : null;
                             $leaseStatus = '';
                             $balanceMonths = [];
@@ -370,6 +366,20 @@ foreach ($leases as $l):
         [$lid]
     );
 
+    $pastLeases = db_all(
+        "SELECT l2.id AS past_lease_id, l2.start_date, l2.end_date, l2.move_out_date,
+            p2.property_name, p2.unit_name,
+            COALESCE(SUM(pay.amount_paid), 0) AS total_paid
+     FROM leases l2
+     JOIN properties p2 ON p2.id = l2.property_id
+     LEFT JOIN payments pay ON pay.lease_id = l2.id
+     WHERE l2.tenant_id = ? AND l2.id != ? AND l2.status = 'Ended'
+     GROUP BY l2.id
+     ORDER BY l2.start_date DESC",
+        'si',
+        [$l['tenant_id'], $lid]
+    );
+
     $anchorDate = $l['move_in_date'] ?: $a['next_due'];
     $baseRent = (float) $l['monthly_rent'];
     $remainingPaid = round((float) ($l['total_paid_approved'] ?? 0), 2);
@@ -491,6 +501,46 @@ foreach ($leases as $l):
                             </div>
                         <?php endif; ?>
                     </div>
+                    <?php if (!empty($pastLeases)): ?>
+                        <div class="mt-4">
+                            <h6 class="fw-bold mb-3"><i class="fas fa-box-archive me-2 text-primary"></i>Previous Leases (
+                                <?php echo count($pastLeases); ?>)
+                            </h6>
+                            <div class="accordion" id="prevLeaseAccordion<?php echo $lid; ?>">
+                                <?php foreach ($pastLeases as $pl):
+                                    $plId = (int) $pl['past_lease_id']; ?>
+                                    <div class="accordion-item">
+                                        <h2 class="accordion-header">
+                                            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse"
+                                                data-bs-target="#prevLeaseCollapse<?php echo $plId; ?>" aria-expanded="false">
+                                                <div class="d-flex justify-content-between w-100 me-3">
+                                                    <span>
+                                                        <?php echo h($pl['property_name'] . ' — ' . $pl['unit_name']); ?>
+                                                    </span>
+                                                    <span class="small text-muted">
+                                                        <?php echo fmt_date($pl['start_date']); ?> &rarr;
+                                                        <?php echo fmt_date($pl['move_out_date'] ?: $pl['end_date']); ?>
+                                                        &bull; Paid:
+                                                        <?php echo money($pl['total_paid']); ?>
+                                                    </span>
+                                                </div>
+                                            </button>
+                                        </h2>
+                                        <div id="prevLeaseCollapse<?php echo $plId; ?>"
+                                            class="accordion-collapse collapse prev-lease-collapse"
+                                            data-lease-id="<?php echo $plId; ?>" data-loaded="0"
+                                            data-bs-parent="#prevLeaseAccordion<?php echo $lid; ?>">
+                                            <div class="accordion-body p-0">
+                                                <div class="text-center py-3 text-muted small">
+                                                    <i class="fas fa-spinner fa-spin"></i>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                    <?php endif; ?>
                 </div>
 
                 <div
@@ -635,5 +685,19 @@ $leasesJs = "document.addEventListener('DOMContentLoaded', function () {\n"
         . "            return row.dataset.status === chip;\n"
         . "        }\n" : "\n")
     . "    });\n"
+    . "});\n"
+    . "document.addEventListener('shown.bs.collapse', function (e) {\n"
+    . "    var panel = e.target;\n"
+    . "    if (!panel.classList.contains('prev-lease-collapse') || panel.dataset.loaded === '1') return;\n"
+    . "    var body = panel.querySelector('.accordion-body');\n"
+    . "    fetch('lease_payment_history.php?lease_id=' + panel.dataset.leaseId)\n"
+    . "        .then(function (res) { return res.text(); })\n"
+    . "        .then(function (html) {\n"
+    . "            body.innerHTML = html;\n"
+    . "            panel.dataset.loaded = '1';\n"
+    . "        })\n"
+    . "        .catch(function () {\n"
+    . "            body.innerHTML = '<div class=\"text-center py-3 text-danger small\">Failed to load payment history.</div>';\n"
+    . "        });\n"
     . "});";
 page_footer($leasesJs);
