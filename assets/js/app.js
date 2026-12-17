@@ -1,3 +1,19 @@
+function moveSegGlide(container, btn, instant) {
+  if (!container || !btn) return;
+  var glide = container.querySelector(".seg-glide");
+  if (!glide) return;
+  if (instant) glide.style.transition = "none";
+  glide.style.width = btn.offsetWidth + "px";
+  glide.style.height = btn.offsetHeight + "px";
+  glide.style.borderRadius = getComputedStyle(btn).borderRadius;
+  glide.style.transform =
+    "translate(" + btn.offsetLeft + "px, " + btn.offsetTop + "px)";
+  if (instant) {
+    glide.offsetHeight;
+    glide.style.transition = "";
+  }
+}
+
 document.addEventListener("DOMContentLoaded", function () {
   document.querySelectorAll(".pass-toggle-btn").forEach(function (button) {
     button.addEventListener("click", function () {
@@ -10,6 +26,60 @@ document.addEventListener("DOMContentLoaded", function () {
       input.type = show ? "text" : "password";
       icon.classList.toggle("fa-eye", !show);
       icon.classList.toggle("fa-eye-slash", show);
+    });
+  });
+
+  // Auto-init segmented pill glide
+  function syncAllGlides(instant) {
+    document.querySelectorAll(".seg-glide-tabs").forEach(function (container) {
+      var active = container.querySelector(".active");
+      if (active) moveSegGlide(container, active, instant);
+    });
+  }
+  syncAllGlides(true);
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(function () {
+      syncAllGlides(true);
+    });
+  }
+  window.addEventListener("resize", function () {
+    syncAllGlides(true);
+  });
+
+  document.querySelectorAll(".seg-glide-tabs").forEach(function (container) {
+    container.addEventListener("click", function (e) {
+      var btn = e.target.closest(".report-seg-btn, .filter-chip");
+      if (!btn || !container.contains(btn)) return;
+      moveSegGlide(container, btn, false);
+    });
+  });
+
+  // Auto-focus compact search on click
+  document.querySelectorAll(".smart-search-compact").forEach(function (box) {
+    box.addEventListener("click", function () {
+      var inp = box.querySelector(".smart-search-input");
+      if (inp) inp.focus();
+    });
+  });
+
+  // Client-side tab switching via data-tab-target
+  document.querySelectorAll("[data-tab-target]").forEach(function (btn) {
+    btn.addEventListener("click", function (e) {
+      e.preventDefault();
+      var group = btn.closest(".report-seg-tabs");
+      if (group) {
+        group.querySelectorAll("[data-tab-target]").forEach(function (b) {
+          b.classList.toggle("active", b === btn);
+          var pane = document.querySelector(b.dataset.tabTarget);
+          if (pane) pane.classList.toggle("d-none", b !== btn);
+        });
+        moveSegGlide(group, btn, false);
+      }
+      if (btn.dataset.tabParam) {
+        var url = new URL(window.location.href);
+        url.searchParams.set("tab", btn.dataset.tabParam);
+        window.history.replaceState({}, "", url);
+      }
     });
   });
 });
@@ -203,6 +273,14 @@ function initSmartTable(cfg) {
     });
   });
 
+  function syncChipsGlide() {
+    if (!cfg.chipsId) return;
+    var container = document.getElementById(cfg.chipsId);
+    if (!container) return;
+    var active = container.querySelector(".filter-chip.active");
+    if (active) moveSegGlide(container, active, false);
+  }
+
   if (activeBar) {
     activeBar.addEventListener("click", function (e) {
       var btn = e.target.closest("[data-clear]");
@@ -214,6 +292,7 @@ function initSmartTable(cfg) {
         chips.forEach(function (c) {
           c.classList.toggle("active", c.dataset.chip === "all");
         });
+        syncChipsGlide();
       }
       filterRows();
     });
@@ -227,6 +306,7 @@ function initSmartTable(cfg) {
       chips.forEach(function (c) {
         c.classList.toggle("active", c.dataset.chip === "all");
       });
+      syncChipsGlide();
       filterRows();
     });
   }
@@ -243,6 +323,7 @@ function initSmartTable(cfg) {
     document.addEventListener("keydown", function (e) {
       if (
         e.key === "/" &&
+        input.offsetParent !== null &&
         !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) &&
         !document.querySelector(".modal.show")
       ) {

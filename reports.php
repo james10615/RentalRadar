@@ -255,27 +255,28 @@ if ($tab === 'portfolio') {
 }
 
 ob_start(); ?>
-<nav class="report-seg-tabs no-print" aria-label="Report Views">
-    <a href="reports.php?tab=portfolio" class="report-seg-btn <?php echo $tab === 'portfolio' ? 'active' : ''; ?>">
+<nav class="report-seg-tabs seg-glide-tabs no-print" id="reportViewTabs" aria-label="Report Views">
+    <span class="seg-glide" aria-hidden="true"></span>
+    <a href="reports.php?tab=portfolio" data-report-tab="portfolio"
+        class="report-seg-btn <?php echo $tab === 'portfolio' ? 'active' : ''; ?>">
         <i class="fas fa-chart-pie"></i><span>Portfolio</span>
     </a>
     <a href="reports.php?tab=property<?php echo $selected_prop > 0 ? '&prop_id=' . $selected_prop : ''; ?>"
-        class="report-seg-btn <?php echo $tab === 'property' ? 'active' : ''; ?>">
+        data-report-tab="property" class="report-seg-btn <?php echo $tab === 'property' ? 'active' : ''; ?>">
         <i class="fas fa-building"></i><span>Property</span>
     </a>
     <a href="reports.php?tab=tenant<?php echo $selected_tenant !== '' ? '&tenant_id=' . urlencode($selected_tenant) : ''; ?>"
-        class="report-seg-btn <?php echo $tab === 'tenant' ? 'active' : ''; ?>">
+        data-report-tab="tenant" class="report-seg-btn <?php echo $tab === 'tenant' ? 'active' : ''; ?>">
         <i class="fas fa-user"></i><span>Tenant</span>
     </a>
 </nav>
 <button type="button" class="btn tax-header-control tax-header-btn no-print" onclick="window.print()">
     <i class="fas fa-print text-secondary"></i><span>Print</span>
 </button>
-<?php if ($exportUrl !== ''): ?>
-    <a href="<?php echo h($exportUrl); ?>" class="btn tax-header-control tax-header-btn-primary no-print">
-        <i class="fas fa-download"></i><span>Export CSV</span>
-    </a>
-<?php endif; ?>
+<a href="<?php echo h($exportUrl ?: '#'); ?>" id="reportExportBtn"
+    class="btn tax-header-control tax-header-btn-primary no-print <?php echo $exportUrl === '' ? 'd-none' : ''; ?>">
+    <i class="fas fa-download"></i><span>Export CSV</span>
+</a>
 <?php
 $headerActions = ob_get_clean();
 
@@ -313,7 +314,7 @@ page_header('Reports & Analytics', $extraHead, [
 ]);
 ?>
 
-<div class="container-fluid px-0 reports-modern">
+<<div class="container-fluid px-0 reports-modern" id="reportTabContent">
 
     <?php if ($tab === 'portfolio'): ?>
         <div class="row g-3 g-xl-4 mb-4">
@@ -424,7 +425,8 @@ page_header('Reports & Analytics', $extraHead, [
                             </div>
                         </div>
                         <div class="bento-chart-wrap">
-                            <canvas id="topUnitRevenueChart"></canvas>
+                            <canvas id="topUnitRevenueChart" data-labels="<?php echo h(json_encode($revLabels)); ?>"
+                                data-values="<?php echo h(json_encode($revValues)); ?>"></canvas>
                         </div>
                     </div>
                 </div>
@@ -437,7 +439,8 @@ page_header('Reports & Analytics', $extraHead, [
                             </div>
                         </div>
                         <div class="bento-donut-wrap flex-grow-1">
-                            <canvas id="reportOccDonut"></canvas>
+                            <canvas id="reportOccDonut" data-occ="<?php echo (int) $occ_count; ?>"
+                                data-vac="<?php echo (int) $vac_count; ?>"></canvas>
                             <div class="donut-center">
                                 <div class="donut-pct tabular-nums"><?php echo $occupancy_rate; ?>%</div>
                                 <div class="donut-sub">Occupied</div>
@@ -459,11 +462,40 @@ page_header('Reports & Analytics', $extraHead, [
                 <div class="d-flex align-items-center gap-2">
                     <h6 class="mb-0 fw-bold"><i class="fas fa-layer-group me-2 text-primary"></i>Portfolio Unit Directory
                     </h6>
-                    <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill" id="portUnitCount">
-                        <?php echo $prop_count; ?> unit(s)
-                    </span>
+                    <span class="d-none" id="portUnitCount"></span>
                 </div>
-                <a href="properties.php" class="btn btn-sm btn-light rounded-pill px-3 no-print">Manage Units</a>
+
+                <div class="d-flex flex-wrap align-items-center justify-content-end gap-2 no-print">
+                    <?php if ($prop_count > 0): ?>
+                        <form class="m-0" onsubmit="return false;">
+                            <div class="smart-search-group smart-search-compact">
+                                <i class="fas fa-search smart-search-icon"></i>
+                                <input type="text" id="portUnitSearch" class="smart-search-input"
+                                    placeholder="Search property, unit, or tenant..." autocomplete="off">
+                                <kbd class="smart-search-kbd" id="portUnitKbd" title="Press / to search">/</kbd>
+                                <button type="button" class="smart-search-clear d-none" id="portUnitClear" title="Clear search"
+                                    aria-label="Clear search">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
+                        </form>
+
+                        <div class="filter-chips seg-glide-tabs" id="portUnitChips">
+                            <span class="seg-glide" aria-hidden="true"></span>
+                            <button type="button" class="filter-chip active" data-chip="all">
+                                All <span class="filter-chip-count"><?php echo $prop_count; ?></span>
+                            </button>
+                            <button type="button" class="filter-chip" data-chip="occupied">
+                                Occupied <span class="filter-chip-count"><?php echo $occ_count; ?></span>
+                            </button>
+                            <button type="button" class="filter-chip" data-chip="vacant">
+                                Vacant <span class="filter-chip-count"><?php echo $vac_count; ?></span>
+                            </button>
+                        </div>
+                    <?php endif; ?>
+
+                    <a href="properties.php" class="btn btn-sm btn-light rounded-pill px-3">Manage Units</a>
+                </div>
             </div>
 
             <?php if ($prop_count === 0): ?>
@@ -477,38 +509,6 @@ page_header('Reports & Analytics', $extraHead, [
                     <a href="properties.php" class="btn btn-sm btn-primary">Add Property</a>
                 </div>
             <?php else: ?>
-                <div class="table-toolbar no-print">
-                    <form class="m-0" onsubmit="return false;">
-                        <div class="smart-search-group">
-                            <select id="portUnitScope" class="smart-search-scope" aria-label="Search field">
-                                <option value="all">All Fields</option>
-                                <option value="property">Property</option>
-                                <option value="unit">Unit</option>
-                                <option value="tenant">Tenant</option>
-                            </select>
-                            <i class="fas fa-search smart-search-icon"></i>
-                            <input type="text" id="portUnitSearch" class="smart-search-input"
-                                placeholder="Search property, unit, or tenant..." autocomplete="off">
-                            <kbd class="smart-search-kbd" id="portUnitKbd" title="Press / to search">/</kbd>
-                            <button type="button" class="smart-search-clear d-none" id="portUnitClear" title="Clear search"
-                                aria-label="Clear search">
-                                <i class="fas fa-times"></i>
-                            </button>
-                        </div>
-                    </form>
-
-                    <div class="filter-chips" id="portUnitChips">
-                        <button type="button" class="filter-chip active" data-chip="all">
-                            All <span class="filter-chip-count"><?php echo $prop_count; ?></span>
-                        </button>
-                        <button type="button" class="filter-chip" data-chip="occupied">
-                            Occupied <span class="filter-chip-count"><?php echo $occ_count; ?></span>
-                        </button>
-                        <button type="button" class="filter-chip" data-chip="vacant">
-                            Vacant <span class="filter-chip-count"><?php echo $vac_count; ?></span>
-                        </button>
-                    </div>
-                </div>
 
                 <div class="active-filter-bar d-none no-print" id="portUnitActiveBar"></div>
 
@@ -1009,105 +1009,198 @@ page_header('Reports & Analytics', $extraHead, [
         <?php endif; ?>
     <?php endif; ?>
 
-</div>
+    </div>
 
-<?php
-$revLabelsJson = json_encode($revLabels ?? []);
-$revValuesJson = json_encode($revValues ?? []);
-$occC = (int) $occ_count;
-$vacC = (int) $vac_count;
+    <?php
+    $revLabelsJson = json_encode($revLabels ?? []);
+    $revValuesJson = json_encode($revValues ?? []);
+    $occC = (int) $occ_count;
+    $vacC = (int) $vac_count;
 
-$reportsJs = <<<JS
-document.addEventListener('DOMContentLoaded', function () {
-    if (typeof initSmartTable === 'function') {
-        initSmartTable({
-            inputId: 'portUnitSearch',
-            scopeId: 'portUnitScope',
-            clearId: 'portUnitClear',
-            kbdId: 'portUnitKbd',
-            activeBarId: 'portUnitActiveBar',
-            countId: 'portUnitCount',
-            tableId: 'portUnitTable',
-            tableWrapId: 'portUnitTableWrap',
-            emptyStateId: 'portUnitEmpty',
-            resetBtnId: 'portUnitReset',
-            chipsId: 'portUnitChips',
-            itemLabel: 'unit(s)',
-            searchFields: ['property', 'unit', 'tenant'],
-            placeholders: {
-                all: 'Search property, unit, or tenant...',
-                property: 'Search by property name...',
-                unit: 'Search by unit name...',
-                tenant: 'Search by tenant name...'
-            },
-            scopeLabels: {
-                all: 'All',
-                property: 'Property',
-                unit: 'Unit',
-                tenant: 'Tenant'
-            },
-            chipLabels: {
-                occupied: 'Occupied',
-                vacant: 'Vacant'
-            },
-            matchChip: function (row, chip) {
-                if (chip === 'all') return true;
-                return row.dataset.occ === chip;
-            }
-        });
-    }
+    $reportsJs = <<<'JS'
+    document.addEventListener('DOMContentLoaded', function () {
+    var reportContent = document.getElementById('reportTabContent');
+    var reportTabs = document.getElementById('reportViewTabs');
 
-    if (typeof Chart === 'undefined') return;
-
-    var revEl = document.getElementById('topUnitRevenueChart');
-    if (revEl) {
-        new Chart(revEl, {
-            type: 'bar',
-            data: {
-                labels: {$revLabelsJson},
-                datasets: [{
-                    label: 'Lifetime Paid (Kshs)',
-                    data: {$revValuesJson},
-                    backgroundColor: '#2563eb',
-                    borderRadius: 6,
-                    barThickness: 18
-                }]
-            },
-            options: {
-                indexAxis: 'y',
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: { legend: { display: false } },
-                scales: {
-                    x: { beginAtZero: true, grid: { color: '#f1f5f9' }, ticks: { font: { family: 'Inter', size: 11 }, color: '#64748b' } },
-                    y: { grid: { display: false }, ticks: { font: { family: 'Inter', size: 11 }, color: '#334155' } }
+    function initReportWidgets() {
+        if (typeof initSmartTable === 'function' && document.getElementById('portUnitTable')) {
+            initSmartTable({
+                inputId: 'portUnitSearch',
+                clearId: 'portUnitClear',
+                kbdId: 'portUnitKbd',
+                activeBarId: 'portUnitActiveBar',
+                countId: 'portUnitCount',
+                tableId: 'portUnitTable',
+                tableWrapId: 'portUnitTableWrap',
+                emptyStateId: 'portUnitEmpty',
+                resetBtnId: 'portUnitReset',
+                chipsId: 'portUnitChips',
+                itemLabel: 'unit(s)',
+                searchFields: ['property', 'unit', 'tenant'],
+                placeholders: {
+                    all: 'Search property, unit, or tenant...'
+                },
+                chipLabels: {
+                    occupied: 'Occupied',
+                    vacant: 'Vacant'
+                },
+                matchChip: function (row, chip) {
+                    if (chip === 'all') return true;
+                    return row.dataset.occ === chip;
                 }
-            }
+            });
+        }
+
+        if (reportContent) {
+            reportContent.querySelectorAll('.smart-search-compact').forEach(function (box) {
+                if (box.dataset.compactBound === '1') return;
+                box.dataset.compactBound = '1';
+                box.addEventListener('click', function () {
+                    var inp = box.querySelector('.smart-search-input');
+                    if (inp) inp.focus();
+                });
+            });
+
+            reportContent.querySelectorAll('.seg-glide-tabs').forEach(function (container) {
+                var active = container.querySelector('.active');
+                if (active && typeof moveSegGlide === 'function') {
+                    moveSegGlide(container, active, true);
+                }
+                if (container.dataset.glideBound !== '1') {
+                    container.dataset.glideBound = '1';
+                    container.addEventListener('click', function (e) {
+                        var btn = e.target.closest('.report-seg-btn, .filter-chip');
+                        if (btn && container.contains(btn) && typeof moveSegGlide === 'function') {
+                            moveSegGlide(container, btn, false);
+                        }
+                    });
+                }
+            });
+        }
+
+        if (typeof Chart === 'undefined') return;
+
+        var revEl = document.getElementById('topUnitRevenueChart');
+        if (revEl) {
+            var revLabels = JSON.parse(revEl.dataset.labels || '[]');
+            var revValues = JSON.parse(revEl.dataset.values || '[]');
+            new Chart(revEl, {
+                type: 'bar',
+                data: {
+                    labels: revLabels,
+                    datasets: [{
+                        label: 'Lifetime Paid (Kshs)',
+                        data: revValues,
+                        backgroundColor: '#2563eb',
+                        borderRadius: 6,
+                        barThickness: 18
+                    }]
+                },
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { beginAtZero: true, grid: { color: '#f1f5f9' }, ticks: { font: { family: 'Inter', size: 11 }, color: '#64748b' } },
+                        y: { grid: { display: false }, ticks: { font: { family: 'Inter', size: 11 }, color: '#334155' } }
+                    }
+                }
+            });
+        }
+
+        var donEl = document.getElementById('reportOccDonut');
+        if (donEl) {
+            var occC = parseInt(donEl.dataset.occ || '0', 10);
+            var vacC = parseInt(donEl.dataset.vac || '0', 10);
+            new Chart(donEl, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Occupied', 'Vacant'],
+                    datasets: [{
+                        data: [occC, vacC],
+                        backgroundColor: ['#2563eb', '#e2e8f0'],
+                        borderWidth: 0,
+                        hoverOffset: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '74%',
+                    plugins: { legend: { display: false } }
+                }
+            });
+        }
+    }
+
+    function loadReportTab(urlStr, pushHistory) {
+        if (!reportContent) return;
+        reportContent.style.opacity = '0.55';
+        fetch(urlStr, { headers: { 'X-Requested-With': 'fetch' } })
+            .then(function (res) { return res.text(); })
+            .then(function (html) {
+                var doc = new DOMParser().parseFromString(html, 'text/html');
+                var nextContent = doc.getElementById('reportTabContent');
+                if (nextContent) {
+                    reportContent.innerHTML = nextContent.innerHTML;
+                }
+
+                var nextExport = doc.getElementById('reportExportBtn');
+                var curExport = document.getElementById('reportExportBtn');
+                if (nextExport && curExport) {
+                    curExport.href = nextExport.getAttribute('href') || '#';
+                    curExport.className = nextExport.className;
+                }
+
+                var targetTab = new URL(urlStr, window.location.origin).searchParams.get('tab') || 'portfolio';
+                if (reportTabs) {
+                    var activeBtn = null;
+                    reportTabs.querySelectorAll('[data-report-tab]').forEach(function (b) {
+                        var isMatch = b.dataset.reportTab === targetTab;
+                        b.classList.toggle('active', isMatch);
+                        if (isMatch) activeBtn = b;
+                    });
+                    if (activeBtn && typeof moveSegGlide === 'function') {
+                        moveSegGlide(reportTabs, activeBtn, false);
+                    }
+                }
+
+                if (pushHistory) {
+                    window.history.pushState({}, '', urlStr);
+                }
+                initReportWidgets();
+            })
+            .finally(function () {
+                reportContent.style.opacity = '';
+            });
+    }
+
+    initReportWidgets();
+
+    if (reportTabs) {
+        reportTabs.addEventListener('click', function (e) {
+            var link = e.target.closest('a[data-report-tab]');
+            if (!link) return;
+            e.preventDefault();
+            loadReportTab(link.href, true);
         });
     }
 
-    var donEl = document.getElementById('reportOccDonut');
-    if (donEl) {
-        new Chart(donEl, {
-            type: 'doughnut',
-            data: {
-                labels: ['Occupied', 'Vacant'],
-                datasets: [{
-                    data: [{$occC}, {$vacC}],
-                    backgroundColor: ['#2563eb', '#e2e8f0'],
-                    borderWidth: 0,
-                    hoverOffset: 4
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                cutout: '74%',
-                plugins: { legend: { display: false } }
-            }
+    if (reportContent) {
+        reportContent.addEventListener('click', function (e) {
+            var link = e.target.closest('a[href*="reports.php?tab="]');
+            if (!link) return;
+            e.preventDefault();
+            loadReportTab(link.href, true);
         });
     }
+
+    window.addEventListener('popstate', function () {
+        loadReportTab(window.location.href, false);
+    });
 });
 JS;
-page_footer($reportsJs);
-?>
+
+    page_footer($reportsJs);
+    ?>

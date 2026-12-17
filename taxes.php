@@ -392,14 +392,9 @@ page_header('Tax Management', $extraHead, [
                         </a>
                     </div>
 
-                    <div class="table-toolbar no-print">
+                    <div class="table-toolbar justify-content-end no-print">
                         <form class="m-0" onsubmit="return false;">
-                            <div class="smart-search-group">
-                                <select id="taxPropScope" class="smart-search-scope" aria-label="Search field">
-                                    <option value="all">All Fields</option>
-                                    <option value="property">Property</option>
-                                    <option value="unit">Unit</option>
-                                </select>
+                            <div class="smart-search-group smart-search-compact">
                                 <i class="fas fa-search smart-search-icon"></i>
                                 <input type="text" id="taxPropSearch" class="smart-search-input"
                                     placeholder="Search property or unit..." autocomplete="off">
@@ -411,7 +406,8 @@ page_header('Tax Management', $extraHead, [
                             </div>
                         </form>
 
-                        <div class="filter-chips" id="taxPropChips">
+                        <div class="filter-chips seg-glide-tabs" id="taxPropChips">
+                            <span class="seg-glide" aria-hidden="true"></span>
                             <button type="button" class="filter-chip active" data-chip="all">All Units</button>
                             <button type="button" class="filter-chip" data-chip="taxed">With Tax</button>
                             <button type="button" class="filter-chip" data-chip="zerotax">Zero Tax</button>
@@ -491,7 +487,8 @@ page_header('Tax Management', $extraHead, [
                     <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
                         <div class="d-flex align-items-center gap-2">
                             <h6 class="mb-0 fw-bold"><i class="fas fa-calendar-alt me-2 text-primary"></i>Monthly Breakdown</h6>
-                            <div class="filter-chips" id="taxMonthFilter">
+                            <div class="filter-chips seg-glide-tabs" id="taxMonthFilter">
+                                <span class="seg-glide" aria-hidden="true"></span>
                                 <button type="button" class="filter-chip active" data-filter="active">Active (<?php echo count($months); ?>)</button>
                                 <button type="button" class="filter-chip" data-filter="all">All 12</button>
                             </div>
@@ -599,7 +596,6 @@ document.addEventListener('DOMContentLoaded', function () {
     if (typeof initSmartTable === 'function') {
         initSmartTable({
             inputId: 'taxPropSearch',
-            scopeId: 'taxPropScope',
             clearId: 'taxPropClear',
             kbdId: 'taxPropKbd',
             activeBarId: 'taxPropActiveBar',
@@ -612,14 +608,7 @@ document.addEventListener('DOMContentLoaded', function () {
             itemLabel: 'unit(s)',
             searchFields: ['property', 'unit'],
             placeholders: {
-                all: 'Search property or unit...',
-                property: 'Search by property name...',
-                unit: 'Search by unit name...'
-            },
-            scopeLabels: {
-                all: 'All',
-                property: 'Property',
-                unit: 'Unit'
+                all: 'Search property or unit...'
             },
             chipLabels: {
                 taxed: 'With Tax',

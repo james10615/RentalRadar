@@ -97,26 +97,6 @@ if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['delete_property_id']))
     redirect('properties.php');
 }
 
-$search = trim((string) ($_GET['search'] ?? ''));
-$filterStatus = trim((string) ($_GET['status'] ?? ''));
-
-$where = ["1=1"];
-$params = [];
-$types = "";
-
-if ($search !== '') {
-    $where[] = "(p.property_name LIKE ? OR p.unit_name LIKE ? OR p.property_type LIKE ? OR CONCAT(u.first_name, ' ', u.surname) LIKE ?)";
-    $term = "%$search%";
-    array_push($params, $term, $term, $term, $term);
-    $types .= "ssss";
-}
-if ($filterStatus === 'occupied' || $filterStatus === 'un-occupied') {
-    $where[] = "p.is_occupied = ?";
-    $params[] = $filterStatus;
-    $types .= "s";
-}
-$whereClause = implode(" AND ", $where);
-
 $properties = db_all(
     "SELECT p.*, CONCAT(u.first_name, ' ', u.surname) AS tenant_name,
             l.id AS active_lease_id,
@@ -124,9 +104,7 @@ $properties = db_all(
      FROM properties p
      LEFT JOIN users u ON p.tenant_id = u.id_number
      LEFT JOIN leases l ON l.property_id = p.id AND l.status = 'Active'
-     WHERE $whereClause ORDER BY p.id",
-    $types,
-    $params
+     ORDER BY p.id"
 );
 
 page_header('Property Portfolio', '', [
@@ -173,57 +151,48 @@ page_header('Property Portfolio', '', [
     unset($p);
     ?>
 
-    <div class="card table-card">
-        <div class="card-header d-flex justify-content-between align-items-center">
-            <h5 class="mb-0"><i class="fas fa-building me-2 text-primary"></i>Property List</h5>
-            <span class="text-muted small" id="propResultCount">Showing <?php echo $totalCount; ?> of
-                <?php echo $totalCount; ?> unit(s)</span>
-        </div>
-
-        <?php if ($totalCount > 0): ?>
-            <div class="table-toolbar">
-                <form method="GET" action="properties.php" id="propSearchForm" class="m-0">
-                    <div class="smart-search-group">
-                        <select name="scope" id="propSearchScope" class="smart-search-scope" aria-label="Search field">
-                            <option value="all">All Fields</option>
-                            <option value="property">Property</option>
-                            <option value="unit">Unit</option>
-                            <option value="type">Type</option>
-                            <option value="address">Address</option>
-                            <option value="tenant">Tenant</option>
-                        </select>
-                        <i class="fas fa-search smart-search-icon"></i>
-                        <input type="text" name="search" id="propSearchInput" class="smart-search-input"
-                            placeholder="Search properties..." autocomplete="off" value="<?php echo h($search); ?>">
-                        <kbd class="smart-search-kbd" id="propSearchKbd" title="Press / to search">/</kbd>
-                        <button type="button" class="smart-search-clear d-none" id="propSearchClear" title="Clear search"
-                            aria-label="Clear search">
-                            <i class="fas fa-times"></i>
-                        </button>
-                    </div>
-                </form>
-
-                <div class="filter-chips" id="propFilterChips">
-                    <button type="button" class="filter-chip <?php echo $filterStatus === '' ? 'active' : ''; ?>"
-                        data-chip="all">
-                        All <span class="filter-chip-count"><?php echo $totalCount; ?></span>
-                    </button>
-                    <button type="button" class="filter-chip <?php echo $filterStatus === 'occupied' ? 'active' : ''; ?>"
-                        data-chip="occupied">
-                        Occupied <span class="filter-chip-count"><?php echo $occupiedCount; ?></span>
-                    </button>
-                    <button type="button" class="filter-chip <?php echo $filterStatus === 'un-occupied' ? 'active' : ''; ?>"
-                        data-chip="unoccupied">
-                        Un-occupied <span class="filter-chip-count"><?php echo $unoccupiedCount; ?></span>
-                    </button>
-                    <button type="button" class="filter-chip" data-chip="arrears">
-                        In Arrears <span class="filter-chip-count"><?php echo $arrearsCount; ?></span>
-                    </button>
-                </div>
+    <div class="bento-panel p-0 overflow-hidden">
+        <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-2">
+                <h6 class="mb-0 fw-bold"><i class="fas fa-building me-2 text-primary"></i>Property List</h6>
+                <span class="d-none" id="propResultCount"></span>
             </div>
 
-            <div class="active-filter-bar d-none" id="propActiveFilterBar"></div>
-        <?php endif; ?>
+            <?php if ($totalCount > 0): ?>
+                <div class="d-flex flex-wrap align-items-center justify-content-end gap-2 no-print">
+                    <form id="propSearchForm" class="m-0">
+                        <div class="smart-search-group smart-search-compact">
+                            <i class="fas fa-search smart-search-icon"></i>
+                            <input type="text" id="propSearchInput" class="smart-search-input"
+                                placeholder="Search property, unit, type, address or tenant..." autocomplete="off">
+                            <kbd class="smart-search-kbd" id="propSearchKbd" title="Press / to search">/</kbd>
+                            <button type="button" class="smart-search-clear d-none" id="propSearchClear"
+                                title="Clear search" aria-label="Clear search">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                    </form>
+
+                    <div class="filter-chips seg-glide-tabs" id="propFilterChips">
+                        <span class="seg-glide" aria-hidden="true"></span>
+                        <button type="button" class="filter-chip active" data-chip="all">
+                            All <span class="filter-chip-count"><?php echo $totalCount; ?></span>
+                        </button>
+                        <button type="button" class="filter-chip" data-chip="occupied">
+                            Occupied <span class="filter-chip-count"><?php echo $occupiedCount; ?></span>
+                        </button>
+                        <button type="button" class="filter-chip" data-chip="unoccupied">
+                            Un-occupied <span class="filter-chip-count"><?php echo $unoccupiedCount; ?></span>
+                        </button>
+                        <button type="button" class="filter-chip" data-chip="arrears">
+                            In Arrears <span class="filter-chip-count"><?php echo $arrearsCount; ?></span>
+                        </button>
+                    </div>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <div class="active-filter-bar d-none no-print" id="propActiveFilterBar"></div>
 
         <?php if ($totalCount > 0): ?>
             <div class="table-responsive" id="propTableWrap">
@@ -314,30 +283,24 @@ page_header('Property Portfolio', '', [
                 </table>
             </div>
 
-            <div class="card-body d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
+            <div class="d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
                 id="propLiveEmptyState">
                 <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
-                    style="width:64px;height:64px;">
-                    <i class="fas fa-search text-primary fa-lg"></i>
+                    id="propLiveEmptyIconWrap" style="width:64px;height:64px;">
+                    <i class="fas fa-search text-primary fa-lg" id="propLiveEmptyIcon"></i>
                 </div>
-                <h6 class="fw-bold mb-1">No Matching Properties</h6>
-                <p class="text-muted small mb-3">No properties match your active search or filter criteria.</p>
+                <h6 class="fw-bold mb-1" id="propLiveEmptyTitle">No Matching Properties</h6>
+                <p class="text-muted small mb-3" id="propLiveEmptyText">No properties match your active search or filter criteria.</p>
                 <button type="button" class="btn btn-sm btn-outline-secondary" id="propLiveResetBtn">Clear Filters</button>
             </div>
         <?php else: ?>
-            <div class="card-body d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+            <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
                 <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
                     style="width:64px;height:64px;">
                     <i class="fas fa-building text-primary fa-lg"></i>
                 </div>
-                <?php if ($search !== '' || $filterStatus !== ''): ?>
-                    <h6 class="fw-bold mb-1">No Matching Properties</h6>
-                    <p class="text-muted small mb-3">No properties match your current search or filter.</p>
-                    <a href="properties.php" class="btn btn-sm btn-outline-secondary">Reset Filters</a>
-                <?php else: ?>
-                    <h6 class="fw-bold mb-1">No Properties Found</h6>
-                    <p class="text-muted small mb-3">Add your first property unit to start managing rentals.</p>
-                <?php endif; ?>
+                <h6 class="fw-bold mb-1">No Properties Found</h6>
+                <p class="text-muted small mb-3">Add your first property unit to start managing rentals.</p>
             </div>
         <?php endif; ?>
     </div>
@@ -612,7 +575,6 @@ $propSearchJs = <<<'JS'
 document.addEventListener('DOMContentLoaded', function () {
     initSmartTable({
         inputId: 'propSearchInput',
-        scopeId: 'propSearchScope',
         clearId: 'propSearchClear',
         kbdId: 'propSearchKbd',
         activeBarId: 'propActiveFilterBar',
@@ -625,20 +587,7 @@ document.addEventListener('DOMContentLoaded', function () {
         itemLabel: 'unit(s)',
         searchFields: ['property', 'unit', 'type', 'address', 'tenant'],
         placeholders: {
-            all: 'Search property, unit, type, address or tenant...',
-            property: 'Search by property name...',
-            unit: 'Search by unit name/number...',
-            type: 'Search by property type (e.g. 2 Bedroom)...',
-            address: 'Search by address...',
-            tenant: 'Search by current tenant name...'
-        },
-        scopeLabels: {
-            all: 'All',
-            property: 'Property',
-            unit: 'Unit',
-            type: 'Type',
-            address: 'Address',
-            tenant: 'Tenant'
+            all: 'Search property, unit, type, address or tenant...'
         },
         chipLabels: {
             occupied: 'Occupied',
@@ -652,6 +601,106 @@ document.addEventListener('DOMContentLoaded', function () {
             return true;
         }
     });
+
+    var propEmptyStates = {
+        search: {
+            wrapClass: 'bg-primary bg-opacity-10',
+            iconClass: 'fas fa-search text-primary fa-lg',
+            title: 'No Matching Properties',
+            text: 'No properties match your active search or filter criteria.',
+            showReset: true
+        },
+        all: {
+            wrapClass: 'bg-primary bg-opacity-10',
+            iconClass: 'fas fa-building text-primary fa-lg',
+            title: 'No Properties Found',
+            text: 'Add your first property unit to start managing rentals.',
+            showReset: false
+        },
+        occupied: {
+            wrapClass: 'bg-success bg-opacity-10',
+            iconClass: 'fas fa-house-user text-success fa-lg',
+            title: 'No Occupied Units',
+            text: 'There are currently no occupied property units.',
+            showReset: false
+        },
+        unoccupied: {
+            wrapClass: 'bg-info bg-opacity-10',
+            iconClass: 'fas fa-door-open text-info fa-lg',
+            title: 'No Vacant Units',
+            text: 'All your property units are currently occupied.',
+            showReset: false
+        },
+        arrears: {
+            wrapClass: 'bg-success bg-opacity-10',
+            iconClass: 'fas fa-check-circle text-success fa-lg',
+            title: 'No Units in Arrears',
+            text: 'All occupied units are up to date with rent.',
+            showReset: false
+        }
+    };
+
+    var propSearchInput = document.getElementById('propSearchInput');
+    var propChipsWrap = document.getElementById('propFilterChips');
+    var propSearchClear = document.getElementById('propSearchClear');
+    var propActiveBar = document.getElementById('propActiveFilterBar');
+    var propIconWrap = document.getElementById('propLiveEmptyIconWrap');
+    var propIcon = document.getElementById('propLiveEmptyIcon');
+    var propTitle = document.getElementById('propLiveEmptyTitle');
+    var propText = document.getElementById('propLiveEmptyText');
+    var propResetBtn = document.getElementById('propLiveResetBtn');
+
+    function updatePropEmptyState() {
+        var hasSearch = propSearchInput && propSearchInput.value.trim() !== '';
+        var activeChipEl = propChipsWrap ? propChipsWrap.querySelector('.filter-chip.active') : null;
+        var key = hasSearch ? 'search' : (activeChipEl ? activeChipEl.dataset.chip : 'all');
+        var cfg = propEmptyStates[key] || propEmptyStates.all;
+
+        if (propIconWrap) {
+            propIconWrap.className = 'rounded-circle d-flex align-items-center justify-content-center mb-3 ' + cfg.wrapClass;
+        }
+        if (propIcon) propIcon.className = cfg.iconClass;
+        if (propTitle) propTitle.textContent = cfg.title;
+        if (propText) {
+            propText.textContent = cfg.text;
+            propText.className = 'text-muted small ' + (cfg.showReset ? 'mb-3' : 'mb-0');
+        }
+        if (propResetBtn) {
+            propResetBtn.classList.toggle('d-none', !cfg.showReset);
+        }
+    }
+
+    if (propSearchInput) {
+        propSearchInput.addEventListener('input', function () {
+            setTimeout(updatePropEmptyState, 90);
+        });
+    }
+    if (propChipsWrap) {
+        propChipsWrap.addEventListener('click', function (e) {
+            if (e.target.closest('.filter-chip')) {
+                setTimeout(updatePropEmptyState, 0);
+            }
+        });
+    }
+    if (propSearchClear) {
+        propSearchClear.addEventListener('click', function () {
+            setTimeout(updatePropEmptyState, 0);
+        });
+    }
+    if (propActiveBar) {
+        propActiveBar.addEventListener('click', function (e) {
+            if (e.target.closest('[data-clear]')) {
+                setTimeout(updatePropEmptyState, 0);
+            }
+        });
+    }
+    if (propResetBtn) {
+        propResetBtn.addEventListener('click', function () {
+            setTimeout(updatePropEmptyState, 0);
+        });
+    }
+
+    updatePropEmptyState();
 });
 JS;
 page_footer($propSearchJs);

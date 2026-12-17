@@ -193,13 +193,6 @@ if ($activeLeaseScope && !$showAllHistory) {
     $params[] = $activeLeaseScope['start_date'];
 }
 
-if ($filter === 'active') {
-    $where[] = "r.status IN ('Open', 'In Progress')";
-} elseif ($filter === 'resolved') {
-    $where[] = "r.status = 'Resolved'";
-} elseif ($filter === 'unread') {
-    $where[] = "(r.tenant_seen = 0 OR EXISTS (SELECT 1 FROM maintenance_messages m WHERE m.request_id = r.id AND m.sender = 'admin' AND m.is_read = 0))";
-}
 if ($q !== '') {
     $like = '%' . $q . '%';
     $where[] = '(r.title LIKE ? OR r.description LIKE ?)';
@@ -208,20 +201,33 @@ if ($q !== '') {
 }
 
 $whereSql = 'WHERE ' . implode(' AND ', $where);
-$pg = paginate((int) db_value("SELECT COUNT(*) FROM maintenance_requests r $whereSql", $types, $params), 12);
 $requests = db_all(
     "SELECT r.*,
             (SELECT COUNT(*) FROM maintenance_messages m WHERE m.request_id = r.id AND m.sender <> 'system') AS msg_count,
             COALESCE((SELECT MAX(m.created_at) FROM maintenance_messages m WHERE m.request_id = r.id), r.created_at) AS last_activity
      FROM maintenance_requests r
      $whereSql
-     ORDER BY FIELD(r.status, 'Open', 'In Progress', 'Resolved'), last_activity DESC, r.id DESC
-     LIMIT ? OFFSET ?",
-    $types . 'ii',
-    array_merge($params, [$pg['per'], $pg['offset']])
+     ORDER BY FIELD(r.status, 'Open', 'In Progress', 'Resolved'), last_activity DESC, r.id DESC",
+    $types,
+    $params
 );
 $threads = maint_threads(array_column($requests, 'id'));
 $reopenId = (int) ($_GET['open'] ?? 0);
+
+$itemMeta = [];
+foreach ($requests as $r) {
+    $id = (int) $r['id'];
+    $unread = maint_has_unread($r, $threads[$id] ?? [], 'tenant');
+    $matches = true;
+    if ($filter === 'active') {
+        $matches = in_array($r['status'], ['Open', 'In Progress'], true);
+    } elseif ($filter === 'resolved') {
+        $matches = ($r['status'] === 'Resolved');
+    } elseif ($filter === 'unread') {
+        $matches = $unread;
+    }
+    $itemMeta[$id] = ['unread' => $unread, 'status' => $r['status'], 'matches' => $matches];
+}
 
 function tenant_step_index($status)
 {
@@ -239,10 +245,27 @@ page_header('Maintenance', '', [
 ?>
 
 <div class="container-fluid px-0">
+    <?php if (!$prop && (int) ($counts['all_cnt'] ?? 0) === 0): ?>
+        <div class="bento-panel d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+            <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                style="width:56px;height:56px;">
+                <i class="fas fa-wrench text-primary fa-lg"></i>
+            </div>
+            <h6 class="fw-bold mb-1">No Maintenance History or Active Lease</h6>
+            <p class="text-muted small mb-0">Your repair requests and updates will appear here once a lease is active.</p>
+        </div>
+    <?php else: ?>
     <div class="maint-shell">
         <div class="maint-command-bar">
-            <div class="report-seg-tabs" role="tablist" aria-label="Filter repairs">
+            <div class="report-seg-tabs seg-glide-tabs" role="tablist" aria-label="Filter repairs" id="maintFilterTabs">
+                <span class="seg-glide" aria-hidden="true"></span>
                 <?php
+                $tabIcons = [
+                    'unread'   => 'fa-envelope',
+                    'active'   => 'fa-wrench',
+                    'resolved' => 'fa-circle-check',
+                    'all'      => 'fa-list',
+                ];
                 $tabs = [
                     'unread'   => ['Unread',   (int) ($counts['unread_cnt']   ?? 0)],
                     'active'   => ['Active',   (int) ($counts['active_cnt']   ?? 0)],
@@ -256,8 +279,9 @@ page_header('Maintenance', '', [
                     ], fn($v) => $v !== '');
                     $tabHref = 'tenant_maintenance.php' . ($tabQuery ? '?' . http_build_query($tabQuery) : '');
                     ?>
-                    <a href="<?= h($tabHref) ?>" class="report-seg-btn<?= $filter === $key ? ' active' : '' ?>">
-                        <span><?= h($label) ?></span>
+                    <a href="<?= h($tabHref) ?>" data-maint-filter="<?= h($key) ?>"
+                        class="report-seg-btn<?= $filter === $key ? ' active' : '' ?>">
+                        <i class="fas <?= h($tabIcons[$key] ?? 'fa-circle') ?>"></i><span><?= h($label) ?></span>
                         <span class="maint-seg-count"><?= $cnt ?></span>
                     </a>
                 <?php endforeach; ?>
@@ -267,8 +291,9 @@ page_header('Maintenance', '', [
                 <input type="hidden" name="filter" value="<?= h($filter) ?>">
                 <div class="smart-search-group">
                     <i class="fas fa-search smart-search-icon"></i>
-                    <input type="text" name="q" class="smart-search-input" placeholder="Search your requests..."
-                        autocomplete="off" value="<?= h($q) ?>">
+                    <input type="text" name="q" id="tenantMaintSearchInput" class="smart-search-input"
+                        placeholder="Search your requests..." autocomplete="off" value="<?= h($q) ?>">
+                    <kbd class="smart-search-kbd" id="tenantMaintSearchKbd" title="Press / to search">/</kbd>
                     <?php if ($q !== ''): ?>
                         <a href="tenant_maintenance.php?filter=<?= urlencode($filter) ?>"
                             class="smart-search-clear text-decoration-none" title="Clear search" aria-label="Clear search">
@@ -310,7 +335,7 @@ page_header('Maintenance', '', [
                 <?php endif; ?>
             </div>
         <?php else: ?>
-            <div class="maint-timeline-wrap">
+            <div class="maint-timeline-wrap" id="maintTimelineWrap">
                 <?php
                 $groups = [
                     'active' => array_values(array_filter($requests, fn($r) => $r['status'] !== 'Resolved')),
@@ -320,9 +345,13 @@ page_header('Maintenance', '', [
                     if (!$groupItems) {
                         continue;
                     }
+                    $groupHasMatch = false;
+                    foreach ($groupItems as $gi) {
+                        if ($itemMeta[(int) $gi['id']]['matches']) { $groupHasMatch = true; break; }
+                    }
                     $groupTitle = $groupKey === 'active' ? 'Active Repairs' : 'Past & Resolved';
                     ?>
-                    <div class="maint-timeline-group">
+                    <div class="maint-timeline-group" style="<?= $groupHasMatch ? '' : 'display:none;' ?>">
                         <div class="maint-timeline-group-label">
                             <span><?= h($groupTitle) ?></span>
                             <span class="maint-seg-count"><?= count($groupItems) ?></span>
@@ -330,7 +359,8 @@ page_header('Maintenance', '', [
                         <div class="maint-timeline">
                             <?php foreach ($groupItems as $r):
                                 $id = (int) $r['id'];
-                                $unread = maint_has_unread($r, $threads[$id] ?? [], 'tenant');
+                                $meta = $itemMeta[$id];
+                                $unread = $meta['unread'];
                                 $step = tenant_step_index($r['status']);
                                 $nodeClasses = ['In Progress' => 'node-progress', 'Resolved' => 'node-resolved'];
                                 $nodeIcons = ['In Progress' => 'fa-wrench', 'Resolved' => 'fa-check'];
@@ -339,7 +369,10 @@ page_header('Maintenance', '', [
                                 ?>
                                 <div class="maint-timeline-item<?= $unread ? ' is-unread' : '' ?>" role="button" tabindex="0"
                                     data-bs-toggle="offcanvas" data-bs-target="#threadDrawer<?= $id ?>"
-                                    aria-controls="threadDrawer<?= $id ?>">
+                                    aria-controls="threadDrawer<?= $id ?>"
+                                    data-status="<?= h($meta['status']) ?>"
+                                    data-unread="<?= $meta['unread'] ? '1' : '0' ?>"
+                                    style="<?= $meta['matches'] ? '' : 'display:none;' ?>">
                                     <span class="maint-timeline-node <?= $nodeClass ?>">
                                         <i class="fas <?= $nodeIcon ?>"></i>
                                     </span>
@@ -384,57 +417,132 @@ page_header('Maintenance', '', [
                     </div>
                 <?php endforeach; ?>
             </div>
-            <?php if ($pg['pages'] > 1): ?>
-                <div class="px-3 pb-3"><?= pagination_html($pg) ?></div>
-            <?php endif; ?>
+            <div class="d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
+                id="maintEmptySearch">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:64px;height:64px;">
+                    <i class="fas fa-wrench text-primary fa-lg"></i>
+                </div>
+                <h6 class="fw-bold mb-1">No Matching Requests</h6>
+                <p class="text-muted small mb-3">No maintenance requests match your current search.</p>
+                <a href="tenant_maintenance.php?filter=<?= urlencode($filter) ?>"
+                    class="btn btn-sm btn-outline-secondary">Clear Search</a>
+            </div>
+
+            <div class="d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
+                id="maintEmptyUnread">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:64px;height:64px;">
+                    <i class="fas fa-wrench text-primary fa-lg"></i>
+                </div>
+                <h6 class="fw-bold mb-1">All Caught Up</h6>
+                <p class="text-muted small mb-0">You have no unread maintenance messages.</p>
+            </div>
+
+            <div class="d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
+                id="maintEmptyActive">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:64px;height:64px;">
+                    <i class="fas fa-wrench text-primary fa-lg"></i>
+                </div>
+                <h6 class="fw-bold mb-1">No Active Requests</h6>
+                <p class="text-muted small mb-0">No active repair requests.</p>
+            </div>
+
+            <div class="d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
+                id="maintEmptyResolved">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:64px;height:64px;">
+                    <i class="fas fa-wrench text-primary fa-lg"></i>
+                </div>
+                <h6 class="fw-bold mb-1">No Resolved Requests</h6>
+                <p class="text-muted small mb-0">No resolved repair requests.</p>
+            </div>
+
+            <div class="d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
+                id="maintEmptyAll">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:64px;height:64px;">
+                    <i class="fas fa-wrench text-primary fa-lg"></i>
+                </div>
+                <h6 class="fw-bold mb-1">No repair requests yet</h6>
+                <p class="text-muted small mb-3">Need something fixed? Submit a request and track its progress live
+                    here.</p>
+                <?php if ($prop): ?>
+                    <button type="button" class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#newRequest">
+                        <i class="fas fa-plus me-1"></i>New Request
+                    </button>
+                <?php endif; ?>
+            </div>
         <?php endif; ?>
     </div>
+    <?php endif; ?>
 </div>
 
 <div class="modal fade" id="newRequest" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
-        <form method="POST" class="modal-content">
+        <form method="POST" class="modal-content moveout-modal">
             <?= csrf_field() ?>
-            <div class="modal-header">
-                <div>
-                    <h5 class="modal-title fw-bold">New Maintenance Request</h5>
-                    <div class="small text-muted">
-                        <?= $prop ? h($prop['property_name'] . ' · ' . $prop['unit_name']) : '' ?>
-                    </div>
+            <div class="moveout-modal-hero border-bottom">
+                <div class="moveout-hero-icon" style="background: #eff6ff; color: #2563eb;">
+                    <i class="fas fa-wrench"></i>
                 </div>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                <div class="flex-grow-1 min-w-0">
+                    <div class="moveout-hero-eyebrow">Repair Ticket</div>
+                    <h5 class="modal-title fw-bold mb-0">New Maintenance Request</h5>
+                    <?php if ($prop): ?>
+                        <div class="small text-muted text-truncate mt-1">
+                            <i class="far fa-building me-1"></i><?= h($prop['property_name'] . ' · ' . $prop['unit_name']) ?>
+                        </div>
+                    <?php endif; ?>
+                </div>
+                <button type="button" class="btn-close align-self-start" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <div class="modal-body">
+
+            <div class="modal-body p-4">
                 <div class="mb-3">
-                    <label class="form-label small fw-bold d-block">Quick category</label>
-                    <div class="maint-quick-chips">
-                        <button type="button" class="maint-quick-chip tenant-cat-chip"
-                            data-prefix="[Plumbing] ">Plumbing</button>
-                        <button type="button" class="maint-quick-chip tenant-cat-chip"
-                            data-prefix="[Electrical] ">Electrical</button>
-                        <button type="button" class="maint-quick-chip tenant-cat-chip"
-                            data-prefix="[Appliance] ">Appliance</button>
-                        <button type="button" class="maint-quick-chip tenant-cat-chip"
-                            data-prefix="[Locks & Doors] ">Locks &amp; Doors</button>
-                        <button type="button" class="maint-quick-chip tenant-cat-chip"
-                            data-prefix="[General] ">General</button>
+                    <span class="moveout-meta-label mb-2">Category</span>
+                    <div class="maint-quick-chips mb-0">
+                        <button type="button" class="maint-quick-chip tenant-cat-chip" data-prefix="[Plumbing] ">
+                            <i class="fas fa-faucet me-1"></i>Plumbing
+                        </button>
+                        <button type="button" class="maint-quick-chip tenant-cat-chip" data-prefix="[Electrical] ">
+                            <i class="fas fa-bolt me-1"></i>Electrical
+                        </button>
+                        <button type="button" class="maint-quick-chip tenant-cat-chip" data-prefix="[Appliance] ">
+                            <i class="fas fa-plug me-1"></i>Appliance
+                        </button>
+                        <button type="button" class="maint-quick-chip tenant-cat-chip" data-prefix="[Locks & Doors] ">
+                            <i class="fas fa-key me-1"></i>Locks &amp; Doors
+                        </button>
+                        <button type="button" class="maint-quick-chip tenant-cat-chip" data-prefix="[General] ">
+                            <i class="fas fa-screwdriver-wrench me-1"></i>General
+                        </button>
                     </div>
                 </div>
+
                 <div class="mb-3">
-                    <label class="form-label small fw-bold">Issue title</label>
+                    <label for="newReqTitle" class="moveout-meta-label mb-1">Issue Title</label>
                     <input type="text" name="title" id="newReqTitle" class="form-control" maxlength="150"
                         placeholder="e.g. Leaking kitchen sink pipe" required>
                 </div>
+
                 <div class="mb-0">
-                    <label class="form-label small fw-bold">Description</label>
-                    <textarea name="description" class="form-control" rows="4" maxlength="2000"
-                        placeholder="Describe what happened, where it is, and any helpful access times..."
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label for="newReqDesc" class="moveout-meta-label mb-0">Description</label>
+                        <span class="small text-muted tabular-nums" id="newReqDescCount">0 / 2000</span>
+                    </div>
+                    <textarea name="description" id="newReqDesc" class="form-control" rows="4" maxlength="2000"
+                        placeholder="Describe what happened, where it is, and preferred access times..."
                         required></textarea>
                 </div>
             </div>
-            <div class="modal-footer border-0">
-                <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancel</button>
-                <button type="submit" name="submit_request" class="btn btn-primary">Submit Request</button>
+
+            <div class="modal-footer border-top bg-light px-4 py-3 d-flex justify-content-end gap-2">
+                <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" name="submit_request" class="btn btn-primary rounded-pill px-4">
+                    <i class="fas fa-paper-plane me-1"></i>Submit Request
+                </button>
             </div>
         </form>
     </div>
@@ -517,8 +625,14 @@ document.querySelectorAll('.maint-offcanvas').forEach(function (drawer) {
         var card = document.querySelector('.maint-timeline-item[data-bs-target="#threadDrawer' + id + '"]');
         if (card) {
             card.classList.remove('is-unread');
+            card.dataset.unread = '0';
             var badge = card.querySelector('.tenant-new-badge');
             if (badge) badge.remove();
+            var unreadTabCount = document.querySelector('#maintFilterTabs .report-seg-btn[data-maint-filter="unread"] .maint-seg-count');
+            if (unreadTabCount) {
+                var cnt = document.querySelectorAll('.maint-timeline-item[data-unread="1"]').length;
+                unreadTabCount.textContent = cnt;
+            }
         }
 
         if (drawer.dataset.unread === '1') {
@@ -536,16 +650,27 @@ document.querySelectorAll('.maint-offcanvas').forEach(function (drawer) {
     });
 });
 
-document.querySelectorAll('.tenant-cat-chip').forEach(function (chip) {
+var catChips = document.querySelectorAll('.tenant-cat-chip');
+catChips.forEach(function (chip) {
     chip.addEventListener('click', function () {
         var input = document.getElementById('newReqTitle');
         if (!input) return;
+        catChips.forEach(function (c) { c.classList.remove('is-selected'); });
+        chip.classList.add('is-selected');
         var prefix = chip.dataset.prefix || '';
         var stripped = input.value.replace(/^\[[^\]]+\]\s*/, '');
         input.value = prefix + stripped;
         input.focus();
     });
 });
+
+var reqDesc = document.getElementById('newReqDesc');
+var reqDescCount = document.getElementById('newReqDescCount');
+if (reqDesc && reqDescCount) {
+    reqDesc.addEventListener('input', function () {
+        reqDescCount.textContent = reqDesc.value.length + ' / 2000';
+    });
+}
 
 document.querySelectorAll('.maint-reply-textarea').forEach(function (ta) {
     ta.addEventListener('keydown', function (e) {
@@ -556,6 +681,119 @@ document.querySelectorAll('.maint-reply-textarea').forEach(function (ta) {
             if (submitBtn) submitBtn.click();
         }
     });
+});
+
+(function () {
+    var tabBar = document.getElementById('maintFilterTabs');
+    if (!tabBar) return;
+    var glide = tabBar.querySelector('.seg-glide');
+    var wrap = document.getElementById('maintTimelineWrap');
+
+    function positionGlide(btn, instant) {
+        if (!glide || !btn) return;
+        if (typeof moveSegGlide === 'function') {
+            moveSegGlide(tabBar, btn, instant);
+            return;
+        }
+        glide.style.width = btn.offsetWidth + 'px';
+        glide.style.height = btn.offsetHeight + 'px';
+        glide.style.borderRadius = getComputedStyle(btn).borderRadius;
+        glide.style.transform = 'translate(' + btn.offsetLeft + 'px, ' + btn.offsetTop + 'px)';
+    }
+
+    function applyFilter(filter, instant) {
+        tabBar.querySelectorAll('.report-seg-btn').forEach(function (btn) {
+            btn.classList.toggle('active', btn.dataset.maintFilter === filter);
+        });
+        positionGlide(tabBar.querySelector('.report-seg-btn.active'), instant);
+
+        if (!wrap) return;
+        var visible = 0;
+        wrap.querySelectorAll('.maint-timeline-item').forEach(function (item) {
+            var status = item.dataset.status;
+            var unread = item.dataset.unread === '1';
+            var show = true;
+            if (filter === 'active') show = (status === 'Open' || status === 'In Progress');
+            else if (filter === 'resolved') show = (status === 'Resolved');
+            else if (filter === 'unread') show = unread;
+            item.style.display = show ? '' : 'none';
+            if (show) visible++;
+        });
+        wrap.querySelectorAll('.maint-timeline-group').forEach(function (group) {
+            var hasVis = false;
+            group.querySelectorAll('.maint-timeline-item').forEach(function (it) {
+                if (it.style.display !== 'none') hasVis = true;
+            });
+            group.style.display = hasVis ? '' : 'none';
+        });
+        var allEmptyIds = ['maintEmptySearch', 'maintEmptyUnread', 'maintEmptyActive', 'maintEmptyResolved', 'maintEmptyAll'];
+        function hideAllEmpties() {
+            allEmptyIds.forEach(function (id) {
+                var el = document.getElementById(id);
+                if (el) { el.classList.add('d-none'); el.classList.remove('d-flex'); }
+            });
+        }
+        function showEmpty(id) {
+            var el = document.getElementById(id);
+            if (el) { el.classList.remove('d-none'); el.classList.add('d-flex'); }
+        }
+
+        if (visible === 0) {
+            wrap.style.display = 'none';
+            hideAllEmpties();
+            var searchInput = document.querySelector('#tenantMaintSearch input[name="q"]');
+            var hasSearch = searchInput && searchInput.value.trim() !== '';
+            if (hasSearch) {
+                showEmpty('maintEmptySearch');
+            } else if (filter === 'unread') {
+                showEmpty('maintEmptyUnread');
+            } else if (filter === 'active') {
+                showEmpty('maintEmptyActive');
+            } else if (filter === 'resolved') {
+                showEmpty('maintEmptyResolved');
+            } else {
+                showEmpty('maintEmptyAll');
+            }
+        } else {
+            wrap.style.display = '';
+            hideAllEmpties();
+        }
+    }
+
+    tabBar.addEventListener('click', function (e) {
+        var link = e.target.closest('.report-seg-btn');
+        if (!link || !link.dataset.maintFilter) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        var filter = link.dataset.maintFilter;
+        applyFilter(filter);
+
+        var url = new URL(window.location.href);
+        url.searchParams.set('filter', filter);
+        history.pushState({}, '', url);
+
+        var hiddenFilter = document.querySelector('#tenantMaintSearch input[name="filter"]');
+        if (hiddenFilter) hiddenFilter.value = filter;
+    });
+
+    var initialBtn = tabBar.querySelector('.report-seg-btn.active');
+    if (initialBtn) {
+        applyFilter(initialBtn.dataset.maintFilter || 'all', true);
+    }
+    window.addEventListener('resize', function () {
+        positionGlide(tabBar.querySelector('.report-seg-btn.active'), true);
+    });
+})();
+
+document.addEventListener('keydown', function (e) {
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+    var tag = (document.activeElement && document.activeElement.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select'
+        || document.querySelector('.modal.show') || document.querySelector('.offcanvas.show')) return;
+    var searchInput = document.getElementById('tenantMaintSearchInput');
+    if (!searchInput) return;
+    e.preventDefault();
+    searchInput.focus();
 });
 
 if (REOPEN_ID) {

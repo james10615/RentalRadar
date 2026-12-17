@@ -92,8 +92,7 @@ try {
                 CONCAT(u.first_name, ' ', u.surname) AS tenant_name
          FROM properties p
          LEFT JOIN users u ON p.tenant_id = u.id_number
-         ORDER BY (p.is_occupied = 'occupied') DESC, p.id
-         LIMIT 6"
+         ORDER BY (p.is_occupied = 'occupied') DESC, p.id"
     );
 } catch (Throwable $e) {
     $dashboardErrors[] = 'Property list could not be loaded.';
@@ -165,7 +164,7 @@ try {
          LEFT JOIN properties pr ON p.property_id = pr.id
          WHERE r.received_by IS NOT NULL
          ORDER BY r.created_at DESC, p.id DESC
-         LIMIT 5"
+         LIMIT 6"
     );
 } catch (Throwable $e) {
     $dashboardErrors[] = 'Recent payments could not be loaded.';
@@ -447,14 +446,22 @@ page_header('Admin Dashboard', $extraHead);
                 <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
                     <div class="d-flex align-items-center gap-2">
                         <h6 class="mb-0 fw-bold"><i class="fas fa-list-ul me-2 text-primary"></i>Property Status</h6>
-                        <span
-                            class="badge bg-primary bg-opacity-10 text-primary rounded-pill"><?php echo number_format($totalProperties); ?></span>
                     </div>
                     <div class="d-flex align-items-center gap-2">
-                        <div class="filter-chips" id="dashPropFilter">
-                            <button type="button" class="filter-chip active" data-filter="all">All</button>
-                            <button type="button" class="filter-chip" data-filter="occupied">Occupied</button>
-                            <button type="button" class="filter-chip" data-filter="vacant">Vacant</button>
+                        <div class="filter-chips seg-glide-tabs" id="dashPropFilter">
+                            <span class="seg-glide" aria-hidden="true"></span>
+                            <button type="button" class="filter-chip active" data-filter="all">
+                                All <span
+                                    class="filter-chip-count tabular-nums"><?php echo number_format($totalProperties); ?></span>
+                            </button>
+                            <button type="button" class="filter-chip" data-filter="occupied">
+                                Occupied <span
+                                    class="filter-chip-count tabular-nums"><?php echo number_format($occupiedProperties); ?></span>
+                            </button>
+                            <button type="button" class="filter-chip" data-filter="vacant">
+                                Vacant <span
+                                    class="filter-chip-count tabular-nums"><?php echo number_format($vacantProperties); ?></span>
+                            </button>
                         </div>
                         <a href="properties.php" class="btn btn-sm btn-link text-decoration-none p-0 ms-1">View All</a>
                     </div>
@@ -513,6 +520,15 @@ page_header('Admin Dashboard', $extraHead);
                                     <?php endforeach; ?>
                                 </tbody>
                             </table>
+                        </div>
+                        <div class="d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
+                            id="dashPropEmpty">
+                            <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                                style="width:52px;height:52px;">
+                                <i class="fas fa-building text-primary"></i>
+                            </div>
+                            <h6 class="fw-bold mb-1" id="dashPropEmptyTitle">No Properties Found</h6>
+                            <p class="text-muted small mb-0" id="dashPropEmptySub">No properties match this filter.</p>
                         </div>
                     <?php endif; ?>
                 </div>
@@ -599,16 +615,55 @@ document.addEventListener('DOMContentLoaded', function () {
     var chipWrap = document.getElementById('dashPropFilter');
     if (chipWrap) {
         var rows = document.querySelectorAll('#dashPropTable tbody tr');
+        var tableWrap = document.getElementById('dashPropTable')
+            ? document.getElementById('dashPropTable').closest('.table-responsive')
+            : null;
+        var emptyEl = document.getElementById('dashPropEmpty');
+        var emptyTitle = document.getElementById('dashPropEmptyTitle');
+        var emptySub = document.getElementById('dashPropEmptySub');
+
+        function applyPropFilter(btn) {
+            var f = btn.dataset.filter;
+            var shown = 0;
+            rows.forEach(function (r) {
+                var matches = (f === 'all' || r.dataset.status === f);
+                if (matches && shown < 6) {
+                    r.style.display = '';
+                    shown++;
+                } else {
+                    r.style.display = 'none';
+                }
+            });
+
+            if (tableWrap) tableWrap.classList.toggle('d-none', shown === 0);
+            if (emptyEl) {
+                emptyEl.classList.toggle('d-none', shown > 0);
+                emptyEl.classList.toggle('d-flex', shown === 0);
+            }
+            if (shown === 0 && emptyTitle && emptySub) {
+                if (f === 'vacant') {
+                    emptyTitle.textContent = 'No Vacant Properties';
+                    emptySub.textContent = 'All units are currently occupied.';
+                } else if (f === 'occupied') {
+                    emptyTitle.textContent = 'No Occupied Properties';
+                    emptySub.textContent = 'No units are currently occupied.';
+                } else {
+                    emptyTitle.textContent = 'No Properties Found';
+                    emptySub.textContent = 'Add a property to get started.';
+                }
+            }
+        }
+
         chipWrap.querySelectorAll('.filter-chip').forEach(function (btn) {
             btn.addEventListener('click', function () {
                 chipWrap.querySelectorAll('.filter-chip').forEach(function (b) { b.classList.remove('active'); });
                 btn.classList.add('active');
-                var f = btn.dataset.filter;
-                rows.forEach(function (r) {
-                    r.style.display = (f === 'all' || r.dataset.status === f) ? '' : 'none';
-                });
+                applyPropFilter(btn);
             });
         });
+
+        var initialBtn = chipWrap.querySelector('.filter-chip.active');
+        if (initialBtn) applyPropFilter(initialBtn);
     }
 
     if (typeof Chart === 'undefined') return;

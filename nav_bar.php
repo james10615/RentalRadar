@@ -159,7 +159,8 @@ $navBadges = get_nav_badges($navRole, current_user_id());
                         <?php endif; ?>
                         <i class="fas fa-chevron-down nav-caret"></i>
                     </button>
-                    <div class="nav-collapse" id="nav-panel-<?php echo h($groupSlug); ?>" role="menu"
+                    <div class="nav-collapse" id="nav-panel-<?php echo h($groupSlug); ?>" role="region"
+                        aria-label="<?php echo h($group); ?>"
                         aria-hidden="<?php echo $hasActive ? 'false' : 'true'; ?>">
                         <div class="nav-flyout-header">
                             <?php echo h($group); ?>
@@ -207,7 +208,7 @@ $navBadges = get_nav_badges($navRole, current_user_id());
             <form id="logoutForm" action="logout.php" method="post" class="m-0">
                 <?php echo csrf_field(); ?>
                 <button type="button" id="logoutTrigger" class="logout-icon border-0"
-                    data-bs-toggle="tooltip" data-bs-placement="right" title="Log Out" aria-label="Log Out">
+                    data-nav-tooltip="Log Out" aria-label="Log Out">
                     <i class="fas fa-sign-out-alt"></i>
                 </button>
             </form>
@@ -215,7 +216,7 @@ $navBadges = get_nav_badges($navRole, current_user_id());
     </div>
 </aside>
 
-<div class="logout-modal-overlay" id="logoutModalOverlay">
+<div class="logout-modal-overlay" id="logoutModalOverlay" aria-hidden="true">
     <div class="logout-modal-card" role="dialog" aria-modal="true" aria-labelledby="logoutModalTitle">
         <button type="button" class="logout-modal-close" id="logoutModalClose" aria-label="Close">
             <i class="fas fa-times"></i>

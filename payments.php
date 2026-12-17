@@ -343,28 +343,31 @@ $historyTabUrl = 'payments.php?' . http_build_query(array_merge($tabBaseQuery, [
 
 ob_start();
 ?>
-<div class="report-seg-tabs">
-    <a href="<?php echo h($statusTabUrl); ?>" class="report-seg-btn <?php echo $tab === 'status' ? 'active' : ''; ?>">
+<div class="report-seg-tabs seg-glide-tabs">
+    <span class="seg-glide" aria-hidden="true"></span>
+    <a href="<?php echo h($statusTabUrl); ?>" data-tab-target="#statusPane" data-tab-param="status"
+        class="report-seg-btn <?php echo $tab === 'status' ? 'active' : ''; ?>">
         <i class="fas fa-wallet me-1"></i> Payment Status
+        <span class="maint-seg-count"><?php echo count($rentals); ?></span>
     </a>
-    <a href="<?php echo h($historyTabUrl); ?>" class="report-seg-btn <?php echo $tab === 'history' ? 'active' : ''; ?>">
+    <a href="<?php echo h($historyTabUrl); ?>" data-tab-target="#historyPane" data-tab-param="history"
+        class="report-seg-btn <?php echo $tab === 'history' ? 'active' : ''; ?>">
         <i class="fas fa-history me-1"></i> Approved History
     </a>
 </div>
 <?php
-if ($tab === 'history') {
-    $exportParams = array_filter([
-        'psearch' => $paySearch,
-        'pscope' => $payScope !== 'all' ? $payScope : '',
-        'pmethod' => $payMethod,
-        'export' => 'history',
-    ], fn($v) => $v !== '');
-    ?>
-    <a href="?<?php echo h(http_build_query($exportParams)); ?>" class="tax-header-control tax-header-btn-primary">
-        <i class="fas fa-download me-1"></i> Export CSV
-    </a>
-    <?php
-}
+$exportParams = array_filter([
+    'psearch' => $paySearch,
+    'pscope' => $payScope !== 'all' ? $payScope : '',
+    'pmethod' => $payMethod,
+    'export' => 'history',
+], fn($v) => $v !== '');
+?>
+<a href="?<?php echo h(http_build_query($exportParams)); ?>" id="paymentsExportCsvBtn"
+    class="tax-header-control tax-header-btn-primary <?php echo $tab === 'history' ? '' : 'd-none'; ?>">
+    <i class="fas fa-download me-1"></i> Export CSV
+</a>
+<?php
 $headerActions = ob_get_clean();
 
 page_header('Payments', '', [
@@ -376,12 +379,13 @@ page_header('Payments', '', [
 ?>
 
 <div class="container-fluid px-0">
-    <?php if ($tab === 'status'): ?>
+    <div id="statusPane" class="<?php echo $tab === 'status' ? '' : 'd-none'; ?>">
         <?php if (count($pendingReceipts) > 0): ?>
             <div class="bento-panel mb-5 border-start border-4 border-warning">
                 <div class="bento-panel-head">
                     <div class="d-flex align-items-center gap-2">
-                        <span class="rounded-circle bg-warning bg-opacity-10 d-flex align-items-center justify-content-center"
+                        <span
+                            class="rounded-circle bg-warning bg-opacity-10 d-flex align-items-center justify-content-center"
                             style="width:32px;height:32px;">
                             <i class="fas fa-clock text-warning"></i>
                         </span>
@@ -460,52 +464,44 @@ page_header('Payments', '', [
             ?>
 
             <div class="bento-panel">
-                <div class="bento-panel-head">
+                <div class="bento-panel-head flex-wrap gap-2">
                     <div class="d-flex align-items-center gap-2">
                         <h6 class="mb-0 fw-bold"><i class="fas fa-wallet me-2 text-primary"></i>Payment Status</h6>
-                        <span class="badge rounded-pill bg-primary bg-opacity-10 text-primary" id="statusResultCount">Showing
-                            <?php echo $rentalTotal; ?> of <?php echo $rentalTotal; ?> unit(s)</span>
+                        <span class="d-none" id="statusResultCount"></span>
                     </div>
-                </div>
 
-                <div class="table-toolbar no-print">
-                    <form id="statusSearchForm" class="m-0">
-                        <div class="smart-search-group">
-                            <select id="statusSearchScope" class="smart-search-scope" aria-label="Search field">
-                                <option value="all">All Fields</option>
-                                <option value="property">Property</option>
-                                <option value="unit">Unit</option>
-                                <option value="tenant">Tenant</option>
-                            </select>
-                            <i class="fas fa-search smart-search-icon"></i>
-                            <input type="text" id="statusSearchInput" class="smart-search-input"
-                                placeholder="Search property, unit or tenant..." autocomplete="off">
-                            <kbd class="smart-search-kbd" id="statusSearchKbd" title="Press / to search">/</kbd>
-                            <button type="button" class="smart-search-clear d-none" id="statusSearchClear" title="Clear search"
-                                aria-label="Clear search">
-                                <i class="fas fa-times"></i>
+                    <div class="d-flex flex-wrap align-items-center justify-content-end gap-2 no-print">
+                        <form id="statusSearchForm" class="m-0">
+                            <div class="smart-search-group smart-search-compact">
+                                <i class="fas fa-search smart-search-icon"></i>
+                                <input type="text" id="statusSearchInput" class="smart-search-input"
+                                    placeholder="Search property, unit or tenant..." autocomplete="off">
+                                <kbd class="smart-search-kbd" id="statusSearchKbd" title="Press / to search">/</kbd>
+                                <button type="button" class="smart-search-clear d-none" id="statusSearchClear"
+                                    title="Clear search" aria-label="Clear search">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
+                        </form>
+
+                        <div class="filter-chips seg-glide-tabs" id="statusFilterChips">
+                            <span class="seg-glide" aria-hidden="true"></span>
+                            <button type="button" class="filter-chip active" data-chip="all">
+                                All <span class="filter-chip-count"><?php echo $rentalTotal; ?></span>
+                            </button>
+                            <button type="button" class="filter-chip" data-chip="Overdue">
+                                Overdue <span class="filter-chip-count"><?php echo $overdueCount; ?></span>
+                            </button>
+                            <button type="button" class="filter-chip" data-chip="due">
+                                Due Soon <span class="filter-chip-count"><?php echo $dueSoonCount; ?></span>
+                            </button>
+                            <button type="button" class="filter-chip" data-chip="Up to date">
+                                Up to date <span class="filter-chip-count"><?php echo $uptodateCount; ?></span>
+                            </button>
+                            <button type="button" class="filter-chip" data-chip="Paid in Advance">
+                                Paid in Advance <span class="filter-chip-count"><?php echo $advanceCount; ?></span>
                             </button>
                         </div>
-                    </form>
-
-                    <div class="filter-chips" id="statusFilterChips">
-                        <button type="button" class="filter-chip active" data-chip="all">
-                            All <span class="filter-chip-count"><?php echo $rentalTotal; ?></span>
-                        </button>
-                        <button type="button" class="filter-chip" data-chip="Overdue">
-                            Overdue <span class="filter-chip-count"><?php echo $overdueCount; ?></span>
-                        </button>
-                        <button type="button" class="filter-chip" data-chip="due">
-                            Due Soon <span class="filter-chip-count">
-                                <?php echo $dueSoonCount; ?>
-                            </span>
-                        </button>
-                        <button type="button" class="filter-chip" data-chip="Up to date">
-                            Up to date <span class="filter-chip-count"><?php echo $uptodateCount; ?></span>
-                        </button>
-                        <button type="button" class="filter-chip" data-chip="Paid in Advance">
-                            Paid in Advance <span class="filter-chip-count"><?php echo $advanceCount; ?></span>
-                        </button>
                     </div>
                 </div>
 
@@ -565,8 +561,8 @@ page_header('Payments', '', [
                                 }
                                 ?>
                                 <tr data-property="<?php echo h($r['property_name']); ?>"
-                                    data-unit="<?php echo h($r['unit_name']); ?>" data-tenant="<?php echo h($r['tenant_name']); ?>"
-                                    data-status="<?php echo h($st); ?>">
+                                    data-unit="<?php echo h($r['unit_name']); ?>"
+                                    data-tenant="<?php echo h($r['tenant_name']); ?>" data-status="<?php echo h($st); ?>">
                                     <td>
                                         <div class="fw-bold" data-hl="property"><?php echo h($r['property_name']); ?></div>
                                         <div class="small text-muted" data-hl="unit"><?php echo h($r['unit_name']); ?></div>
@@ -576,13 +572,15 @@ page_header('Payments', '', [
                                     <td class="d-none-mobile"><?php echo fmt_date($a['next_due']); ?></td>
                                     <td>
                                         <?php if ($a['current_balance'] < -0.004): ?>
-                                            <span class="balance-credit">Credit: <?php echo money(abs($a['current_balance'])); ?></span>
+                                            <span class="balance-credit">Credit:
+                                                <?php echo money(abs($a['current_balance'])); ?></span>
                                         <?php elseif ($a['current_balance'] > 0.004): ?>
                                             <span class="balance-debt"><?php echo money($a['current_balance']); ?></span>
                                         <?php else: ?>
                                             <span class="balance-clear">Clear</span>
                                         <?php endif; ?>
-                                        <div class="small text-muted"><?php echo date('M Y', strtotime($a['next_due'])); ?></div>
+                                        <div class="small text-muted"><?php echo date('M Y', strtotime($a['next_due'])); ?>
+                                        </div>
                                     </td>
                                     <td class="d-none-mobile">
                                         <?php if ($a['owed'] < -0.004): ?>
@@ -625,164 +623,162 @@ page_header('Payments', '', [
                 </div>
             </div>
         <?php endif; ?>
-    <?php endif; ?>
+    </div>
 
-    <?php if ($tab === 'history'): ?>
+    <div id="historyPane" class="<?php echo $tab === 'history' ? '' : 'd-none'; ?>">
         <div class="bento-panel" id="approvedHistoryCard">
-            <div class="bento-panel-head">
+            <div class="bento-panel-head flex-wrap gap-2">
                 <div class="d-flex align-items-center gap-2">
                     <h6 class="mb-0 fw-bold"><i class="fas fa-history me-2 text-primary"></i>Approved History</h6>
-                    <span class="badge rounded-pill bg-primary bg-opacity-10 text-primary"><?php echo $total; ?>
-                        receipt(s)</span>
                 </div>
-            </div>
 
-            <div class="table-toolbar no-print">
-                <form method="GET" action="payments.php" id="historySearchForm" class="m-0">
-                    <input type="hidden" name="tab" value="history">
-                    <?php if ($payMethod !== ''): ?>
-                        <input type="hidden" name="pmethod" value="<?php echo h($payMethod); ?>">
-                    <?php endif; ?>
-                    <div class="smart-search-group">
-                        <select name="pscope" id="historySearchScope" class="smart-search-scope" aria-label="Search field">
-                            <option value="all" <?php echo selected($payScope, 'all'); ?>>All Fields</option>
-                            <option value="receipt" <?php echo selected($payScope, 'receipt'); ?>>Receipt #</option>
-                            <option value="tenant" <?php echo selected($payScope, 'tenant'); ?>>Tenant</option>
-                            <option value="property" <?php echo selected($payScope, 'property'); ?>>Property</option>
-                            <option value="ref" <?php echo selected($payScope, 'ref'); ?>>Ref Code</option>
-                        </select>
-                        <i class="fas fa-search smart-search-icon"></i>
-                        <input type="text" name="psearch" id="historySearchInput" class="smart-search-input"
-                            placeholder="Search approved receipts..." autocomplete="off"
-                            value="<?php echo h($paySearch); ?>">
-                        <button type="button" class="smart-search-clear <?php echo $paySearch === '' ? 'd-none' : ''; ?>"
-                            id="historySearchClear" title="Clear search" aria-label="Clear search">
-                            <i class="fas fa-times"></i>
-                        </button>
-                    </div>
-                </form>
+                <div class="d-flex flex-wrap align-items-center justify-content-end gap-2 no-print">
+                    <form method="GET" action="payments.php" id="historySearchForm" class="m-0">
+                        <input type="hidden" name="tab" value="history">
+                        <?php if ($payMethod !== ''): ?>
+                            <input type="hidden" name="pmethod" value="<?php echo h($payMethod); ?>">
+                        <?php endif; ?>
+                        <div class="smart-search-group smart-search-compact">
+                            <i class="fas fa-search smart-search-icon"></i>
+                            <input type="text" name="psearch" id="historySearchInput" class="smart-search-input"
+                                placeholder="Search approved receipts..." autocomplete="off"
+                                value="<?php echo h($paySearch); ?>">
+                            <kbd class="smart-search-kbd <?php echo $paySearch !== '' ? 'd-none' : ''; ?>"
+                                id="historySearchKbd" title="Press / to search">/</kbd>
+                            <button type="button"
+                                class="smart-search-clear <?php echo $paySearch === '' ? 'd-none' : ''; ?>"
+                                id="historySearchClear" title="Clear search" aria-label="Clear search">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                    </form>
 
-                <div class="filter-chips">
-                    <?php
-                    $baseChipQuery = array_filter([
-                        'tab' => 'history',
-                        'psearch' => $paySearch,
-                        'pscope' => $payScope !== 'all' ? $payScope : '',
-                    ], fn($v) => $v !== '');
-                    $allChipHref = 'payments.php?' . http_build_query($baseChipQuery);
-                    ?>
-                    <a href="<?php echo h($allChipHref); ?>"
-                        class="filter-chip text-decoration-none <?php echo $payMethod === '' ? 'active' : ''; ?>">
-                        All Methods
-                    </a>
-                    <?php foreach (payment_methods() as $m):
-                        $mQuery = array_merge($baseChipQuery, ['pmethod' => $m]);
-                        $mHref = 'payments.php?' . http_build_query($mQuery);
+                    <div class="filter-chips seg-glide-tabs" id="historyFilterChips">
+                        <span class="seg-glide" aria-hidden="true"></span>
+                        <?php
+                        $baseChipQuery = array_filter([
+                            'tab' => 'history',
+                            'psearch' => $paySearch,
+                            'pscope' => $payScope !== 'all' ? $payScope : '',
+                        ], fn($v) => $v !== '');
+                        $allChipHref = 'payments.php?' . http_build_query($baseChipQuery);
                         ?>
-                        <a href="<?php echo h($mHref); ?>"
-                            class="filter-chip text-decoration-none <?php echo $payMethod === $m ? 'active' : ''; ?>">
-                            <?php echo h($m); ?>
+                        <a href="<?php echo h($allChipHref); ?>"
+                            class="filter-chip text-decoration-none <?php echo $payMethod === '' ? 'active' : ''; ?>">
+                            All Methods
                         </a>
-                    <?php endforeach; ?>
+                        <?php foreach (payment_methods() as $m):
+                            $mQuery = array_merge($baseChipQuery, ['pmethod' => $m]);
+                            $mHref = 'payments.php?' . http_build_query($mQuery);
+                            ?>
+                            <a href="<?php echo h($mHref); ?>"
+                                class="filter-chip text-decoration-none <?php echo $payMethod === $m ? 'active' : ''; ?>">
+                                <?php echo h($m); ?>
+                            </a>
+                        <?php endforeach; ?>
+                    </div>
                 </div>
             </div>
 
-            <?php if ($paySearch !== '' || $payMethod !== ''):
-                $scopeLabels = ['all' => 'All', 'receipt' => 'Receipt #', 'tenant' => 'Tenant', 'property' => 'Property', 'ref' => 'Ref Code'];
-                $noSearchParams = array_filter(['tab' => 'history', 'pmethod' => $payMethod], fn($v) => $v !== '');
-                $noSearchHref = 'payments.php?' . http_build_query($noSearchParams);
-                $noMethodHref = 'payments.php' . ($baseChipQuery ? '?' . http_build_query($baseChipQuery) : '');
-                ?>
-                <div class="active-filter-bar">
-                    <span class="text-muted fw-semibold">Active:</span>
-                    <?php if ($paySearch !== ''): ?>
-                        <span class="active-pill">
-                            <?php echo h($scopeLabels[$payScope]); ?>: "<?php echo h($paySearch); ?>"
-                            <a href="<?php echo h($noSearchHref); ?>" class="text-decoration-none text-reset fw-bold"
-                                aria-label="Remove search">&times;</a>
-                        </span>
-                    <?php endif; ?>
-                    <?php if ($payMethod !== ''): ?>
-                        <span class="active-pill">
-                            Method: <?php echo h($payMethod); ?>
-                            <a href="<?php echo h($noMethodHref); ?>" class="text-decoration-none text-reset fw-bold"
-                                aria-label="Remove method filter">&times;</a>
-                        </span>
-                    <?php endif; ?>
-                    <a href="payments.php?tab=history" class="ms-auto text-decoration-none fw-semibold">Reset</a>
-                </div>
-            <?php endif; ?>
-
-            <?php if (count($allPayments) === 0): ?>
-                <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
-                    <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
-                        style="width:64px;height:64px;">
-                        <i class="fas fa-receipt text-primary fa-lg"></i>
-                    </div>
-                    <h6 class="fw-bold mb-1">
-                        <?php echo ($paySearch !== '' || $payMethod !== '') ? 'No Matching Receipts' : 'No Approved Payment History'; ?>
-                    </h6>
-                    <p class="text-muted small mb-3">
-                        <?php echo ($paySearch !== '' || $payMethod !== '') ? 'No approved receipts match your current search or method filter.' : 'Approved receipts will appear here once recorded.'; ?>
-                    </p>
-                    <?php if ($paySearch !== '' || $payMethod !== ''): ?>
-                        <a href="payments.php?tab=history" class="btn btn-sm btn-outline-secondary">Reset Filters</a>
-                    <?php endif; ?>
-                </div>
-            <?php else: ?>
-                <div class="table-responsive">
-                    <table class="table table-hover mb-0">
-                        <thead>
-                            <tr>
-                                <th>Receipt</th>
-                                <th>Date & Time</th>
-                                <th>Tenant & Property</th>
-                                <th>Covers</th>
-                                <th>Total Paid</th>
-                                <th>Method</th>
-                                <th class="text-end">Action</th>
-                            </tr>
-                        </thead>
-                        <tbody class="align-middle">
-                            <?php foreach ($allPayments as $p): ?>
-                                <tr>
-                                    <td><span class="receipt-no"><?php echo receipt_no($p['receipt_id']); ?></span></td>
-                                    <td class="small"><?php echo date('d M Y, H:i', strtotime($p['created_at'])); ?></td>
-                                    <td>
-                                        <div class="fw-semibold"><?php echo h($p['tenant_name'] ?? 'Unknown'); ?></div>
-                                        <div class="small text-muted">
-                                            <?php echo h(trim($p['property_name'] . ' ' . $p['unit_name'])); ?>
-                                            <?php if (!empty($p['reference_code'])): ?>
-                                                &bull; <span class="font-monospace"><?php echo h($p['reference_code']); ?></span>
-                                            <?php endif; ?>
-                                        </div>
-                                    </td>
-                                    <td><?php echo fmt_date($p['from_due']); ?> &rarr; <?php echo fmt_date($p['to_due']); ?>
-                                    </td>
-                                    <td class="fw-bold"><?php echo money($p['total_paid']); ?></td>
-                                    <td><?php echo h($p['payment_method']); ?></td>
-                                    <td class="text-end">
-                                        <a href="receipt.php?id=<?php echo (int) $p['receipt_id']; ?>" target="_blank"
-                                            class="btn-icon btn-icon-primary" data-bs-toggle="tooltip" data-bs-placement="top"
-                                            title="Print Receipt" aria-label="Print Receipt">
-                                            <i class="fas fa-print"></i>
-                                        </a>
-                                    </td>
-                                </tr>
-                            <?php endforeach; ?>
-                        </tbody>
-                    </table>
-                </div>
-                <?php if ($pg['pages'] > 1): ?>
-                    <div class="px-3 pt-3">
-                        <?php echo pagination_html($pg); ?>
+            <div id="approvedHistoryResults">
+                <?php if ($paySearch !== '' || $payMethod !== ''):
+                    $scopeLabels = ['all' => 'All', 'receipt' => 'Receipt #', 'tenant' => 'Tenant', 'property' => 'Property', 'ref' => 'Ref Code'];
+                    $noSearchParams = array_filter(['tab' => 'history', 'pmethod' => $payMethod], fn($v) => $v !== '');
+                    $noSearchHref = 'payments.php?' . http_build_query($noSearchParams);
+                    $noMethodHref = 'payments.php' . ($baseChipQuery ? '?' . http_build_query($baseChipQuery) : '');
+                    ?>
+                    <div class="active-filter-bar">
+                        <span class="text-muted fw-semibold">Active:</span>
+                        <?php if ($paySearch !== ''): ?>
+                            <span class="active-pill">
+                                <?php echo h($scopeLabels[$payScope]); ?>: "<?php echo h($paySearch); ?>"
+                                <a href="<?php echo h($noSearchHref); ?>" class="text-decoration-none text-reset fw-bold"
+                                    aria-label="Remove search">&times;</a>
+                            </span>
+                        <?php endif; ?>
+                        <?php if ($payMethod !== ''): ?>
+                            <span class="active-pill">
+                                Method: <?php echo h($payMethod); ?>
+                                <a href="<?php echo h($noMethodHref); ?>" class="text-decoration-none text-reset fw-bold"
+                                    aria-label="Remove method filter">&times;</a>
+                            </span>
+                        <?php endif; ?>
+                        <a href="payments.php?tab=history" class="ms-auto text-decoration-none fw-semibold">Reset</a>
                     </div>
                 <?php endif; ?>
-            <?php endif; ?>
-        </div>
-    <?php endif; ?>
 
-    <?php if ($tab === 'status'): ?>
+                <?php if (count($allPayments) === 0): ?>
+                    <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+                        <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                            style="width:64px;height:64px;">
+                            <i class="fas fa-receipt text-primary fa-lg"></i>
+                        </div>
+                        <h6 class="fw-bold mb-1">
+                            <?php echo ($paySearch !== '' || $payMethod !== '') ? 'No Matching Receipts' : 'No Approved Payment History'; ?>
+                        </h6>
+                        <p class="text-muted small mb-3">
+                            <?php echo ($paySearch !== '' || $payMethod !== '') ? 'No approved receipts match your current search or method filter.' : 'Approved receipts will appear here once recorded.'; ?>
+                        </p>
+                        <?php if ($paySearch !== '' || $payMethod !== ''): ?>
+                            <a href="payments.php?tab=history" class="btn btn-sm btn-outline-secondary">Reset Filters</a>
+                        <?php endif; ?>
+                    </div>
+                <?php else: ?>
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Receipt</th>
+                                    <th>Date & Time</th>
+                                    <th>Tenant & Property</th>
+                                    <th>Covers</th>
+                                    <th>Total Paid</th>
+                                    <th>Method</th>
+                                    <th class="text-end">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody class="align-middle">
+                                <?php foreach ($allPayments as $p): ?>
+                                    <tr>
+                                        <td><span class="receipt-no"><?php echo receipt_no($p['receipt_id']); ?></span></td>
+                                        <td class="small"><?php echo date('d M Y, H:i', strtotime($p['created_at'])); ?></td>
+                                        <td>
+                                            <div class="fw-semibold"><?php echo h($p['tenant_name'] ?? 'Unknown'); ?></div>
+                                            <div class="small text-muted">
+                                                <?php echo h(trim($p['property_name'] . ' ' . $p['unit_name'])); ?>
+                                                <?php if (!empty($p['reference_code'])): ?>
+                                                    &bull; <span
+                                                        class="font-monospace"><?php echo h($p['reference_code']); ?></span>
+                                                <?php endif; ?>
+                                            </div>
+                                        </td>
+                                        <td><?php echo fmt_date($p['from_due']); ?> &rarr; <?php echo fmt_date($p['to_due']); ?>
+                                        </td>
+                                        <td class="fw-bold"><?php echo money($p['total_paid']); ?></td>
+                                        <td><?php echo h($p['payment_method']); ?></td>
+                                        <td class="text-end">
+                                            <a href="receipt.php?id=<?php echo (int) $p['receipt_id']; ?>" target="_blank"
+                                                class="btn-icon btn-icon-primary" data-bs-toggle="tooltip"
+                                                data-bs-placement="top" title="Print Receipt" aria-label="Print Receipt">
+                                                <i class="fas fa-print"></i>
+                                            </a>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                    <?php if ($pg['pages'] > 1): ?>
+                        <div class="px-3 pt-3">
+                            <?php echo pagination_html($pg); ?>
+                        </div>
+                    <?php endif; ?>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+
+    <?php if (true): ?>
         <?php foreach ($rentals as $r):
             $pid = (int) $r['id'];
             $a = $r['arrears']; ?>
@@ -833,7 +829,8 @@ page_header('Payments', '', [
                                 <?php echo csrf_field(); ?>
                                 <input type="hidden" name="property_id" value="<?php echo $pid; ?>">
 
-                                <div class="reg-section-label mb-3"><i class="fas fa-money-bill-wave"></i> Payment Details</div>
+                                <div class="reg-section-label mb-3"><i class="fas fa-money-bill-wave"></i> Payment Details
+                                </div>
                                 <div class="row g-3">
                                     <div class="col-md-6">
                                         <label for="pay_amount_<?php echo $pid; ?>"
@@ -1072,7 +1069,6 @@ $paymentsJs = <<<'JS'
 document.addEventListener('DOMContentLoaded', function () {
     initSmartTable({
         inputId: 'statusSearchInput',
-        scopeId: 'statusSearchScope',
         clearId: 'statusSearchClear',
         kbdId: 'statusSearchKbd',
         activeBarId: 'statusActiveFilterBar',
@@ -1090,7 +1086,6 @@ document.addEventListener('DOMContentLoaded', function () {
             unit: 'Search by unit name...',
             tenant: 'Search by tenant name...'
         },
-        scopeLabels: { all: 'All', property: 'Property', unit: 'Unit', tenant: 'Tenant' },
         chipLabels: { 'Overdue': 'Overdue', 'due': 'Due Soon', 'Up to date': 'Up to date', 'Paid in Advance': 'Paid in Advance' },
         matchChip: function (row, chip) {
             if (chip === 'all') return true;
@@ -1099,49 +1094,165 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
 
+    document.querySelectorAll('[data-tab-target]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var isHistory = btn.dataset.tabParam === 'history';
+            var exportBtn = document.getElementById('paymentsExportCsvBtn');
+            if (exportBtn) exportBtn.classList.toggle('d-none', !isHistory);
+
+            var pane = document.querySelector(btn.dataset.tabTarget);
+            if (pane) {
+                requestAnimationFrame(function () {
+                    var chips = pane.querySelector('.filter-chips.seg-glide-tabs');
+                    var activeChip = chips ? chips.querySelector('.filter-chip.active') : null;
+                    if (chips && activeChip && typeof moveSegGlide === 'function') {
+                        moveSegGlide(chips, activeChip, true);
+                    }
+                });
+            }
+        });
+    });
+
     var hForm = document.getElementById('historySearchForm');
     var hInput = document.getElementById('historySearchInput');
-    var hScope = document.getElementById('historySearchScope');
+    var hKbd = document.getElementById('historySearchKbd');
     var hClear = document.getElementById('historySearchClear');
+    var hResults = document.getElementById('approvedHistoryResults');
+    var hChipsWrap = document.getElementById('historyFilterChips');
 
-    if (hForm && hInput) {
-        var hTimer;
-        var hPlaceholders = {
-            all: 'Search approved receipts...',
-            receipt: 'Search by receipt number...',
-            tenant: 'Search by tenant name...',
-            property: 'Search by property or unit...',
-            ref: 'Search by reference code...'
-        };
-        if (hScope && hPlaceholders[hScope.value]) {
-            hInput.placeholder = hPlaceholders[hScope.value];
+    function syncHistoryControls(urlStr) {
+        var u = new URL(urlStr, window.location.origin);
+        var q = u.searchParams.get('psearch') || '';
+        var m = u.searchParams.get('pmethod') || '';
+
+        if (hInput && document.activeElement !== hInput) {
+            hInput.value = q;
+        }
+        if (hClear) hClear.classList.toggle('d-none', q.trim() === '');
+        if (hKbd) hKbd.classList.toggle('d-none', q.trim() !== '');
+
+        if (hForm) {
+            var mHidden = hForm.querySelector('input[name="pmethod"]');
+            if (m) {
+                if (!mHidden) {
+                    mHidden = document.createElement('input');
+                    mHidden.type = 'hidden';
+                    mHidden.name = 'pmethod';
+                    hForm.appendChild(mHidden);
+                }
+                mHidden.value = m;
+            } else if (mHidden) {
+                mHidden.remove();
+            }
         }
 
-        hInput.addEventListener('input', function () {
-            if (hClear) hClear.classList.toggle('d-none', hInput.value.trim() === '');
+        if (hChipsWrap) {
+            var activeChip = null;
+            hChipsWrap.querySelectorAll('a.filter-chip').forEach(function (a) {
+                var chipMethod = new URL(a.href, window.location.origin).searchParams.get('pmethod') || '';
+                var isMatch = chipMethod === m;
+                a.classList.toggle('active', isMatch);
+                if (isMatch) activeChip = a;
+            });
+            if (activeChip && typeof moveSegGlide === 'function') {
+                moveSegGlide(hChipsWrap, activeChip, false);
+            }
+        }
+    }
+
+    function loadHistory(urlStr) {
+        if (!hResults) return;
+        hResults.style.opacity = '0.55';
+        fetch(urlStr, { headers: { 'X-Requested-With': 'fetch' } })
+            .then(function (res) { return res.text(); })
+            .then(function (html) {
+                var doc = new DOMParser().parseFromString(html, 'text/html');
+                var nextResults = doc.getElementById('approvedHistoryResults');
+                if (nextResults) {
+                    hResults.innerHTML = nextResults.innerHTML;
+                }
+                var nextExport = doc.getElementById('paymentsExportCsvBtn');
+                var curExport = document.getElementById('paymentsExportCsvBtn');
+                if (nextExport && curExport) {
+                    curExport.href = nextExport.href;
+                }
+                var nextChips = doc.getElementById('historyFilterChips');
+                if (nextChips && hChipsWrap) {
+                    var nextLinks = nextChips.querySelectorAll('a.filter-chip');
+                    var curLinks = hChipsWrap.querySelectorAll('a.filter-chip');
+                    curLinks.forEach(function (a, idx) {
+                        if (nextLinks[idx]) a.href = nextLinks[idx].href;
+                    });
+                }
+                window.history.replaceState({}, '', urlStr);
+                syncHistoryControls(urlStr);
+            })
+            .finally(function () {
+                hResults.style.opacity = '';
+            });
+    }
+
+    if (hForm && hInput && hResults) {
+        var hTimer;
+        function submitHistoryFetch() {
+            var params = new URLSearchParams(new FormData(hForm));
+            if (!params.get('psearch')) params.delete('psearch');
+            loadHistory('payments.php?' + params.toString());
+        }
+
+        hForm.addEventListener('submit', function (e) {
+            e.preventDefault();
             clearTimeout(hTimer);
-            hTimer = setTimeout(function () {
-                hForm.submit();
-            }, 2000);
+            submitHistoryFetch();
         });
 
-        if (hScope) {
-            hScope.addEventListener('change', function () {
-                hInput.placeholder = hPlaceholders[hScope.value] || hPlaceholders.all;
-                if (hInput.value.trim() !== '') {
-                    hForm.submit();
-                } else {
-                    hInput.focus();
-                }
-            });
-        }
+        hInput.addEventListener('input', function () {
+            var empty = hInput.value.trim() === '';
+            if (hClear) hClear.classList.toggle('d-none', empty);
+            if (hKbd) hKbd.classList.toggle('d-none', !empty);
+            clearTimeout(hTimer);
+            hTimer = setTimeout(submitHistoryFetch, 350);
+        });
 
         if (hClear) {
             hClear.addEventListener('click', function () {
                 hInput.value = '';
-                hForm.submit();
+                hClear.classList.add('d-none');
+                if (hKbd) hKbd.classList.remove('d-none');
+                submitHistoryFetch();
+                hInput.focus();
             });
         }
+
+        document.addEventListener('keydown', function (e) {
+            if (
+                e.key === '/' &&
+                hInput.offsetParent !== null &&
+                !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) &&
+                !document.querySelector('.modal.show')
+            ) {
+                e.preventDefault();
+                hInput.focus();
+            }
+        });
+    }
+
+    if (hChipsWrap) {
+        hChipsWrap.addEventListener('click', function (e) {
+            var link = e.target.closest('a.filter-chip');
+            if (!link) return;
+            e.preventDefault();
+            loadHistory(link.href);
+        });
+    }
+
+    if (hResults) {
+        hResults.addEventListener('click', function (e) {
+            var link = e.target.closest('.pagination a, .active-filter-bar a, a.btn-outline-secondary');
+            if (!link) return;
+            e.preventDefault();
+            loadHistory(link.href);
+        });
     }
 });
 JS;

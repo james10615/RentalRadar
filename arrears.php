@@ -199,21 +199,14 @@ page_header('Arrears', $printCss, [
                 <div class="d-flex align-items-center gap-2">
                     <h6 class="mb-0 fw-bold"><i class="fas fa-list me-2 text-danger"></i>Outstanding Balances</h6>
                     <span class="badge bg-danger bg-opacity-10 text-danger rounded-pill" id="arrearsResultCount">
-                        Showing <?php echo $tenantCount; ?> of <?php echo $tenantCount; ?> tenant(s)
+                        Showing
+                        <?php echo $tenantCount; ?> of
+                        <?php echo $tenantCount; ?> tenant(s)
                     </span>
                 </div>
-            </div>
 
-            <div class="table-toolbar no-print">
-                <form id="arrearsSearchForm" class="m-0" onsubmit="return false;">
-                    <div class="smart-search-group">
-                        <select id="arrearsSearchScope" class="smart-search-scope" aria-label="Search field">
-                            <option value="all">All Fields</option>
-                            <option value="tenant">Tenant</option>
-                            <option value="property">Property</option>
-                            <option value="unit">Unit</option>
-                            <option value="phone">Phone</option>
-                        </select>
+                <div class="d-flex flex-wrap align-items-center justify-content-end gap-2 no-print">
+                    <div class="smart-search-group smart-search-compact">
                         <i class="fas fa-search smart-search-icon"></i>
                         <input type="text" id="arrearsSearchInput" class="smart-search-input"
                             placeholder="Search tenant, property, unit or phone..." autocomplete="off">
@@ -223,18 +216,19 @@ page_header('Arrears', $printCss, [
                             <i class="fas fa-times"></i>
                         </button>
                     </div>
-                </form>
 
-                <div class="filter-chips" id="arrearsFilterChips">
-                    <button type="button" class="filter-chip active" data-chip="all">
-                        All <span class="filter-chip-count"><?php echo $tenantCount; ?></span>
-                    </button>
-                    <button type="button" class="filter-chip" data-chip="1">
-                        1 Month <span class="filter-chip-count"><?php echo $oneMonthCount; ?></span>
-                    </button>
-                    <button type="button" class="filter-chip" data-chip="2plus">
-                        2+ Months <span class="filter-chip-count"><?php echo $criticalCount; ?></span>
-                    </button>
+                    <div class="filter-chips seg-glide-tabs" id="arrearsFilterChips">
+                        <span class="seg-glide" aria-hidden="true"></span>
+                        <button type="button" class="filter-chip active" data-chip="all">
+                            All <span class="filter-chip-count"><?php echo $tenantCount; ?></span>
+                        </button>
+                        <button type="button" class="filter-chip" data-chip="1">
+                            1 Month <span class="filter-chip-count"><?php echo $oneMonthCount; ?></span>
+                        </button>
+                        <button type="button" class="filter-chip" data-chip="2plus">
+                            2+ Months <span class="filter-chip-count"><?php echo $criticalCount; ?></span>
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -319,11 +313,11 @@ page_header('Arrears', $printCss, [
             <div class="d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
                 id="arrearsLiveEmptyState">
                 <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
-                    style="width:56px;height:56px;">
-                    <i class="fas fa-search text-primary"></i>
+                    id="arrearsLiveEmptyIconWrap" style="width:56px;height:56px;">
+                    <i class="fas fa-search text-primary" id="arrearsLiveEmptyIcon"></i>
                 </div>
-                <h6 class="fw-bold mb-1">No Matching Arrears</h6>
-                <p class="text-muted small mb-3">No tenants match your active search or overdue filter.</p>
+                <h6 class="fw-bold mb-1" id="arrearsLiveEmptyTitle">No Matching Arrears</h6>
+                <p class="text-muted small mb-3" id="arrearsLiveEmptyText">No tenants match your active search or overdue filter.</p>
                 <button type="button" class="btn btn-sm btn-outline-secondary" id="arrearsLiveResetBtn">Clear
                     Filters</button>
             </div>
@@ -337,7 +331,6 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!document.getElementById('arrearsTable')) return;
     initSmartTable({
         inputId: 'arrearsSearchInput',
-        scopeId: 'arrearsSearchScope',
         clearId: 'arrearsSearchClear',
         kbdId: 'arrearsSearchKbd',
         activeBarId: 'arrearsActiveFilterBar',
@@ -350,13 +343,8 @@ document.addEventListener('DOMContentLoaded', function () {
         itemLabel: 'tenant(s)',
         searchFields: ['tenant', 'property', 'unit', 'phone'],
         placeholders: {
-            all: 'Search tenant, property, unit or phone...',
-            tenant: 'Search by tenant name...',
-            property: 'Search by property name...',
-            unit: 'Search by unit name...',
-            phone: 'Search by phone number...'
+            all: 'Search tenant, property, unit or phone...'
         },
-        scopeLabels: { all: 'All', tenant: 'Tenant', property: 'Property', unit: 'Unit', phone: 'Phone' },
         chipLabels: { '1': '1 Month', '2plus': '2+ Months' },
         matchChip: function (row, chip) {
             if (chip === 'all') return true;
@@ -364,6 +352,95 @@ document.addEventListener('DOMContentLoaded', function () {
             return chip === '2plus' ? cycles >= 2 : cycles < 2;
         }
     });
+
+    var arrearsEmptyStates = {
+        search: {
+            wrapClass: 'bg-primary bg-opacity-10',
+            iconClass: 'fas fa-search text-primary',
+            title: 'No Matching Arrears',
+            text: 'No tenants match your active search or overdue filter.',
+            showReset: true
+        },
+        all: {
+            wrapClass: 'bg-success bg-opacity-10',
+            iconClass: 'fas fa-check-circle text-success',
+            title: 'No Tenants in Arrears',
+            text: 'All tenants are currently up to date with their rent.',
+            showReset: false
+        },
+        '1': {
+            wrapClass: 'bg-warning bg-opacity-10',
+            iconClass: 'fas fa-calendar-check text-warning',
+            title: 'No 1-Month Arrears',
+            text: 'There are currently no tenants overdue by 1 month.',
+            showReset: false
+        },
+        '2plus': {
+            wrapClass: 'bg-success bg-opacity-10',
+            iconClass: 'fas fa-shield-alt text-success',
+            title: 'No Critical Arrears',
+            text: 'There are currently no tenants overdue by 2 or more months.',
+            showReset: false
+        }
+    };
+
+    var arrearsSearchInput = document.getElementById('arrearsSearchInput');
+    var arrearsChipsWrap = document.getElementById('arrearsFilterChips');
+    var arrearsSearchClear = document.getElementById('arrearsSearchClear');
+    var arrearsActiveBar = document.getElementById('arrearsActiveFilterBar');
+    var arrearsIconWrap = document.getElementById('arrearsLiveEmptyIconWrap');
+    var arrearsIcon = document.getElementById('arrearsLiveEmptyIcon');
+    var arrearsTitle = document.getElementById('arrearsLiveEmptyTitle');
+    var arrearsText = document.getElementById('arrearsLiveEmptyText');
+    var arrearsResetBtn = document.getElementById('arrearsLiveResetBtn');
+
+    function updateArrearsEmptyState() {
+        var hasSearch = arrearsSearchInput && arrearsSearchInput.value.trim() !== '';
+        var activeChipEl = arrearsChipsWrap ? arrearsChipsWrap.querySelector('.filter-chip.active') : null;
+        var key = hasSearch ? 'search' : (activeChipEl ? activeChipEl.dataset.chip : 'all');
+        var cfg = arrearsEmptyStates[key] || arrearsEmptyStates.all;
+
+        if (arrearsIconWrap) {
+            arrearsIconWrap.className = 'rounded-circle d-flex align-items-center justify-content-center mb-3 ' + cfg.wrapClass;
+        }
+        if (arrearsIcon) arrearsIcon.className = cfg.iconClass;
+        if (arrearsTitle) arrearsTitle.textContent = cfg.title;
+        if (arrearsText) {
+            arrearsText.textContent = cfg.text;
+            arrearsText.className = 'text-muted small ' + (cfg.showReset ? 'mb-3' : 'mb-0');
+        }
+        if (arrearsResetBtn) {
+            arrearsResetBtn.classList.toggle('d-none', !cfg.showReset);
+        }
+    }
+
+    if (arrearsSearchInput) {
+        arrearsSearchInput.addEventListener('input', function () {
+            setTimeout(updateArrearsEmptyState, 90);
+        });
+    }
+    if (arrearsChipsWrap) {
+        arrearsChipsWrap.addEventListener('click', function (e) {
+            if (e.target.closest('.filter-chip')) setTimeout(updateArrearsEmptyState, 0);
+        });
+    }
+    if (arrearsSearchClear) {
+        arrearsSearchClear.addEventListener('click', function () {
+            setTimeout(updateArrearsEmptyState, 0);
+        });
+    }
+    if (arrearsActiveBar) {
+        arrearsActiveBar.addEventListener('click', function (e) {
+            if (e.target.closest('[data-clear]')) setTimeout(updateArrearsEmptyState, 0);
+        });
+    }
+    if (arrearsResetBtn) {
+        arrearsResetBtn.addEventListener('click', function () {
+            setTimeout(updateArrearsEmptyState, 0);
+        });
+    }
+
+    updateArrearsEmptyState();
 });
 JS;
 page_footer($arrearsJs);

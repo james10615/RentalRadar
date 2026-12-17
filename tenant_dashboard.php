@@ -155,6 +155,7 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
         'payment_declined' => ['fa-times-circle', 'danger', 'Payment Declined'],
         'deposit_payment_approved' => ['fa-check-circle', 'success', 'Deposit Payment Approved'],
         'deposit_payment_declined' => ['fa-times-circle', 'danger', 'Deposit Payment Declined'],
+        'deposit_payment_recorded' => ['fa-vault', 'success', 'Deposit Updated'],
         'deposit_pending' => ['fa-hourglass-half', 'warning', 'Deposit Pending'],
         'deposit_refunded' => ['fa-hand-holding-usd', 'success', 'Deposit Refunded'],
         'move_out_notice_acknowledged' => ['fa-door-open', 'success', 'Move-Out Acknowledged'],
@@ -522,7 +523,7 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
                     <div class="d-flex gap-2 mt-4">
                         <button class="btn btn-primary rounded-pill flex-grow-1 fw-semibold" data-bs-toggle="modal"
                             data-bs-target="#payRentModal">
-                            <i class="fas fa-credit-card me-2"></i>Submit Payment
+                            <i class="fas fa-credit-card me-2"></i>Submit Payment Request
                         </button>
                         <a href="tenant_maintenance.php" class="btn btn-outline-secondary rounded-pill px-3">
                             <i class="fas fa-tools"></i>
@@ -569,8 +570,9 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
                                                 <td class="text-end pe-4">
                                                     <?php if ($p['received_by']): ?>
                                                         <a href="receipt.php?id=<?php echo (int) $p['receipt_id']; ?>" target="_blank"
-                                                            class="btn btn-sm btn-outline-primary rounded-pill px-3">
-                                                            <i class="fas fa-download me-1"></i> Receipt
+                                                            class="btn-icon btn-icon-primary" data-bs-toggle="tooltip"
+                                                            data-bs-placement="top" title="Print Receipt" aria-label="Print Receipt">
+                                                            <i class="fas fa-print"></i>
                                                         </a>
                                                     <?php elseif (($p['receipt_status'] ?? '') === 'Declined'): ?>
                                                         <span class="badge bg-danger rounded-pill" data-bs-toggle="tooltip"

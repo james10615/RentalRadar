@@ -158,6 +158,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['pay_deposit'])) {
     $method = clean($_POST['payment_method'] ?? '');
     $rawRef = $_POST['reference_code'] ?? '';
     $date = clean($_POST['paid_date'] ?? '');
+    $adminId = current_user_id();
 
     try {
         if ($depId <= 0 || $amountPaid <= 0) {
@@ -172,9 +173,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['pay_deposit'])) {
             throw new UserError('Choose a valid payment method.');
         }
         $ref = normalize_reference($rawRef);
-        $result = db_transaction(function () use ($depId, $amountPaid, $method, $ref, $date) {
+        $result = db_transaction(function () use ($depId, $amountPaid, $method, $ref, $date, $adminId) {
             $deposit = db_one(
-                "SELECT id, amount_due, amount_paid, status
+                "SELECT id, tenant_id, amount_due, amount_paid, status
                  FROM deposits
                  WHERE id = ?
                  FOR UPDATE",
@@ -198,9 +199,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['pay_deposit'])) {
 
             $newTotal = round((float) $deposit['amount_paid'] + $amountPaid, 2);
             $status = $newTotal >= (float) $deposit['amount_due'] ? 'Paid' : 'Partial';
+            $requestId = 0;
 
             try {
-                with_reference_lock($ref, function () use ($ref, $newTotal, $date, $method, $status, $depId) {
+                with_reference_lock($ref, function () use ($ref, $newTotal, $date, $method, $status, $depId, $deposit, $amountPaid, $adminId, &$requestId) {
                     if (reference_exists($ref)) {
                         throw new UserError('Transaction code already recorded.');
                     }
@@ -208,6 +210,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['pay_deposit'])) {
                         "UPDATE deposits SET amount_paid = ?, paid_date = ?, paid_at = NOW(), payment_method = ?, reference_code = ?, status = ? WHERE id = ?",
                         'dssssi',
                         [$newTotal, $date, $method, $ref, $status, $depId]
+                    );
+                    $requestId = (int) db_insert(
+                        "INSERT INTO deposit_payment_requests
+                            (deposit_id, tenant_id, amount, payment_date, payment_method, reference_code, notes, status, reviewed_by, reviewed_at)
+                         VALUES (?, ?, ?, ?, ?, ?, 'Recorded by admin', 'Approved', ?, NOW())",
+                        'isdssss',
+                        [$depId, $deposit['tenant_id'], $amountPaid, $date, $method, $ref, $adminId]
                     );
                 });
             } catch (mysqli_sql_exception $e) {
@@ -217,12 +226,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['pay_deposit'])) {
                 throw $e;
             }
 
-            return ['status' => $status];
+            return [
+                'status' => $status,
+                'tenant_id' => $deposit['tenant_id'],
+                'request_id' => $requestId,
+            ];
         });
 
         log_activity(
             'deposit_paid',
             "Deposit #$depId updated. Paid: $amountPaid. Status: {$result['status']}"
+        );
+
+        notify_tenant(
+            $result['tenant_id'],
+            'deposit_payment_recorded',
+            'A deposit payment of ' . money($amountPaid)
+            . ' was recorded by management. Deposit status: ' . $result['status'] . '.',
+            'tenant_deposit.php?highlight=req-' . $result['request_id']
         );
 
         flash('success', 'Deposit payment recorded successfully.');
@@ -354,15 +375,93 @@ $tab = ($_GET['tab'] ?? 'pending');
 if (!in_array($tab, ['pending', 'active', 'archive'], true))
     $tab = 'pending';
 
+$groups = ['refund' => [], 'due' => [], 'clear' => [], 'refunded' => [], 'never_paid' => []];
+foreach ($deposits as &$d) {
+    $movedOut = ($d['lease_status'] === 'Ended');
+    $neverPaid = ($d['status'] === 'Pending' && $movedOut);
+    $d['_moved_out'] = $movedOut;
+    $d['_never_paid'] = $neverPaid;
+
+    if ($d['status'] === 'Awaiting Refund') {
+        $groups['refund'][] = $d;
+    } elseif ($neverPaid) {
+        $groups['never_paid'][] = $d;
+    } elseif ($d['status'] === 'Refunded') {
+        $groups['refunded'][] = $d;
+    } elseif (in_array($d['status'], ['Pending', 'Partial'], true)) {
+        $groups['due'][] = $d;
+    } else {
+        $groups['clear'][] = $d;
+    }
+}
+unset($d);
+
+if ($highlightId > 0 && !isset($_GET['tab'])) {
+    foreach ($deposits as $d) {
+        if ((int) $d['id'] === $highlightId) {
+            if ($d['status'] === 'Refunded' || $d['_never_paid'])
+                $tab = 'archive';
+            elseif ($d['status'] === 'Paid' && !$d['_moved_out'])
+                $tab = 'active';
+            else
+                $tab = 'pending';
+            break;
+        }
+    }
+}
+
+$tabMeta = [
+    'pending' => [
+        'title' => 'Pending Deposits',
+        'icon' => 'fa-hourglass-half',
+        'note' => 'Deposits awaiting payment or refund processing.',
+        'empty_title' => 'No Pending Deposits',
+        'empty_icon' => 'fa-hourglass-half',
+        'empty_tone' => 'warning',
+        'empty' => 'No deposit payments or refunds are currently awaiting action.',
+    ],
+    'active' => [
+        'title' => 'Active Deposits',
+        'icon' => 'fa-circle-check',
+        'note' => 'Current tenants with deposit fully settled.',
+        'empty_title' => 'No Active Deposits',
+        'empty_icon' => 'fa-circle-check',
+        'empty_tone' => 'success',
+        'empty' => 'No current tenants have fully settled deposits yet.',
+    ],
+    'archive' => [
+        'title' => 'Archived Deposits',
+        'icon' => 'fa-box-archive',
+        'note' => 'Closed deposits — refunded or never paid.',
+        'empty_title' => 'No Archived Deposits',
+        'empty_icon' => 'fa-box-archive',
+        'empty_tone' => 'secondary',
+        'empty' => 'Closed deposits that were refunded or never paid will appear here.',
+    ],
+];
+$meta = $tabMeta[$tab];
+$tabRows = [
+    'pending' => array_merge($groups['due'], $groups['refund']),
+    'active' => $groups['clear'],
+    'archive' => array_merge($groups['refunded'], $groups['never_paid']),
+];
+$currentRows = $tabRows[$tab];
+
 ob_start(); ?>
-<nav class="report-seg-tabs no-print" aria-label="Deposit Views">
-    <a href="deposits.php?tab=pending" class="report-seg-btn <?php echo $tab === 'pending' ? 'active' : ''; ?>">
+<nav class="report-seg-tabs seg-glide-tabs no-print" aria-label="Deposit Views">
+    <span class="seg-glide" aria-hidden="true"></span>
+    <a href="deposits.php?tab=pending" data-tab-target="#depositsPendingPane" data-tab-param="pending"
+        class="report-seg-btn <?php echo $tab === 'pending' ? 'active' : ''; ?>">
         <i class="fas fa-hourglass-half"></i><span>Pending</span>
+        <span class="maint-seg-count"><?php echo count($tabRows['pending']); ?></span>
     </a>
-    <a href="deposits.php?tab=active" class="report-seg-btn <?php echo $tab === 'active' ? 'active' : ''; ?>">
+    <a href="deposits.php?tab=active" data-tab-target="#depositsActivePane" data-tab-param="active"
+        class="report-seg-btn <?php echo $tab === 'active' ? 'active' : ''; ?>">
         <i class="fas fa-circle-check"></i><span>Active</span>
+        <span class="maint-seg-count"><?php echo count($tabRows['active']); ?></span>
     </a>
-    <a href="deposits.php?tab=archive" class="report-seg-btn <?php echo $tab === 'archive' ? 'active' : ''; ?>">
+    <a href="deposits.php?tab=archive" data-tab-target="#depositsArchivePane" data-tab-param="archive"
+        class="report-seg-btn <?php echo $tab === 'archive' ? 'active' : ''; ?>">
         <i class="fas fa-box-archive"></i><span>Archive</span>
     </a>
 </nav>
@@ -579,27 +678,6 @@ page_header('Security Deposits', '', [
     <?php endif; ?>
 
     <?php
-    $groups = ['refund' => [], 'due' => [], 'clear' => [], 'refunded' => [], 'never_paid' => []];
-    foreach ($deposits as &$d) {
-        $movedOut = ($d['lease_status'] === 'Ended');
-        $neverPaid = ($d['status'] === 'Pending' && $movedOut);
-        $d['_moved_out'] = $movedOut;
-        $d['_never_paid'] = $neverPaid;
-
-        if ($d['status'] === 'Awaiting Refund') {
-            $groups['refund'][] = $d;
-        } elseif ($neverPaid) {
-            $groups['never_paid'][] = $d;
-        } elseif ($d['status'] === 'Refunded') {
-            $groups['refunded'][] = $d;
-        } elseif (in_array($d['status'], ['Pending', 'Partial'], true)) {
-            $groups['due'][] = $d;
-        } else {
-            $groups['clear'][] = $d;
-        }
-    }
-    unset($d);
-
     function deposit_tenant_cell($d)
     {
         echo '<div class="fw-bold">' . h($d['tenant_name']) . '</div>';
@@ -614,33 +692,6 @@ page_header('Security Deposits', '', [
         $label = $movedOut ? 'Moved Out' : 'Current Tenant';
         echo '<span class="badge ' . $badgeClass . ' text-nowrap" style="font-size:0.7rem;"><i class="fas ' . $icon . ' me-1"></i>' . $label . '</span>';
     }
-
-    if ($highlightId > 0 && !isset($_GET['tab'])) {
-        foreach ($deposits as $d) {
-            if ((int) $d['id'] === $highlightId) {
-                if ($d['status'] === 'Refunded' || $d['_never_paid'])
-                    $tab = 'archive';
-                elseif ($d['status'] === 'Paid' && !$d['_moved_out'])
-                    $tab = 'active';
-                else
-                    $tab = 'pending';
-                break;
-            }
-        }
-    }
-
-    $tabMeta = [
-        'pending' => ['title' => 'Pending Deposits', 'icon' => 'fa-hourglass-half', 'note' => 'Deposits awaiting payment or refund processing.', 'empty' => 'No deposit payments or refunds pending action.'],
-        'active' => ['title' => 'Active Deposits', 'icon' => 'fa-circle-check', 'note' => 'Current tenants with deposit fully settled.', 'empty' => 'No current tenants with fully paid deposits.'],
-        'archive' => ['title' => 'Archived Deposits', 'icon' => 'fa-box-archive', 'note' => 'Closed deposits — refunded or never paid.', 'empty' => 'No historical deposit records.'],
-    ];
-    $meta = $tabMeta[$tab];
-    $tabRows = [
-        'pending' => array_merge($groups['due'], $groups['refund']),
-        'active' => $groups['clear'],
-        'archive' => array_merge($groups['refunded'], $groups['never_paid']),
-    ];
-    $currentRows = $tabRows[$tab];
     ?>
 
     <?php if (!empty($groups['refund'])): ?>
@@ -683,263 +734,274 @@ page_header('Security Deposits', '', [
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
         </div>
     <?php endif; ?>
-    <div class="bento-panel p-0 overflow-hidden">
-        <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
-            <div class="d-flex align-items-center gap-2">
-                <h6 class="mb-0 fw-bold"><i
-                        class="fas <?php echo $meta['icon']; ?> me-2 text-primary"></i><?php echo h($meta['title']); ?>
-                </h6>
-                <span
-                    class="badge bg-primary bg-opacity-10 text-primary rounded-pill"><?php echo count($currentRows); ?></span>
-            </div>
-            <span class="small text-muted"><?php echo h($meta['note']); ?></span>
-        </div>
-
-        <?php if (empty($currentRows)): ?>
-            <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
-                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
-                    style="width:56px;height:56px;">
-                    <i class="fas <?php echo $meta['icon']; ?> text-primary"></i>
+    <?php foreach (['pending', 'active', 'archive'] as $paneTab):
+        $paneMeta = $tabMeta[$paneTab];
+        $paneRows = $tabRows[$paneTab];
+        $paneId = 'deposits' . ucfirst($paneTab) . 'Pane';
+        ?>
+        <div id="<?php echo $paneId; ?>" class="<?php echo $tab === $paneTab ? '' : 'd-none'; ?>">
+            <div class="bento-panel p-0 overflow-hidden">
+                <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
+                    <div class="d-flex align-items-center gap-2">
+                        <h6 class="mb-0 fw-bold"><i
+                                class="fas <?php echo $paneMeta['icon']; ?> me-2 text-primary"></i><?php echo h($paneMeta['title']); ?>
+                        </h6>
+                        <span
+                            class="badge bg-primary bg-opacity-10 text-primary rounded-pill"><?php echo count($paneRows); ?></span>
+                    </div>
+                    <span class="small text-muted"><?php echo h($paneMeta['note']); ?></span>
                 </div>
-                <h6 class="fw-bold mb-1">Nothing to Show</h6>
-                <p class="text-muted small mb-0"><?php echo h($meta['empty']); ?></p>
-            </div>
-        <?php elseif ($tab === 'pending'): ?>
-            <div class="table-responsive">
-                <table class="table table-hover mb-0">
-                    <thead>
-                        <tr>
-                            <th>Tenant &amp; Property</th>
-                            <th>Tenancy</th>
-                            <th>Status</th>
-                            <th class="text-end">Remaining Due</th>
-                            <th class="text-end">Total Paid</th>
-                            <th class="text-end">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($currentRows as $d):
-                            $isDue = in_array($d['status'], ['Pending', 'Partial'], true) && $d['lease_status'] !== 'Ended';
-                            $remaining = (float) $d['amount_due'] - (float) $d['amount_paid'];
-                            ?>
-                            <tr id="deposit-row-<?php echo (int) $d['id']; ?>"
-                                class="<?php echo $highlightId === (int) $d['id'] ? 'table-highlight-row' : ''; ?>">
-                                <td><?php deposit_tenant_cell($d); ?></td>
-                                <td><?php deposit_tenancy_badge($d); ?></td>
-                                <td>
-                                    <?php if ($isDue): ?>
-                                        <span class="badge badge-overdue">Payment Due</span>
-                                    <?php else: ?>
-                                        <span class="badge badge-due">Awaiting Refund</span>
-                                    <?php endif; ?>
-                                </td>
-                                <td class="text-end tabular-nums">
-                                    <?php if ($isDue && $remaining > 0.004): ?>
-                                        <span class="text-danger fw-bold"><?php echo money($remaining); ?></span>
-                                    <?php else: ?>
-                                        <span class="text-muted">—</span>
-                                    <?php endif; ?>
-                                </td>
-                                <td class="text-end tabular-nums"><?php echo money($d['amount_paid']); ?></td>
-                                <td class="text-end">
-                                    <?php if ($isDue): ?>
-                                        <span data-bs-toggle="tooltip" data-bs-placement="top" title="Record Payment">
-                                            <button type="button" class="btn-icon btn-icon-primary" data-bs-toggle="modal"
-                                                data-bs-target="#payModal<?php echo $d['id']; ?>" aria-label="Record Payment">
-                                                <i class="fas fa-plus"></i>
-                                            </button>
-                                        </span>
-                                    <?php else: ?>
-                                        <button class="btn btn-warning btn-sm rounded-pill px-3 fw-bold" data-bs-toggle="modal"
-                                            data-bs-target="#refundModal<?php echo $d['id']; ?>">
-                                            <i class="fas fa-hand-holding-usd me-1"></i> Process Refund
-                                        </button>
-                                    <?php endif; ?>
-                                </td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-        <?php elseif ($tab === 'active'): ?>
-            <div class="table-responsive">
-                <table class="table table-hover mb-0">
-                    <thead>
-                        <tr>
-                            <th>Tenant &amp; Property</th>
-                            <th>Tenancy</th>
-                            <th>Status</th>
-                            <th>Paid At</th>
-                            <th class="text-end">Total Paid</th>
-                            <th class="text-end">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($currentRows as $d): ?>
-                            <tr id="deposit-row-<?php echo (int) $d['id']; ?>"
-                                class="<?php echo $highlightId === (int) $d['id'] ? 'table-highlight-row' : ''; ?>">
-                                <td><?php deposit_tenant_cell($d); ?></td>
-                                <td><?php deposit_tenancy_badge($d); ?></td>
-                                <td><span class="badge badge-occupied">Fully Paid</span></td>
-                                <td class="small text-nowrap">
-                                    <?php
-                                    if ($d['paid_at'])
-                                        echo date('d M Y, H:i', strtotime($d['paid_at']));
-                                    elseif ($d['paid_date'])
-                                        echo fmt_date($d['paid_date']);
-                                    else
-                                        echo '—';
-                                    ?>
-                                </td>
-                                <td class="text-end tabular-nums"><?php echo money($d['amount_paid']); ?></td>
-                                <td class="text-end"><span class="text-muted small">No Action Needed</span></td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-        <?php else:
-            $archivedByTenant = [];
-            foreach ($currentRows as $d) {
-                $tid = (string) $d['tenant_id'];
-                if (!isset($archivedByTenant[$tid])) {
-                    $archivedByTenant[$tid] = [
-                        'tenant_id' => $tid,
-                        'tenant_name' => $d['tenant_name'],
-                        'records' => [],
-                        'total_paid' => 0.0,
-                        'total_deductions' => 0.0,
-                        'total_refunded' => 0.0,
-                        'has_highlight' => false,
-                    ];
-                }
-                $archivedByTenant[$tid]['records'][] = $d;
-                $archivedByTenant[$tid]['total_paid'] += (float) $d['amount_paid'];
-                $archivedByTenant[$tid]['total_deductions'] += (float) ($d['deductions'] ?? 0);
-                $archivedByTenant[$tid]['total_refunded'] += (float) ($d['refund_amount'] ?? 0);
-                if ($highlightId > 0 && (int) $d['id'] === $highlightId) {
-                    $archivedByTenant[$tid]['has_highlight'] = true;
-                }
-            }
-            ?>
-            <div class="table-responsive">
-                <table class="table table-hover mb-0">
-                    <thead>
-                        <tr>
-                            <th>Tenant</th>
-                            <th>Records</th>
-                            <th>Latest Closed</th>
-                            <th class="text-end">Total Paid</th>
-                            <th class="text-end">Deductions</th>
-                            <th class="text-end">Refunded</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($archivedByTenant as $tGroup):
-                            $collapseId = 'archive-tenant-' . md5($tGroup['tenant_id']);
-                            $isExpanded = $tGroup['has_highlight'];
-                            $recCount = count($tGroup['records']);
 
-                            $firstRec = $tGroup['records'][0];
-                            $firstRefunded = ($firstRec['status'] === 'Refunded');
-                            $latestTs = $firstRefunded ? $firstRec['refunded_at'] : $firstRec['move_out_at'];
-                            $latestFb = $firstRefunded ? $firstRec['refund_date'] : $firstRec['move_out_date'];
-                            ?>
-                            <tr class="archive-tenant-row" data-bs-toggle="collapse"
-                                data-bs-target="#<?php echo $collapseId; ?>"
-                                aria-expanded="<?php echo $isExpanded ? 'true' : 'false'; ?>"
-                                aria-controls="<?php echo $collapseId; ?>">
-                                <td>
-                                    <div class="d-flex align-items-center gap-2">
-                                        <i class="fas fa-chevron-right archive-chevron text-muted small"></i>
-                                        <span class="fw-bold"><?php echo h($tGroup['tenant_name']); ?></span>
-                                    </div>
-                                </td>
-                                <td>
-                                    <span class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill">
-                                        <?php echo $recCount . ' ' . ($recCount === 1 ? 'record' : 'records'); ?>
-                                    </span>
-                                </td>
-                                <td class="small text-nowrap text-muted">
-                                    <?php
-                                    if ($latestTs)
-                                        echo date('d M Y, H:i', strtotime($latestTs));
-                                    elseif ($latestFb)
-                                        echo fmt_date($latestFb);
-                                    else
-                                        echo '—';
+                <?php if (empty($paneRows)): ?>
+                    <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+                        <div class="rounded-circle bg-<?php echo $paneMeta['empty_tone']; ?> bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                            style="width:56px;height:56px;">
+                            <i class="fas <?php echo $paneMeta['empty_icon']; ?> text-<?php echo $paneMeta['empty_tone']; ?>"></i>
+                        </div>
+                        <h6 class="fw-bold mb-1"><?php echo h($paneMeta['empty_title']); ?></h6>
+                        <p class="text-muted small mb-0"><?php echo h($paneMeta['empty']); ?></p>
+                    </div>
+                <?php elseif ($paneTab === 'pending'): ?>
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Tenant &amp; Property</th>
+                                    <th>Tenancy</th>
+                                    <th>Status</th>
+                                    <th class="text-end">Remaining Due</th>
+                                    <th class="text-end">Total Paid</th>
+                                    <th class="text-end">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($paneRows as $d):
+                                    $isDue = in_array($d['status'], ['Pending', 'Partial'], true) && $d['lease_status'] !== 'Ended';
+                                    $remaining = (float) $d['amount_due'] - (float) $d['amount_paid'];
                                     ?>
-                                </td>
-                                <td class="text-end tabular-nums fw-semibold"><?php echo money($tGroup['total_paid']); ?></td>
-                                <td class="text-end tabular-nums text-danger"><?php echo money($tGroup['total_deductions']); ?>
-                                </td>
-                                <td class="text-end tabular-nums fw-semibold"><?php echo money($tGroup['total_refunded']); ?>
-                                </td>
-                            </tr>
-                            <tr class="collapse <?php echo $isExpanded ? 'show' : ''; ?>" id="<?php echo $collapseId; ?>">
-                                <td colspan="6" class="p-0 bg-light border-bottom">
-                                    <div class="ps-4 pe-3 py-2">
-                                        <table class="table table-sm mb-0 bg-white rounded-3 overflow-hidden border">
-                                            <thead class="table-light">
-                                                <tr class="small text-muted">
-                                                    <th>Property &amp; Unit</th>
-                                                    <th>Status</th>
-                                                    <th>Closed At</th>
-                                                    <th class="text-end">Total Paid</th>
-                                                    <th class="text-end">Deductions</th>
-                                                    <th class="text-end">Refunded</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody>
-                                                <?php foreach ($tGroup['records'] as $d):
-                                                    $isRefunded = ($d['status'] === 'Refunded');
-                                                    $timestamp = $isRefunded ? $d['refunded_at'] : $d['move_out_at'];
-                                                    $fallback = $isRefunded ? $d['refund_date'] : $d['move_out_date'];
-                                                    ?>
-                                                    <tr id="deposit-row-<?php echo (int) $d['id']; ?>"
-                                                        class="text-muted <?php echo $highlightId === (int) $d['id'] ? 'table-highlight-row' : ''; ?>">
-                                                        <td class="small fw-semibold text-dark">
-                                                            <?php echo h($d['property_name'] . ' - ' . $d['unit_name']); ?>
-                                                        </td>
-                                                        <td>
-                                                            <?php if ($isRefunded): ?>
-                                                                <span class="badge bg-secondary">Refunded</span>
-                                                            <?php else: ?>
-                                                                <span class="badge bg-light text-muted border">Never Paid</span>
-                                                            <?php endif; ?>
-                                                        </td>
-                                                        <td class="small text-nowrap">
-                                                            <?php
-                                                            if ($timestamp)
-                                                                echo date('d M Y, H:i', strtotime($timestamp));
-                                                            elseif ($fallback)
-                                                                echo fmt_date($fallback);
-                                                            else
-                                                                echo '—';
+                                    <tr id="deposit-row-<?php echo (int) $d['id']; ?>"
+                                        class="<?php echo $highlightId === (int) $d['id'] ? 'table-highlight-row' : ''; ?>">
+                                        <td><?php deposit_tenant_cell($d); ?></td>
+                                        <td><?php deposit_tenancy_badge($d); ?></td>
+                                        <td>
+                                            <?php if ($isDue): ?>
+                                                <span class="badge badge-overdue">Payment Due</span>
+                                            <?php else: ?>
+                                                <span class="badge badge-due">Awaiting Refund</span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="text-end tabular-nums">
+                                            <?php if ($isDue && $remaining > 0.004): ?>
+                                                <span class="text-danger fw-bold"><?php echo money($remaining); ?></span>
+                                            <?php else: ?>
+                                                <span class="text-muted">—</span>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td class="text-end tabular-nums"><?php echo money($d['amount_paid']); ?></td>
+                                        <td class="text-end">
+                                            <?php if ($isDue): ?>
+                                                <span data-bs-toggle="tooltip" data-bs-placement="top" title="Record Payment">
+                                                    <button type="button" class="btn-icon btn-icon-primary" data-bs-toggle="modal"
+                                                        data-bs-target="#payModal<?php echo $d['id']; ?>" aria-label="Record Payment">
+                                                        <i class="fas fa-plus"></i>
+                                                    </button>
+                                                </span>
+                                            <?php else: ?>
+                                                <button class="btn btn-warning btn-sm rounded-pill px-3 fw-bold" data-bs-toggle="modal"
+                                                    data-bs-target="#refundModal<?php echo $d['id']; ?>">
+                                                    <i class="fas fa-hand-holding-usd me-1"></i> Process Refund
+                                                </button>
+                                            <?php endif; ?>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php elseif ($paneTab === 'active'): ?>
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Tenant &amp; Property</th>
+                                    <th>Tenancy</th>
+                                    <th>Status</th>
+                                    <th>Paid At</th>
+                                    <th class="text-end">Total Paid</th>
+                                    <th class="text-end">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($paneRows as $d): ?>
+                                    <tr id="deposit-row-<?php echo (int) $d['id']; ?>"
+                                        class="<?php echo $highlightId === (int) $d['id'] ? 'table-highlight-row' : ''; ?>">
+                                        <td><?php deposit_tenant_cell($d); ?></td>
+                                        <td><?php deposit_tenancy_badge($d); ?></td>
+                                        <td><span class="badge badge-occupied">Fully Paid</span></td>
+                                        <td class="small text-nowrap">
+                                            <?php
+                                            if ($d['paid_at'])
+                                                echo date('d M Y, H:i', strtotime($d['paid_at']));
+                                            elseif ($d['paid_date'])
+                                                echo fmt_date($d['paid_date']);
+                                            else
+                                                echo '—';
+                                            ?>
+                                        </td>
+                                        <td class="text-end tabular-nums"><?php echo money($d['amount_paid']); ?></td>
+                                        <td class="text-end"><span class="text-muted small">No Action Needed</span></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php else:
+                    $archivedByTenant = [];
+                    foreach ($paneRows as $d) {
+                        $tid = (string) $d['tenant_id'];
+                        if (!isset($archivedByTenant[$tid])) {
+                            $archivedByTenant[$tid] = [
+                                'tenant_id' => $tid,
+                                'tenant_name' => $d['tenant_name'],
+                                'records' => [],
+                                'total_paid' => 0.0,
+                                'total_deductions' => 0.0,
+                                'total_refunded' => 0.0,
+                                'has_highlight' => false,
+                            ];
+                        }
+                        $archivedByTenant[$tid]['records'][] = $d;
+                        $archivedByTenant[$tid]['total_paid'] += (float) $d['amount_paid'];
+                        $archivedByTenant[$tid]['total_deductions'] += (float) ($d['deductions'] ?? 0);
+                        $archivedByTenant[$tid]['total_refunded'] += (float) ($d['refund_amount'] ?? 0);
+                        if ($highlightId > 0 && (int) $d['id'] === $highlightId) {
+                            $archivedByTenant[$tid]['has_highlight'] = true;
+                        }
+                    }
+                    ?>
+                    <div class="table-responsive">
+                        <table class="table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Tenant</th>
+                                    <th>Records</th>
+                                    <th>Latest Closed</th>
+                                    <th class="text-end">Total Paid</th>
+                                    <th class="text-end">Deductions</th>
+                                    <th class="text-end">Refunded</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($archivedByTenant as $tGroup):
+                                    $collapseId = 'archive-tenant-' . md5($tGroup['tenant_id']);
+                                    $isExpanded = $tGroup['has_highlight'];
+                                    $recCount = count($tGroup['records']);
+
+                                    $firstRec = $tGroup['records'][0];
+                                    $firstRefunded = ($firstRec['status'] === 'Refunded');
+                                    $latestTs = $firstRefunded ? $firstRec['refunded_at'] : $firstRec['move_out_at'];
+                                    $latestFb = $firstRefunded ? $firstRec['refund_date'] : $firstRec['move_out_date'];
+                                    ?>
+                                    <tr class="archive-tenant-row" data-bs-toggle="collapse"
+                                        data-bs-target="#<?php echo $collapseId; ?>"
+                                        aria-expanded="<?php echo $isExpanded ? 'true' : 'false'; ?>"
+                                        aria-controls="<?php echo $collapseId; ?>">
+                                        <td>
+                                            <div class="d-flex align-items-center gap-2">
+                                                <i class="fas fa-chevron-right archive-chevron text-muted small"></i>
+                                                <span class="fw-bold"><?php echo h($tGroup['tenant_name']); ?></span>
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-secondary bg-opacity-10 text-secondary rounded-pill">
+                                                <?php echo $recCount . ' ' . ($recCount === 1 ? 'record' : 'records'); ?>
+                                            </span>
+                                        </td>
+                                        <td class="small text-nowrap text-muted">
+                                            <?php
+                                            if ($latestTs)
+                                                echo date('d M Y, H:i', strtotime($latestTs));
+                                            elseif ($latestFb)
+                                                echo fmt_date($latestFb);
+                                            else
+                                                echo '—';
+                                            ?>
+                                        </td>
+                                        <td class="text-end tabular-nums fw-semibold"><?php echo money($tGroup['total_paid']); ?>
+                                        </td>
+                                        <td class="text-end tabular-nums text-danger">
+                                            <?php echo money($tGroup['total_deductions']); ?>
+                                        </td>
+                                        <td class="text-end tabular-nums fw-semibold">
+                                            <?php echo money($tGroup['total_refunded']); ?>
+                                        </td>
+                                    </tr>
+                                    <tr class="collapse <?php echo $isExpanded ? 'show' : ''; ?>" id="<?php echo $collapseId; ?>">
+                                        <td colspan="6" class="p-0 bg-light border-bottom">
+                                            <div class="ps-4 pe-3 py-2">
+                                                <table class="table table-sm mb-0 bg-white rounded-3 overflow-hidden border">
+                                                    <thead class="table-light">
+                                                        <tr class="small text-muted">
+                                                            <th>Property &amp; Unit</th>
+                                                            <th>Status</th>
+                                                            <th>Closed At</th>
+                                                            <th class="text-end">Total Paid</th>
+                                                            <th class="text-end">Deductions</th>
+                                                            <th class="text-end">Refunded</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        <?php foreach ($tGroup['records'] as $d):
+                                                            $isRefunded = ($d['status'] === 'Refunded');
+                                                            $timestamp = $isRefunded ? $d['refunded_at'] : $d['move_out_at'];
+                                                            $fallback = $isRefunded ? $d['refund_date'] : $d['move_out_date'];
                                                             ?>
-                                                        </td>
-                                                        <td class="text-end tabular-nums small">
-                                                            <?php echo money($d['amount_paid']); ?>
-                                                        </td>
-                                                        <td class="text-end tabular-nums small text-danger">
-                                                            <?php echo money($d['deductions'] ?? 0); ?>
-                                                        </td>
-                                                        <td class="text-end tabular-nums small">
-                                                            <?php echo money($d['refund_amount'] ?? 0); ?>
-                                                        </td>
-                                                    </tr>
-                                                <?php endforeach; ?>
-                                            </tbody>
-                                        </table>
-                                    </div>
-                                </td>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
+                                                            <tr id="deposit-row-<?php echo (int) $d['id']; ?>"
+                                                                class="text-muted <?php echo $highlightId === (int) $d['id'] ? 'table-highlight-row' : ''; ?>">
+                                                                <td class="small fw-semibold text-dark">
+                                                                    <?php echo h($d['property_name'] . ' - ' . $d['unit_name']); ?>
+                                                                </td>
+                                                                <td>
+                                                                    <?php if ($isRefunded): ?>
+                                                                        <span class="badge bg-secondary">Refunded</span>
+                                                                    <?php else: ?>
+                                                                        <span class="badge bg-light text-muted border">Never Paid</span>
+                                                                    <?php endif; ?>
+                                                                </td>
+                                                                <td class="small text-nowrap">
+                                                                    <?php
+                                                                    if ($timestamp)
+                                                                        echo date('d M Y, H:i', strtotime($timestamp));
+                                                                    elseif ($fallback)
+                                                                        echo fmt_date($fallback);
+                                                                    else
+                                                                        echo '—';
+                                                                    ?>
+                                                                </td>
+                                                                <td class="text-end tabular-nums small">
+                                                                    <?php echo money($d['amount_paid']); ?>
+                                                                </td>
+                                                                <td class="text-end tabular-nums small text-danger">
+                                                                    <?php echo money($d['deductions'] ?? 0); ?>
+                                                                </td>
+                                                                <td class="text-end tabular-nums small">
+                                                                    <?php echo money($d['refund_amount'] ?? 0); ?>
+                                                                </td>
+                                                            </tr>
+                                                        <?php endforeach; ?>
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
             </div>
-        <?php endif; ?>
-    </div>
+        </div>
+    <?php endforeach; ?>
 
     <?php foreach ($deposits as $d): ?>
         <?php if (($d['status'] === 'Pending' || $d['status'] === 'Partial') && $d['lease_status'] !== 'Ended'): ?>

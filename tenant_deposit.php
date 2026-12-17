@@ -150,7 +150,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['submit_move_out_notic
             throw new UserError('You already have a move-out notice awaiting review.');
         }
 
-            db_insert(
+        db_insert(
             "INSERT INTO move_out_notices
                 (lease_id, property_id, tenant_id, intended_move_out_date, message, admin_seen)
              VALUES (?, ?, ?, ?, ?, 0)",
@@ -236,16 +236,21 @@ $depositNotifs = db_all(
     "SELECT type, link FROM tenant_notifications
      WHERE tenant_id = ? AND is_read = 0
      AND type IN ('deposit_payment_approved', 'deposit_payment_declined',
+                  'deposit_payment_recorded',
                   'move_out_notice_acknowledged', 'move_out_notice_declined')",
     's',
     [$me]
 );
 foreach ($depositNotifs as $n) {
-    if (in_array($n['type'], ['deposit_payment_approved', 'deposit_payment_declined'], true)
-        && preg_match('/highlight=req-(\d+)/', (string) $n['link'], $m)) {
+    if (
+        in_array($n['type'], ['deposit_payment_approved', 'deposit_payment_declined', 'deposit_payment_recorded'], true)
+        && preg_match('/highlight=req-(\d+)/', (string) $n['link'], $m)
+    ) {
         $newRequestIds[] = (int) $m[1];
-    } elseif (in_array($n['type'], ['move_out_notice_acknowledged', 'move_out_notice_declined'], true)
-        && preg_match('/highlight=notice-(\d+)/', (string) $n['link'], $m)) {
+    } elseif (
+        in_array($n['type'], ['move_out_notice_acknowledged', 'move_out_notice_declined'], true)
+        && preg_match('/highlight=notice-(\d+)/', (string) $n['link'], $m)
+    ) {
         $newNoticeIds[] = (int) $m[1];
     }
 }
@@ -258,13 +263,16 @@ if (!in_array($tab, ['deposit', 'moveout'], true)) {
 }
 
 $headerActions = '';
-if (empty($endedLease)) {
+if ($lease) {
     ob_start(); ?>
-    <nav class="report-seg-tabs no-print" aria-label="Deposit Views">
-        <a href="tenant_deposit.php?tab=deposit" class="report-seg-btn <?php echo $tab === 'deposit' ? 'active' : ''; ?>">
+    <nav class="report-seg-tabs seg-glide-tabs no-print" aria-label="Deposit Views">
+        <span class="seg-glide" aria-hidden="true"></span>
+        <a href="tenant_deposit.php?tab=deposit" data-tab-target="#depositPane" data-tab-param="deposit"
+            class="report-seg-btn <?php echo $tab === 'deposit' ? 'active' : ''; ?>">
             <i class="fas fa-vault"></i><span>Deposit</span>
         </a>
-        <a href="tenant_deposit.php?tab=moveout" class="report-seg-btn <?php echo $tab === 'moveout' ? 'active' : ''; ?>">
+        <a href="tenant_deposit.php?tab=moveout" data-tab-target="#moveoutPane" data-tab-param="moveout"
+            class="report-seg-btn <?php echo $tab === 'moveout' ? 'active' : ''; ?>">
             <i class="fas fa-door-open"></i><span>Move-Out</span>
         </a>
     </nav>
@@ -304,9 +312,11 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
                     </span>
                     <div>
                         <div class="moveout-hero-eyebrow">Moved Out</div>
-                        <h5 class="fw-bold mb-1"><?php echo h($endedLease['property_name'] . ' - ' . $endedLease['unit_name']); ?></h5>
+                        <h5 class="fw-bold mb-1">
+                            <?php echo h($endedLease['property_name'] . ' - ' . $endedLease['unit_name']); ?></h5>
                         <div class="small text-muted">
-                            Move-out date: <strong><?php echo !empty($endedLease['move_out_date']) ? fmt_date($endedLease['move_out_date']) : '—'; ?></strong>
+                            Move-out date:
+                            <strong><?php echo !empty($endedLease['move_out_date']) ? fmt_date($endedLease['move_out_date']) : '—'; ?></strong>
                         </div>
                     </div>
                 </div>
@@ -315,7 +325,8 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
                     <div class="alert alert-warning border-0 rounded-4 mb-0">
                         <strong><i class="fas fa-hourglass-half me-2"></i>Deposit Refund In Progress</strong>
                         <div class="small mt-1">
-                            Your deposit of <strong><?php echo money($endedLease['amount_paid']); ?></strong> is being processed by management. You will be notified once the refund is completed.
+                            Your deposit of <strong><?php echo money($endedLease['amount_paid']); ?></strong> is being processed by
+                            management. You will be notified once the refund is completed.
                         </div>
                     </div>
                 <?php elseif ($depStatus === 'Refunded'): ?>
@@ -339,7 +350,8 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
                             </div>
                             <div>
                                 <span class="moveout-meta-label">Amount Refunded</span>
-                                <span class="moveout-meta-val tabular-nums text-success"><?php echo money($endedLease['refund_amount']); ?></span>
+                                <span
+                                    class="moveout-meta-val tabular-nums text-success"><?php echo money($endedLease['refund_amount']); ?></span>
                             </div>
                             <div>
                                 <span class="moveout-meta-label">Refund Method &amp; Date</span>
@@ -359,7 +371,8 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
                             <?php if ($deductions > 0): ?>
                                 <div>
                                     <span class="moveout-meta-label">Deduction Reason</span>
-                                    <span class="moveout-meta-val"><?php echo h($endedLease['deduction_reason'] ?: 'No reason provided.'); ?></span>
+                                    <span
+                                        class="moveout-meta-val"><?php echo h($endedLease['deduction_reason'] ?: 'No reason provided.'); ?></span>
                                 </div>
                             <?php endif; ?>
                         </div>
@@ -368,7 +381,8 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
                     <div class="alert alert-info border-0 rounded-4 mb-0">
                         <strong><i class="fas fa-info-circle me-2"></i>No Deposit Was Paid</strong>
                         <div class="small mt-1">
-                            No security deposit was paid for this tenancy, so there is nothing to refund and no further action is needed.
+                            No security deposit was paid for this tenancy, so there is nothing to refund and no further action is
+                            needed.
                         </div>
                     </div>
                 <?php else: ?>
@@ -378,336 +392,392 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
                 <?php endif; ?>
             </div>
         <?php else: ?>
-            <div class="alert alert-info rounded-4 border-0 shadow-sm p-4">
-                You do not currently have an active lease.
+            <div class="bento-panel d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
+                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                    style="width:56px;height:56px;">
+                    <i class="fas fa-vault text-primary fa-lg"></i>
+                </div>
+                <h6 class="fw-bold mb-1">No Deposit, Move-Out, or Active Lease</h6>
+                <p class="text-muted small mb-0">Your security deposit and move-out details will appear here once a lease is active.</p>
             </div>
         <?php endif; ?>
-    <?php elseif ($tab === 'deposit'): ?>
-        <div class="deposit-hero p-4 mb-4">
-            <div class="row g-3 align-items-start">
-                <div class="col-md-4">
-                    <div class="text-muted small mb-1">Your home</div>
-                    <h5 class="mb-0 fw-bold"><?php echo h($lease['property_name'] . ' - ' . $lease['unit_name']); ?></h5>
-                </div>
-                <div class="col-md-4 d-none d-md-block"></div>
-                <div class="col-md-4 text-md-end">
-                    <span class="badge text-bg-<?php echo $remaining > 0 ? 'warning' : 'success'; ?> px-3 py-2">
-                        <?php echo $remaining > 0 ? 'Deposit balance due' : 'Deposit paid in full'; ?>
-                    </span>
-                </div>
-            </div>
-
-            <?php if (!empty($lease['deposit_id'])): ?>
-                <div class="row g-3 mt-2">
+    <?php else: ?>
+        <div id="depositPane" class="<?php echo $tab === 'deposit' ? '' : 'd-none'; ?>">
+            <div class="deposit-hero p-4 mb-4">
+                <div class="row g-3 align-items-start">
                     <div class="col-md-4">
-                        <div class="text-muted small">Deposit required</div>
-                        <div class="fs-5 fw-bold"><?php echo money($amountDue); ?></div>
+                        <div class="text-muted small mb-1">Your home</div>
+                        <h5 class="mb-0 fw-bold"><?php echo h($lease['property_name'] . ' - ' . $lease['unit_name']); ?>
+                        </h5>
                     </div>
-                    <div class="col-md-4">
-                        <div class="text-muted small">Paid</div>
-                        <div class="fs-5 fw-bold text-success"><?php echo money($amountPaid); ?></div>
-                    </div>
+                    <div class="col-md-4 d-none d-md-block"></div>
                     <div class="col-md-4 text-md-end">
-                        <div class="text-muted small">Remaining</div>
-                        <div class="fs-5 fw-bold <?php echo $remaining > 0 ? 'text-danger' : 'text-success'; ?>">
-                            <?php echo money($remaining); ?>
+                        <span class="badge text-bg-<?php echo $remaining > 0 ? 'warning' : 'success'; ?> px-3 py-2">
+                            <?php echo $remaining > 0 ? 'Deposit balance due' : 'Deposit paid in full'; ?>
+                        </span>
+                    </div>
+                </div>
+
+                <?php if (!empty($lease['deposit_id'])): ?>
+                    <div class="row g-3 mt-2">
+                        <div class="col-md-4">
+                            <div class="text-muted small">Deposit required</div>
+                            <div class="fs-5 fw-bold"><?php echo money($amountDue); ?></div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="text-muted small">Paid</div>
+                            <div class="fs-5 fw-bold text-success"><?php echo money($amountPaid); ?></div>
+                        </div>
+                        <div class="col-md-4 text-md-end">
+                            <div class="text-muted small">Remaining</div>
+                            <div class="fs-5 fw-bold <?php echo $remaining > 0 ? 'text-danger' : 'text-success'; ?>">
+                                <?php echo money($remaining); ?>
+                            </div>
                         </div>
                     </div>
-                </div>
-                <div class="progress deposit-progress mt-3">
-                    <div class="progress-bar bg-success" style="width: <?php echo $progress; ?>%"></div>
-                </div>
-                <?php if ($pendingRequestTotal > 0.004): ?>
-                    <div class="small text-muted mt-2">
-                        <i class="fas fa-hourglass-half me-1"></i>
-                        <?php echo money($pendingRequestTotal); ?> pending review
-                        <?php if ($availableToRequest > 0.004): ?>
-                            &middot; <?php echo money($availableToRequest); ?> still available to request
-                        <?php endif; ?>
+                    <div class="progress deposit-progress mt-3">
+                        <div class="progress-bar bg-success" style="width: <?php echo $progress; ?>%"></div>
                     </div>
+                    <?php if ($pendingRequestTotal > 0.004): ?>
+                        <div class="small text-muted mt-2">
+                            <i class="fas fa-hourglass-half me-1"></i>
+                            <?php echo money($pendingRequestTotal); ?> pending review
+                            <?php if ($availableToRequest > 0.004): ?>
+                                &middot; <?php echo money($availableToRequest); ?> still available to request
+                            <?php endif; ?>
+                        </div>
+                    <?php endif; ?>
+                <?php else: ?>
+                    <div class="alert alert-warning mb-0 mt-3">Your lease has no deposit record yet. Contact the property
+                        manager.</div>
                 <?php endif; ?>
-            <?php else: ?>
-                <div class="alert alert-warning mb-0 mt-3">Your lease has no deposit record yet. Contact the property manager.</div>
-            <?php endif; ?>
-        </div>
+            </div>
 
-        <div class="row g-4">
-            <div class="col-lg-6">
-                <div class="request-card card h-100">
-                    <div class="card-body p-4 d-flex flex-column">
-                        <h5 class="fw-bold"><i class="fas fa-vault text-primary me-2"></i>Submit Deposit Payment</h5>
-                        <p class="text-muted small">Your payment is recorded only after manager approval.</p>
+            <div class="row g-4">
+                <div class="col-lg-6">
+                    <div class="request-card card h-100">
+                        <div class="card-body p-4 d-flex flex-column">
+                            <h5 class="fw-bold"><i class="fas fa-vault text-primary me-2"></i>Submit Deposit Payment</h5>
+                            <p class="text-muted small">Your payment is recorded only after manager approval.</p>
 
-                        <?php if (!empty($lease['deposit_id']) && $availableToRequest > 0.004): ?>
-                            <form method="post" action="tenant_deposit.php" class="d-flex flex-column flex-grow-1">
-                                <?php echo csrf_field(); ?>
-                                <div class="row g-3 mb-3">
-                                    <div class="col-md-6">
-                                        <label class="form-label">Amount (Kshs)</label>
-                                        <input name="amount" type="number" min="0.01" max="<?php echo h($availableToRequest); ?>"
-                                            step="0.01" class="form-control" required>
+                            <?php if (!empty($lease['deposit_id']) && $availableToRequest > 0.004): ?>
+                                <form method="post" action="tenant_deposit.php" class="d-flex flex-column flex-grow-1">
+                                    <?php echo csrf_field(); ?>
+                                    <div class="row g-3 mb-3">
+                                        <div class="col-md-6">
+                                            <label class="form-label">Amount (Kshs)</label>
+                                            <input name="amount" type="number" min="0.01"
+                                                max="<?php echo h($availableToRequest); ?>" step="0.01" class="form-control"
+                                                required>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label">Payment date</label>
+                                            <input name="payment_date" type="date" value="<?php echo h($today); ?>"
+                                                max="<?php echo h($today); ?>" class="form-control" required>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label">Method</label>
+                                            <select name="payment_method" class="form-select deposit-method-select"
+                                                data-reference-group="tenantDepositReference" required>
+                                                <?php foreach (payment_methods() as $method): ?>
+                                                    <option value="<?php echo h($method); ?>"><?php echo h($method); ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-6 d-none" id="tenantDepositReference">
+                                            <label class="form-label">Reference code</label>
+                                            <input name="reference_code" class="form-control" maxlength="30">
+                                        </div>
+                                        <div class="col-12">
+                                            <label class="form-label">Note <span class="text-muted">(optional)</span></label>
+                                            <textarea name="notes" class="form-control" rows="2" maxlength="255"></textarea>
+                                        </div>
                                     </div>
-                                    <div class="col-md-6">
-                                        <label class="form-label">Payment date</label>
-                                        <input name="payment_date" type="date" value="<?php echo h($today); ?>"
-                                            max="<?php echo h($today); ?>" class="form-control" required>
-                                    </div>
-                                    <div class="col-md-6">
-                                        <label class="form-label">Method</label>
-                                        <select name="payment_method" class="form-select deposit-method-select"
-                                            data-reference-group="tenantDepositReference" required>
-                                            <?php foreach (payment_methods() as $method): ?>
-                                                <option value="<?php echo h($method); ?>"><?php echo h($method); ?></option>
-                                            <?php endforeach; ?>
-                                        </select>
-                                    </div>
-                                    <div class="col-md-6 d-none" id="tenantDepositReference">
-                                        <label class="form-label">Reference code</label>
-                                        <input name="reference_code" class="form-control" maxlength="30">
-                                    </div>
-                                    <div class="col-12">
-                                        <label class="form-label">Note <span class="text-muted">(optional)</span></label>
-                                        <textarea name="notes" class="form-control" rows="2" maxlength="255"></textarea>
-                                    </div>
-                                </div>
-                                <button type="submit" name="request_deposit_payment" class="btn btn-primary w-100 mt-auto">
-                                    Submit for Approval
-                                </button>
-                            </form>
+                                    <button type="submit" name="request_deposit_payment" class="btn btn-primary w-100 mt-auto">
+                                        Submit for Approval
+                                    </button>
+                                </form>
                             <?php else: ?>
-                            <div class="d-flex flex-column align-items-center justify-content-center text-center flex-grow-1 py-4">
-                                <div class="rounded-circle bg-success bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
-                                    style="width:72px;height:72px;">
-                                    <i class="fas fa-circle-check text-success fa-2x"></i>
-                                </div>
-                                <?php if ($remaining > 0.004 && $availableToRequest <= 0.004): ?>
-                                    <h6 class="fw-bold mb-1">Pending Approval</h6>
-                                    <p class="text-muted small mb-0">
-                                        Your pending payment request(s) cover the full remaining balance. Wait for them to be reviewed.
-                                    </p>
-                                <?php else: ?>
-                                    <h6 class="fw-bold mb-1">Deposit Fully Paid</h6>
-                                    <p class="text-muted small mb-0">
-                                        <?php echo !empty($lease['deposit_id']) ? 'No further deposit payment is required.' : 'No deposit payment is currently required.'; ?>
-                                    </p>
-                                <?php endif; ?>
-                            </div>
-                        <?php endif; ?>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-lg-6" id="deposit-requests-section">
-                <div class="card table-card h-100">
-                    <div class="card-header"><i class="fas fa-clock me-2 text-primary"></i>Deposit Payment Requests</div>
-                    <div class="card-body p-0">
-                        <?php if (empty($paymentRequests)): ?>
-                            <div class="d-flex flex-column align-items-center justify-content-center text-center h-100 py-5">
-                                <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
-                                    style="width:64px;height:64px;">
-                                    <i class="fas fa-vault text-primary fa-lg"></i>
-                                </div>
-                                <h6 class="fw-bold mb-1">No Payment Requests</h6>
-                                <p class="text-muted small mb-0">Deposit payment requests you submit will appear here.</p>
-                            </div>
-                        <?php else: ?>
-                            <div class="table-responsive">
-                                <table class="table table-hover mb-0">
-                                    <thead><tr><th>Amount</th><th>Method</th><th>Submitted</th><th>Status</th></tr></thead>
-                                    <tbody>
-                                        <?php foreach ($paymentRequests as $request): ?>
-                                            <tr id="deposit-request-row-<?php echo (int) $request['id']; ?>" class="<?php echo $highlightId === 'req-' . $request['id'] ? 'table-highlight-row' : ''; ?>">
-                                                <td class="fw-semibold"><?php echo money($request['amount']); ?></td>
-                                                <td>
-                                                    <?php echo h($request['payment_method']); ?>
-                                                    <?php if ($request['reference_code']): ?>
-                                                        <div class="small text-muted"><?php echo h($request['reference_code']); ?></div>
-                                                    <?php endif; ?>
-                                                </td>
-                                                <td class="small text-nowrap">
-                                                    <?php echo $request['created_at'] ? h(date('d M Y, H:i', strtotime($request['created_at']))) : '—'; ?>
-                                                </td>
-                                                <td>
-                                                    <?php echo status_badge($request['status']); ?>
-                                                    <?php if (in_array((int) $request['id'], $newRequestIds, true)): ?>
-                                                        <span class="badge bg-success rounded-pill ms-1">New</span>
-                                                    <?php endif; ?>
-                                                    <?php if ($request['decline_reason']): ?>
-                                                        <div class="small text-danger mt-1"><?php echo h($request['decline_reason']); ?></div>
-                                                    <?php endif; ?>
-                                                </td>
-                                            </tr>
-                                        <?php endforeach; ?>
-                                    </tbody>
-                                </table>
-                            </div>
-                        <?php endif; ?>
-                    </div>
-                </div>
-            </div>
-        </div>
-       <?php else: ?>
-        <div class="row g-4">
-            <div class="col-lg-6">
-                <div class="request-card card h-100">
-                    <div class="card-body p-4 d-flex flex-column">
-                        <h5 class="fw-bold"><i class="fas fa-door-open text-warning me-2"></i>Plan Your Move-Out</h5>
-                        <p class="text-muted small">Send your intended date to the property manager. This does not end your lease automatically.</p>
-                        <form method="post" action="tenant_deposit.php" class="d-flex flex-column flex-grow-1">
-                            <?php echo csrf_field(); ?>
-                            <div class="mb-3">
-                                <label class="form-label">Intended move-out date</label>
-                                <input name="intended_move_out_date" type="date" min="<?php echo h($today); ?>" class="form-control" required>
-                            </div>
-                            <div class="mb-3">
-                                <label class="form-label">Message <span class="text-muted">(optional)</span></label>
-                                <textarea name="message" class="form-control" rows="3" maxlength="500" placeholder="Share anything the manager should know."></textarea>
-                            </div>
-                            <button type="submit" name="submit_move_out_notice" class="btn btn-warning w-100 mt-auto">
-                                Send Move-Out Notice
-                            </button>
-                        </form>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-lg-6" id="move-out-notices-section">
-                <div class="card table-card h-100">
-                    <div class="card-header"><i class="fas fa-paper-plane me-2 text-warning"></i>Move-Out Notices</div>
-                    <div class="card-body p-0">
-                        <?php if (empty($moveOutNotices)): ?>
-                            <div class="d-flex flex-column align-items-center justify-content-center text-center h-100 py-5">
-                                <div class="rounded-circle bg-warning bg-opacity-10 d-flex align-items-center justify-content-center mb-3" style="width:64px;height:64px;">
-                                    <i class="fas fa-door-open text-warning fa-lg"></i>
-                                </div>
-                                <h6 class="fw-bold mb-1">No Move-Out Notices</h6>
-                                <p class="text-muted small mb-0">Notices you send to management will appear here.</p>
-                            </div>
-                        <?php else: ?>
-                            <div class="table-responsive">
-                                <table class="table table-hover mb-0">
-                                    <thead><tr><th>Intended date</th><th>Sent at</th><th>Status</th><th></th></tr></thead>
-                                    <tbody>
-                                        <?php foreach ($moveOutNotices as $notice): ?>
-                                            <tr id="deposit-notice-row-<?php echo (int) $notice['id']; ?>" class="<?php echo $highlightId === 'notice-' . $notice['id'] ? 'table-highlight-row' : ''; ?>">
-                                                <td>
-                                                    <div class="fw-semibold"><?php echo fmt_date($notice['intended_move_out_date']); ?></div>
-                                                    <?php if ($notice['message']): ?>
-                                                        <div class="small text-muted"><?php echo h($notice['message']); ?></div>
-                                                    <?php endif; ?>
-                                                </td>
-                                                <td class="small text-muted">
-                                                    <?php echo $notice['created_at'] ? h(date('d M Y, H:i', strtotime($notice['created_at']))) : '—'; ?>
-                                                </td>
-                                                <td>
-                                                    <?php echo status_badge($notice['status']); ?>
-                                                    <?php if (in_array((int) $notice['id'], $newNoticeIds, true)): ?>
-                                                        <span class="badge bg-success rounded-pill ms-1">New</span>
-                                                    <?php endif; ?>
-                                                    <?php if ($notice['admin_note']): ?>
-                                                        <div class="small text-muted mt-1"><?php echo h($notice['admin_note']); ?></div>
-                                                    <?php endif; ?>
-                                                </td>
-                                                <td>
-                                                    <?php if (in_array($notice['status'], ['Pending', 'Acknowledged'], true)): ?>
-                                                        <button type="button"
-                                                            class="btn btn-sm btn-outline-<?php echo $notice['status'] === 'Acknowledged' ? 'warning' : 'secondary'; ?>"
-                                                            data-bs-toggle="modal"
-                                                            data-bs-target="#withdrawNoticeModal<?php echo (int) $notice['id']; ?>">
-                                                            Withdraw
-                                                        </button>
-                                                    <?php endif; ?>
-                                                </td>
-                                            </tr>
-                                        <?php endforeach; ?>
-                                    </tbody>
-                                </table>
-                            </div>
-                        <?php endif; ?>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <?php if (!empty($moveOutNotices)): ?>
-            <?php foreach ($moveOutNotices as $notice): ?>
-                <?php if (in_array($notice['status'], ['Pending', 'Acknowledged'], true)): ?>
-                    <div class="modal fade" id="withdrawNoticeModal<?php echo (int) $notice['id']; ?>" tabindex="-1" aria-hidden="true">
-                        <div class="modal-dialog modal-dialog-centered">
-                            <form method="post" action="tenant_deposit.php" class="modal-content moveout-modal">
-                                <?php echo csrf_field(); ?>
-                                <input type="hidden" name="notice_id" value="<?php echo (int) $notice['id']; ?>">
-
-                                <div class="moveout-modal-hero">
-                                    <span class="moveout-hero-icon tone-danger"><i class="fas fa-undo"></i></span>
-                                    <div class="flex-grow-1 min-w-0">
-                                        <div class="moveout-hero-eyebrow">Move-Out Notice</div>
-                                        <h5 class="modal-title fw-bold mb-0">Withdraw Move-Out Notice</h5>
-                                        <div class="small text-muted">
-                                            Your lease will remain active if you withdraw this request.
-                                        </div>
+                                <div
+                                    class="d-flex flex-column align-items-center justify-content-center text-center flex-grow-1 py-4">
+                                    <div class="rounded-circle bg-success bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                                        style="width:72px;height:72px;">
+                                        <i class="fas fa-circle-check text-success fa-2x"></i>
                                     </div>
-                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                                </div>
-
-                                <div class="modal-body pt-0">
-                                    <div class="moveout-summary-card mb-3">
-                                        <div class="moveout-summary-grid">
-                                            <div>
-                                                <span class="moveout-meta-label">Intended Date</span>
-                                                <span class="moveout-meta-val tabular-nums"><?php echo fmt_date($notice['intended_move_out_date']); ?></span>
-                                            </div>
-                                            <div>
-                                                <span class="moveout-meta-label">Current Status</span>
-                                                <span class="moveout-meta-val"><?php echo status_badge($notice['status']); ?></span>
-                                            </div>
-                                        </div>
-                                    </div>
-
-                                    <?php if ($notice['status'] === 'Acknowledged'): ?>
-                                        <div class="moveout-impact-strip">
-                                            <div class="moveout-impact-title text-warning">Already Acknowledged</div>
-                                            <div class="small text-muted">
-                                                Management has already acknowledged this notice. Withdrawing it will cancel your planned move-out and notify the property manager.
-                                            </div>
-                                        </div>
+                                    <?php if ($remaining > 0.004 && $availableToRequest <= 0.004): ?>
+                                        <h6 class="fw-bold mb-1">Pending Approval</h6>
+                                        <p class="text-muted small mb-0">
+                                            Your pending payment request(s) cover the full remaining balance. Wait for them to be
+                                            reviewed.
+                                        </p>
                                     <?php else: ?>
-                                        <div class="moveout-impact-strip">
-                                            <div class="moveout-impact-title">What happens next</div>
-                                            <div class="moveout-impact-items">
-                                                <span><i class="fas fa-times-circle text-danger"></i> Notice cancelled</span>
-                                                <span><i class="fas fa-bell text-primary"></i> Admin notified</span>
-                                            </div>
-                                        </div>
+                                        <h6 class="fw-bold mb-1">Deposit Fully Paid</h6>
+                                        <p class="text-muted small mb-0">
+                                            <?php echo !empty($lease['deposit_id']) ? 'No further deposit payment is required.' : 'No deposit payment is currently required.'; ?>
+                                        </p>
                                     <?php endif; ?>
                                 </div>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                </div>
 
-                                <div class="modal-footer border-0 pt-0">
-                                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Keep Notice</button>
-                                    <button type="submit" name="withdraw_move_out_notice" class="btn btn-danger">
-                                        <i class="fas fa-undo me-1"></i> Confirm Withdrawal
-                                    </button>
+                <div class="col-lg-6" id="deposit-requests-section">
+                    <div class="card table-card h-100">
+                        <div class="card-header"><i class="fas fa-clock-rotate-left me-2 text-primary"></i>Deposit Payment History
+                        </div>
+                        <div class="card-body p-0">
+                            <?php if (empty($paymentRequests)): ?>
+                                <div
+                                    class="d-flex flex-column align-items-center justify-content-center text-center h-100 py-5">
+                                    <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                                        style="width:64px;height:64px;">
+                                        <i class="fas fa-vault text-primary fa-lg"></i>
+                                    </div>
+                                    <h6 class="fw-bold mb-1">No Deposit Activity</h6>
+                                    <p class="text-muted small mb-0">Payment requests you submit and payments recorded by management will appear here.</p>
                                 </div>
+                            <?php else: ?>
+                                <div class="table-responsive">
+                                    <table class="table table-hover mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Amount</th>
+                                                <th>Method</th>
+                                                <th>Date</th>
+                                                <th>Status</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php foreach ($paymentRequests as $request):
+                                                $isAdminRecorded = ($request['notes'] === 'Recorded by admin');
+                                                ?>
+                                                <tr id="deposit-request-row-<?php echo (int) $request['id']; ?>"
+                                                    class="<?php echo $highlightId === 'req-' . $request['id'] ? 'table-highlight-row' : ''; ?>">
+                                                    <td>
+                                                        <div class="fw-semibold"><?php echo money($request['amount']); ?></div>
+                                                        <?php if ($isAdminRecorded): ?>
+                                                            <div class="small text-muted">
+                                                                <i class="fas fa-user-shield me-1"></i>Recorded by admin
+                                                            </div>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td>
+                                                        <?php echo h($request['payment_method']); ?>
+                                                        <?php if ($request['reference_code']): ?>
+                                                            <div class="small text-muted"><?php echo h($request['reference_code']); ?>
+                                                            </div>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td class="small text-nowrap">
+                                                        <?php echo $request['created_at'] ? h(date('d M Y, H:i', strtotime($request['created_at']))) : '—'; ?>
+                                                    </td>
+                                                    <td>
+                                                        <?php if ($isAdminRecorded): ?>
+                                                            <span class="badge bg-success rounded-pill">Recorded</span>
+                                                        <?php else: ?>
+                                                            <?php echo status_badge($request['status']); ?>
+                                                        <?php endif; ?>
+                                                        <?php if (in_array((int) $request['id'], $newRequestIds, true)): ?>
+                                                            <span class="badge bg-success rounded-pill ms-1">New</span>
+                                                        <?php endif; ?>
+                                                        <?php if ($request['decline_reason']): ?>
+                                                            <div class="small text-danger mt-1">
+                                                                <?php echo h($request['decline_reason']); ?></div>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div id="moveoutPane" class="<?php echo $tab === 'moveout' ? '' : 'd-none'; ?>">
+            <div class="row g-4">
+                <div class="col-lg-6">
+                    <div class="request-card card h-100">
+                        <div class="card-body p-4 d-flex flex-column">
+                            <h5 class="fw-bold"><i class="fas fa-door-open text-warning me-2"></i>Plan Your Move-Out</h5>
+                            <p class="text-muted small">Send your intended date to the property manager. This does not end
+                                your lease automatically.</p>
+                            <form method="post" action="tenant_deposit.php" class="d-flex flex-column flex-grow-1">
+                                <?php echo csrf_field(); ?>
+                                <div class="mb-3">
+                                    <label class="form-label">Intended move-out date</label>
+                                    <input name="intended_move_out_date" type="date" min="<?php echo h($today); ?>"
+                                        class="form-control" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Message <span class="text-muted">(optional)</span></label>
+                                    <textarea name="message" class="form-control" rows="3" maxlength="500"
+                                        placeholder="Share anything the manager should know."></textarea>
+                                </div>
+                                <button type="submit" name="submit_move_out_notice" class="btn btn-warning w-100 mt-auto">
+                                    Send Move-Out Notice
+                                </button>
                             </form>
                         </div>
                     </div>
-                <?php endif; ?>
-            <?php endforeach; ?>
-        <?php endif; ?>
+                </div>
+
+                <div class="col-lg-6" id="move-out-notices-section">
+                    <div class="card table-card h-100">
+                        <div class="card-header"><i class="fas fa-paper-plane me-2 text-warning"></i>Move-Out Notices</div>
+                        <div class="card-body p-0">
+                            <?php if (empty($moveOutNotices)): ?>
+                                <div
+                                    class="d-flex flex-column align-items-center justify-content-center text-center h-100 py-5">
+                                    <div class="rounded-circle bg-warning bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
+                                        style="width:64px;height:64px;">
+                                        <i class="fas fa-door-open text-warning fa-lg"></i>
+                                    </div>
+                                    <h6 class="fw-bold mb-1">No Move-Out Notices</h6>
+                                    <p class="text-muted small mb-0">Notices you send to management will appear here.</p>
+                                </div>
+                            <?php else: ?>
+                                <div class="table-responsive">
+                                    <table class="table table-hover mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Intended date</th>
+                                                <th>Sent at</th>
+                                                <th>Status</th>
+                                                <th></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <?php foreach ($moveOutNotices as $notice): ?>
+                                                <tr id="deposit-notice-row-<?php echo (int) $notice['id']; ?>"
+                                                    class="<?php echo $highlightId === 'notice-' . $notice['id'] ? 'table-highlight-row' : ''; ?>">
+                                                    <td>
+                                                        <div class="fw-semibold">
+                                                            <?php echo fmt_date($notice['intended_move_out_date']); ?></div>
+                                                        <?php if ($notice['message']): ?>
+                                                            <div class="small text-muted"><?php echo h($notice['message']); ?></div>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td class="small text-muted">
+                                                        <?php echo $notice['created_at'] ? h(date('d M Y, H:i', strtotime($notice['created_at']))) : '—'; ?>
+                                                    </td>
+                                                    <td>
+                                                        <?php echo status_badge($notice['status']); ?>
+                                                        <?php if (in_array((int) $notice['id'], $newNoticeIds, true)): ?>
+                                                            <span class="badge bg-success rounded-pill ms-1">New</span>
+                                                        <?php endif; ?>
+                                                        <?php if ($notice['admin_note']): ?>
+                                                            <div class="small text-muted mt-1"><?php echo h($notice['admin_note']); ?>
+                                                            </div>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td>
+                                                        <?php if (in_array($notice['status'], ['Pending', 'Acknowledged'], true)): ?>
+                                                            <button type="button"
+                                                                class="btn btn-sm btn-outline-<?php echo $notice['status'] === 'Acknowledged' ? 'warning' : 'secondary'; ?>"
+                                                                data-bs-toggle="modal"
+                                                                data-bs-target="#withdrawNoticeModal<?php echo (int) $notice['id']; ?>">
+                                                                Withdraw
+                                                            </button>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            <?php endif; ?>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <?php if (!empty($moveOutNotices)): ?>
+                <?php foreach ($moveOutNotices as $notice): ?>
+                    <?php if (in_array($notice['status'], ['Pending', 'Acknowledged'], true)): ?>
+                        <div class="modal fade" id="withdrawNoticeModal<?php echo (int) $notice['id']; ?>" tabindex="-1"
+                            aria-hidden="true">
+                            <div class="modal-dialog modal-dialog-centered">
+                                <form method="post" action="tenant_deposit.php" class="modal-content moveout-modal">
+                                    <?php echo csrf_field(); ?>
+                                    <input type="hidden" name="notice_id" value="<?php echo (int) $notice['id']; ?>">
+
+                                    <div class="moveout-modal-hero">
+                                        <span class="moveout-hero-icon tone-danger"><i class="fas fa-undo"></i></span>
+                                        <div class="flex-grow-1 min-w-0">
+                                            <div class="moveout-hero-eyebrow">Move-Out Notice</div>
+                                            <h5 class="modal-title fw-bold mb-0">Withdraw Move-Out Notice</h5>
+                                            <div class="small text-muted">
+                                                Your lease will remain active if you withdraw this request.
+                                            </div>
+                                        </div>
+                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                                    </div>
+
+                                    <div class="modal-body pt-0">
+                                        <div class="moveout-summary-card mb-3">
+                                            <div class="moveout-summary-grid">
+                                                <div>
+                                                    <span class="moveout-meta-label">Intended Date</span>
+                                                    <span
+                                                        class="moveout-meta-val tabular-nums"><?php echo fmt_date($notice['intended_move_out_date']); ?></span>
+                                                </div>
+                                                <div>
+                                                    <span class="moveout-meta-label">Current Status</span>
+                                                    <span class="moveout-meta-val"><?php echo status_badge($notice['status']); ?></span>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <?php if ($notice['status'] === 'Acknowledged'): ?>
+                                            <div class="moveout-impact-strip">
+                                                <div class="moveout-impact-title text-warning">Already Acknowledged</div>
+                                                <div class="small text-muted">
+                                                    Management has already acknowledged this notice. Withdrawing it will cancel your planned
+                                                    move-out and notify the property manager.
+                                                </div>
+                                            </div>
+                                        <?php else: ?>
+                                            <div class="moveout-impact-strip">
+                                                <div class="moveout-impact-title">What happens next</div>
+                                                <div class="moveout-impact-items">
+                                                    <span><i class="fas fa-times-circle text-danger"></i> Notice cancelled</span>
+                                                    <span><i class="fas fa-bell text-primary"></i> Admin notified</span>
+                                                </div>
+                                            </div>
+                                        <?php endif; ?>
+                                    </div>
+
+                                    <div class="modal-footer border-0 pt-0">
+                                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Keep Notice</button>
+                                        <button type="submit" name="withdraw_move_out_notice" class="btn btn-danger">
+                                            <i class="fas fa-undo me-1"></i> Confirm Withdrawal
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    <?php endif; ?>
+                <?php endforeach; ?>
+            <?php endif; ?>
+        </div>
     <?php endif; ?>
 </div>
 
-<?php
-$scrollTargetId = '';
-if ($highlightId !== '') {
-    if (strpos($highlightId, 'req-') === 0) {
-        $scrollTargetId = 'deposit-request-row-' . (int) substr($highlightId, 4);
-    } elseif (strpos($highlightId, 'notice-') === 0) {
-        $scrollTargetId = 'deposit-notice-row-' . (int) substr($highlightId, 7);
+    <?php
+    $scrollTargetId = '';
+    if ($highlightId !== '') {
+        if (strpos($highlightId, 'req-') === 0) {
+            $scrollTargetId = 'deposit-request-row-' . (int) substr($highlightId, 4);
+        } elseif (strpos($highlightId, 'notice-') === 0) {
+            $scrollTargetId = 'deposit-notice-row-' . (int) substr($highlightId, 7);
+        }
     }
-}
 
-$pageJs = "
+    $pageJs = "
 document.querySelectorAll('.deposit-method-select').forEach(function (select) {
     var group = document.getElementById(select.dataset.referenceGroup);
     var input = group.querySelector('input');
@@ -722,8 +792,8 @@ document.querySelectorAll('.deposit-method-select').forEach(function (select) {
     toggleReference();
 });
 "
-. ($scrollTargetId !== ''
-    ? "var hl = document.getElementById('" . $scrollTargetId . "'); if (hl) { hl.scrollIntoView({behavior: 'smooth', block: 'center'}); }"
-    : "");
+        . ($scrollTargetId !== ''
+            ? "var hl = document.getElementById('" . $scrollTargetId . "'); if (hl) { hl.scrollIntoView({behavior: 'smooth', block: 'center'}); }"
+            : "");
 
-page_footer($pageJs);
+    page_footer($pageJs);

@@ -368,17 +368,21 @@ function moveout_initials($name)
 
 ob_start();
 ?>
-<div class="report-seg-tabs">
-    <a href="move_out.php?tab=tenancies" class="report-seg-btn <?php echo $tab === 'tenancies' ? 'active' : ''; ?>">
-        <i class="fas fa-sign-out-alt me-1"></i> Active Tenancies
+<nav class="report-seg-tabs seg-glide-tabs no-print" aria-label="Move-Out Views">
+    <span class="seg-glide" aria-hidden="true"></span>
+    <a href="move_out.php?tab=tenancies" data-tab-target="#activeTenanciesPane" data-tab-param="tenancies"
+        class="report-seg-btn <?php echo $tab === 'tenancies' ? 'active' : ''; ?>">
+        <i class="fas fa-sign-out-alt"></i><span>Active Tenancies</span>
+        <span class="maint-seg-count"><?php echo $occupiedCount; ?></span>
     </a>
-    <a href="move_out.php?tab=notices" class="report-seg-btn <?php echo $tab === 'notices' ? 'active' : ''; ?>">
-        <i class="fas fa-bell me-1"></i> Move-Out Notices
+    <a href="move_out.php?tab=notices" data-tab-target="#noticesPane" data-tab-param="notices"
+        class="report-seg-btn <?php echo $tab === 'notices' ? 'active' : ''; ?>">
+        <i class="fas fa-bell"></i><span>Move-Out Notices</span>
         <?php if ($workedTotal > 0): ?>
             <span class="maint-seg-count"><?php echo $workedTotal; ?></span>
         <?php endif; ?>
     </a>
-</div>
+</nav>
 <?php
 $headerActions = ob_get_clean();
 
@@ -601,49 +605,45 @@ page_header('Tenancy Termination', '', [
         <?php endforeach; ?>
     <?php endif; ?>
 
-    <?php if ($tab === 'tenancies'): ?>
+    <div id="activeTenanciesPane" class="<?php echo $tab === 'tenancies' ? '' : 'd-none'; ?>">
         <div class="bento-panel p-0 overflow-hidden">
             <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
                 <div class="d-flex align-items-center gap-2">
                     <h6 class="mb-0 fw-bold"><i class="fas fa-sign-out-alt me-2 text-warning"></i>Active Tenancies</h6>
-                    <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill"
-                        id="moveOutResultCount"><?php echo $occupiedCount; ?> tenancy(s)</span>
+                    <span class="d-none" id="moveOutResultCount"></span>
                 </div>
+
+                <?php if ($occupiedCount > 0): ?>
+                    <div class="d-flex flex-wrap align-items-center justify-content-end gap-2 no-print">
+                        <div class="smart-search-group smart-search-compact">
+                            <i class="fas fa-search smart-search-icon"></i>
+                            <input type="text" id="moveOutSearchInput" class="smart-search-input"
+                                placeholder="Search property, unit, or tenant..." autocomplete="off">
+                            <kbd class="smart-search-kbd" id="moveOutSearchKbd" title="Press / to search">/</kbd>
+                            <button type="button" class="smart-search-clear d-none" id="moveOutSearchClear" title="Clear search"
+                                aria-label="Clear search">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+
+                        <div class="filter-chips seg-glide-tabs" id="moveOutFilterChips">
+                            <span class="seg-glide" aria-hidden="true"></span>
+                            <button type="button" class="filter-chip active" data-chip="all">
+                                All <span class="filter-chip-count"><?php echo $occupiedCount; ?></span>
+                            </button>
+                            <button type="button" class="filter-chip" data-chip="overdue">
+                                Overdue Rent <span class="filter-chip-count"><?php echo $overdueCount; ?></span>
+                            </button>
+                            <button type="button" class="filter-chip" data-chip="uptodate">
+                                Up to Date <span class="filter-chip-count"><?php echo $upToDateCount; ?></span>
+                            </button>
+                        </div>
+                    </div>
+                <?php endif; ?>
             </div>
 
             <?php if ($occupiedCount > 0): ?>
-                <div class="table-toolbar">
-                    <div class="smart-search-group">
-                        <select id="moveOutSearchScope" class="smart-search-scope" aria-label="Search field">
-                            <option value="all">All Fields</option>
-                            <option value="property">Property</option>
-                            <option value="unit">Unit</option>
-                            <option value="tenant">Tenant</option>
-                        </select>
-                        <i class="fas fa-search smart-search-icon"></i>
-                        <input type="text" id="moveOutSearchInput" class="smart-search-input"
-                            placeholder="Search property, unit, or tenant..." autocomplete="off">
-                        <kbd class="smart-search-kbd" id="moveOutSearchKbd" title="Press / to search">/</kbd>
-                        <button type="button" class="smart-search-clear d-none" id="moveOutSearchClear" title="Clear search"
-                            aria-label="Clear search">
-                            <i class="fas fa-times"></i>
-                        </button>
-                    </div>
-
-                    <div class="filter-chips" id="moveOutFilterChips">
-                        <button type="button" class="filter-chip active" data-chip="all">
-                            All <span class="filter-chip-count"><?php echo $occupiedCount; ?></span>
-                        </button>
-                        <button type="button" class="filter-chip" data-chip="overdue">
-                            Overdue Rent <span class="filter-chip-count"><?php echo $overdueCount; ?></span>
-                        </button>
-                        <button type="button" class="filter-chip" data-chip="uptodate">
-                            Up to Date <span class="filter-chip-count"><?php echo $upToDateCount; ?></span>
-                        </button>
-                    </div>
-                </div>
-
-                <div class="active-filter-bar d-none" id="moveOutActiveBar"></div>
+                <div class="active-filter-bar d-none no-print" id="moveOutActiveBar"></div>
             <?php endif; ?>
 
             <?php if ($occupiedCount === 0): ?>
@@ -709,11 +709,11 @@ page_header('Tenancy Termination', '', [
                 <div class="d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
                     id="moveOutEmptyState">
                     <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
-                        style="width:52px;height:52px;">
-                        <i class="fas fa-search text-primary"></i>
+                        id="moveOutEmptyIconWrap" style="width:52px;height:52px;">
+                        <i class="fas fa-search text-primary" id="moveOutEmptyIcon"></i>
                     </div>
-                    <h6 class="fw-bold mb-1">No Matching Tenancies</h6>
-                    <p class="text-muted small mb-3">No active tenancies match your search criteria.</p>
+                    <h6 class="fw-bold mb-1" id="moveOutEmptyTitle">No Matching Tenancies</h6>
+                    <p class="text-muted small mb-3" id="moveOutEmptyText">No active tenancies match your search criteria.</p>
                     <button type="button" class="btn btn-sm btn-outline-secondary" id="moveOutResetBtn">Clear Filters</button>
                 </div>
             <?php endif; ?>
@@ -842,54 +842,50 @@ page_header('Tenancy Termination', '', [
                 </div>
             </div>
         <?php endforeach; ?>
-    <?php endif; ?>
+    </div>
 
-    <?php if ($tab === 'notices'): ?>
+    <div id="noticesPane" class="<?php echo $tab === 'notices' ? '' : 'd-none'; ?>">
         <div class="bento-panel p-0 overflow-hidden" id="move-out-notices">
             <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
                 <div class="d-flex align-items-center gap-2">
                     <h6 class="mb-0 fw-bold"><i class="fas fa-bell me-2 text-primary"></i>Tenant Move-Out Notices</h6>
-                    <span class="badge bg-primary bg-opacity-10 text-primary rounded-pill"
-                        id="noticesResultCount"><?php echo $workedTotal; ?> notice(s)</span>
+                    <span class="d-none" id="noticesResultCount"></span>
                 </div>
+
+                <?php if ($workedTotal > 0): ?>
+                    <div class="d-flex flex-wrap align-items-center justify-content-end gap-2 no-print">
+                        <div class="smart-search-group smart-search-compact">
+                            <i class="fas fa-search smart-search-icon"></i>
+                            <input type="text" id="noticesSearchInput" class="smart-search-input"
+                                placeholder="Search property, unit, or tenant..." autocomplete="off">
+                            <kbd class="smart-search-kbd" id="noticesSearchKbd" title="Press / to search">/</kbd>
+                            <button type="button" class="smart-search-clear d-none" id="noticesSearchClear" title="Clear search"
+                                aria-label="Clear search">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+
+                        <div class="filter-chips seg-glide-tabs" id="noticesFilterChips">
+                            <span class="seg-glide" aria-hidden="true"></span>
+                            <button type="button" class="filter-chip active" data-chip="all">
+                                All <span class="filter-chip-count"><?php echo $workedTotal; ?></span>
+                            </button>
+                            <button type="button" class="filter-chip" data-chip="Acknowledged">
+                                Acknowledged <span class="filter-chip-count"><?php echo $acknowledgedCount; ?></span>
+                            </button>
+                            <button type="button" class="filter-chip" data-chip="Declined">
+                                Declined <span class="filter-chip-count"><?php echo $declinedCount; ?></span>
+                            </button>
+                            <button type="button" class="filter-chip" data-chip="Withdrawn">
+                                Withdrawn <span class="filter-chip-count"><?php echo $withdrawnCount; ?></span>
+                            </button>
+                        </div>
+                    </div>
+                <?php endif; ?>
             </div>
 
             <?php if ($workedTotal > 0): ?>
-                <div class="table-toolbar">
-                    <div class="smart-search-group">
-                        <select id="noticesSearchScope" class="smart-search-scope" aria-label="Search field">
-                            <option value="all">All Fields</option>
-                            <option value="property">Property</option>
-                            <option value="unit">Unit</option>
-                            <option value="tenant">Tenant</option>
-                        </select>
-                        <i class="fas fa-search smart-search-icon"></i>
-                        <input type="text" id="noticesSearchInput" class="smart-search-input"
-                            placeholder="Search property, unit, or tenant..." autocomplete="off">
-                        <kbd class="smart-search-kbd" id="noticesSearchKbd" title="Press / to search">/</kbd>
-                        <button type="button" class="smart-search-clear d-none" id="noticesSearchClear" title="Clear search"
-                            aria-label="Clear search">
-                            <i class="fas fa-times"></i>
-                        </button>
-                    </div>
-
-                    <div class="filter-chips" id="noticesFilterChips">
-                        <button type="button" class="filter-chip active" data-chip="all">
-                            All <span class="filter-chip-count"><?php echo $workedTotal; ?></span>
-                        </button>
-                        <button type="button" class="filter-chip" data-chip="Acknowledged">
-                            Acknowledged <span class="filter-chip-count"><?php echo $acknowledgedCount; ?></span>
-                        </button>
-                        <button type="button" class="filter-chip" data-chip="Declined">
-                            Declined <span class="filter-chip-count"><?php echo $declinedCount; ?></span>
-                        </button>
-                        <button type="button" class="filter-chip" data-chip="Withdrawn">
-                            Withdrawn <span class="filter-chip-count"><?php echo $withdrawnCount; ?></span>
-                        </button>
-                    </div>
-                </div>
-
-                <div class="active-filter-bar d-none" id="noticesActiveBar"></div>
+                <div class="active-filter-bar d-none no-print" id="noticesActiveBar"></div>
             <?php endif; ?>
 
             <?php if ($workedTotal === 0): ?>
@@ -969,16 +965,16 @@ page_header('Tenancy Termination', '', [
                 <div class="d-none flex-column align-items-center justify-content-center text-center py-5 px-3"
                     id="noticesEmptyState">
                     <div class="rounded-circle bg-primary bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
-                        style="width:52px;height:52px;">
-                        <i class="fas fa-search text-primary"></i>
+                        id="noticesEmptyIconWrap" style="width:52px;height:52px;">
+                        <i class="fas fa-search text-primary" id="noticesEmptyIcon"></i>
                     </div>
-                    <h6 class="fw-bold mb-1">No Matching Notices</h6>
-                    <p class="text-muted small mb-3">No move-out notices match your search criteria.</p>
+                    <h6 class="fw-bold mb-1" id="noticesEmptyTitle">No Matching Notices</h6>
+                    <p class="text-muted small mb-3" id="noticesEmptyText">No move-out notices match your search criteria.</p>
                     <button type="button" class="btn btn-sm btn-outline-secondary" id="noticesResetBtn">Clear Filters</button>
                 </div>
             <?php endif; ?>
         </div>
-    <?php endif; ?>
+    </div>
 
 </div>
 
@@ -987,10 +983,69 @@ db_exec("UPDATE move_out_notices SET admin_seen = 1 WHERE admin_seen = 0");
 
 $moveOutJs = <<<'JS'
 document.addEventListener('DOMContentLoaded', function () {
+    function bindEmptyState(cfg) {
+        var searchInput = document.getElementById(cfg.inputId);
+        var chipsWrap = document.getElementById(cfg.chipsId);
+        var searchClear = document.getElementById(cfg.clearId);
+        var activeBar = document.getElementById(cfg.activeBarId);
+        var iconWrap = document.getElementById(cfg.iconWrapId);
+        var icon = document.getElementById(cfg.iconId);
+        var title = document.getElementById(cfg.titleId);
+        var text = document.getElementById(cfg.textId);
+        var resetBtn = document.getElementById(cfg.resetBtnId);
+
+        function update() {
+            var hasSearch = searchInput && searchInput.value.trim() !== '';
+            var activeChipEl = chipsWrap ? chipsWrap.querySelector('.filter-chip.active') : null;
+            var key = hasSearch ? 'search' : (activeChipEl ? activeChipEl.dataset.chip : 'all');
+            var state = cfg.states[key] || cfg.states.all;
+
+            if (iconWrap) {
+                iconWrap.className = 'rounded-circle d-flex align-items-center justify-content-center mb-3 ' + state.wrapClass;
+            }
+            if (icon) icon.className = state.iconClass;
+            if (title) title.textContent = state.title;
+            if (text) {
+                text.textContent = state.text;
+                text.className = 'text-muted small ' + (state.showReset ? 'mb-3' : 'mb-0');
+            }
+            if (resetBtn) {
+                resetBtn.classList.toggle('d-none', !state.showReset);
+            }
+        }
+
+        if (searchInput) {
+            searchInput.addEventListener('input', function () {
+                setTimeout(update, 90);
+            });
+        }
+        if (chipsWrap) {
+            chipsWrap.addEventListener('click', function (e) {
+                if (e.target.closest('.filter-chip')) setTimeout(update, 0);
+            });
+        }
+        if (searchClear) {
+            searchClear.addEventListener('click', function () {
+                setTimeout(update, 0);
+            });
+        }
+        if (activeBar) {
+            activeBar.addEventListener('click', function (e) {
+                if (e.target.closest('[data-clear]')) setTimeout(update, 0);
+            });
+        }
+        if (resetBtn) {
+            resetBtn.addEventListener('click', function () {
+                setTimeout(update, 0);
+            });
+        }
+
+        update();
+    }
+
     if (document.getElementById('moveOutTable')) {
         initSmartTable({
             inputId: 'moveOutSearchInput',
-            scopeId: 'moveOutSearchScope',
             clearId: 'moveOutSearchClear',
             kbdId: 'moveOutSearchKbd',
             activeBarId: 'moveOutActiveBar',
@@ -1003,12 +1058,8 @@ document.addEventListener('DOMContentLoaded', function () {
             itemLabel: 'tenancy(s)',
             searchFields: ['property', 'unit', 'tenant'],
             placeholders: {
-                all: 'Search property, unit, or tenant...',
-                property: 'Search by property name...',
-                unit: 'Search by unit...',
-                tenant: 'Search by tenant name...'
+                all: 'Search property, unit, or tenant...'
             },
-            scopeLabels: { all: 'All', property: 'Property', unit: 'Unit', tenant: 'Tenant' },
             chipLabels: { overdue: 'Overdue Rent', uptodate: 'Up to Date' },
             matchChip: function (row, chip) {
                 if (chip === 'overdue') return row.dataset.rentStatus === 'overdue';
@@ -1016,12 +1067,53 @@ document.addEventListener('DOMContentLoaded', function () {
                 return true;
             }
         });
+
+        bindEmptyState({
+            inputId: 'moveOutSearchInput',
+            clearId: 'moveOutSearchClear',
+            activeBarId: 'moveOutActiveBar',
+            chipsId: 'moveOutFilterChips',
+            iconWrapId: 'moveOutEmptyIconWrap',
+            iconId: 'moveOutEmptyIcon',
+            titleId: 'moveOutEmptyTitle',
+            textId: 'moveOutEmptyText',
+            resetBtnId: 'moveOutResetBtn',
+            states: {
+                search: {
+                    wrapClass: 'bg-primary bg-opacity-10',
+                    iconClass: 'fas fa-search text-primary',
+                    title: 'No Matching Tenancies',
+                    text: 'No active tenancies match your search criteria.',
+                    showReset: true
+                },
+                all: {
+                    wrapClass: 'bg-primary bg-opacity-10',
+                    iconClass: 'fas fa-house-user text-primary',
+                    title: 'No Active Tenancies',
+                    text: 'There are currently no active tenancies to manage.',
+                    showReset: false
+                },
+                overdue: {
+                    wrapClass: 'bg-success bg-opacity-10',
+                    iconClass: 'fas fa-check-circle text-success',
+                    title: 'No Overdue Rent',
+                    text: 'All active tenancies are up to date with rent.',
+                    showReset: false
+                },
+                uptodate: {
+                    wrapClass: 'bg-warning bg-opacity-10',
+                    iconClass: 'fas fa-exclamation-circle text-warning',
+                    title: 'No Up-to-Date Tenancies',
+                    text: 'No active tenancies are currently fully caught up on rent.',
+                    showReset: false
+                }
+            }
+        });
     }
 
     if (document.getElementById('noticesTable')) {
         initSmartTable({
             inputId: 'noticesSearchInput',
-            scopeId: 'noticesSearchScope',
             clearId: 'noticesSearchClear',
             kbdId: 'noticesSearchKbd',
             activeBarId: 'noticesActiveBar',
@@ -1034,15 +1126,60 @@ document.addEventListener('DOMContentLoaded', function () {
             itemLabel: 'notice(s)',
             searchFields: ['property', 'unit', 'tenant'],
             placeholders: {
-                all: 'Search property, unit, or tenant...',
-                property: 'Search by property name...',
-                unit: 'Search by unit...',
-                tenant: 'Search by tenant name...'
+                all: 'Search property, unit, or tenant...'
             },
-            scopeLabels: { all: 'All', property: 'Property', unit: 'Unit', tenant: 'Tenant' },
             chipLabels: { Acknowledged: 'Acknowledged', Declined: 'Declined', Withdrawn: 'Withdrawn' },
             matchChip: function (row, chip) {
                 return chip === 'all' || row.dataset.status === chip;
+            }
+        });
+
+        bindEmptyState({
+            inputId: 'noticesSearchInput',
+            clearId: 'noticesSearchClear',
+            activeBarId: 'noticesActiveBar',
+            chipsId: 'noticesFilterChips',
+            iconWrapId: 'noticesEmptyIconWrap',
+            iconId: 'noticesEmptyIcon',
+            titleId: 'noticesEmptyTitle',
+            textId: 'noticesEmptyText',
+            resetBtnId: 'noticesResetBtn',
+            states: {
+                search: {
+                    wrapClass: 'bg-primary bg-opacity-10',
+                    iconClass: 'fas fa-search text-primary',
+                    title: 'No Matching Notices',
+                    text: 'No move-out notices match your search criteria.',
+                    showReset: true
+                },
+                all: {
+                    wrapClass: 'bg-primary bg-opacity-10',
+                    iconClass: 'fas fa-paper-plane text-primary',
+                    title: 'No Move-Out Notices',
+                    text: 'Processed move-out notices will appear here.',
+                    showReset: false
+                },
+                Acknowledged: {
+                    wrapClass: 'bg-success bg-opacity-10',
+                    iconClass: 'fas fa-check-circle text-success',
+                    title: 'No Acknowledged Notices',
+                    text: 'There are no acknowledged move-out notices.',
+                    showReset: false
+                },
+                Declined: {
+                    wrapClass: 'bg-danger bg-opacity-10',
+                    iconClass: 'fas fa-times-circle text-danger',
+                    title: 'No Declined Notices',
+                    text: 'There are no declined move-out notices.',
+                    showReset: false
+                },
+                Withdrawn: {
+                    wrapClass: 'bg-secondary bg-opacity-10',
+                    iconClass: 'fas fa-undo text-secondary',
+                    title: 'No Withdrawn Notices',
+                    text: 'There are no withdrawn move-out notices.',
+                    showReset: false
+                }
             }
         });
     }
@@ -1053,6 +1190,25 @@ document.addEventListener('DOMContentLoaded', function () {
             if (!target) return;
             target.value = chip.dataset.text || '';
             target.focus();
+        });
+    });
+
+    function syncGlideFor(paneSelector) {
+        requestAnimationFrame(function () {
+            var pane = document.querySelector(paneSelector);
+            if (!pane || pane.classList.contains('d-none')) return;
+            pane.querySelectorAll('.seg-glide-tabs').forEach(function (container) {
+                var active = container.querySelector('.active');
+                if (active && typeof moveSegGlide === 'function') {
+                    moveSegGlide(container, active, true);
+                }
+            });
+        });
+    }
+
+    document.querySelectorAll('[data-tab-target]').forEach(function (link) {
+        link.addEventListener('click', function () {
+            syncGlideFor(link.dataset.tabTarget);
         });
     });
 });
