@@ -553,7 +553,7 @@ $progress = $amountDue > 0 ? min(100, ($amountPaid / $amountDue) * 100) : 0;
                                                 $isAdminRecorded = ($request['notes'] === 'Recorded by admin');
                                                 ?>
                                                 <tr id="deposit-request-row-<?php echo (int) $request['id']; ?>"
-                                                    class="<?php echo $highlightId === 'req-' . $request['id'] ? 'table-highlight-row' : ''; ?>">
+                                                    class="<?php echo $highlightId === 'req-' . $request['id'] ? 'table-highlight-pop' : ''; ?>">
                                                     <td>
                                                         <div class="fw-semibold"><?php echo money($request['amount']); ?></div>
                                                         <?php if ($isAdminRecorded): ?>

@@ -79,6 +79,20 @@ if (
     redirect('move_out.php');
 }
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['dismiss_withdrawn_notice'])) {
+    csrf_verify();
+    $ids = array_filter(array_map('intval', explode(',', $_POST['notice_ids'] ?? '')));
+    if (!empty($ids)) {
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        db_exec(
+            "UPDATE move_out_notices SET admin_seen = 1 WHERE id IN ($placeholders)",
+            str_repeat('i', count($ids)),
+            $ids
+        );
+    }
+    exit;
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
     csrf_verify();
 
@@ -283,6 +297,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['move_out'])) {
     redirect('move_out.php');
 }
 
+$highlightPending = ($_GET['highlight'] ?? '') === 'pending-notices';
+$highlightWithdrawn = ($_GET['highlight'] ?? '') === 'withdrawn';
 $tab = $_GET['tab'] ?? 'tenancies';
 if (!in_array($tab, ['tenancies', 'notices'], true)) {
     $tab = 'tenancies';
@@ -317,7 +333,7 @@ $pendingNotices = db_all(
 );
 
 $workedNotices = db_all(
-    "SELECT n.id, n.intended_move_out_date, n.message, n.status, n.admin_note,
+    "SELECT n.id, n.tenant_id, n.intended_move_out_date, n.message, n.status, n.admin_note,
             n.reviewed_at, n.created_at, n.admin_seen,
             CONCAT(u.first_name, ' ', u.surname) AS tenant_name,
             p.property_name, p.unit_name
@@ -345,6 +361,26 @@ foreach ($workedNotices as $wn) {
         }
     }
 }
+
+$noticesByTenant = [];
+foreach ($workedNotices as $wn) {
+    $tid = $wn['tenant_id'];
+    if (!isset($noticesByTenant[$tid])) {
+        $noticesByTenant[$tid] = [
+            'tenant_id' => $tid,
+            'tenant_name' => $wn['tenant_name'],
+            'latest' => $wn,
+            'history' => [],
+            'statuses' => [],
+        ];
+    } else {
+        $noticesByTenant[$tid]['history'][] = $wn;
+    }
+    $noticesByTenant[$tid]['statuses'][$wn['status']] = true;
+}
+uasort($noticesByTenant, function ($a, $b) {
+    return strcasecmp($a['tenant_name'], $b['tenant_name']);
+});
 
 $today = date('Y-m-d');
 $occupiedCount = count($occupied);
@@ -398,37 +434,33 @@ page_header('Tenancy Termination', '', [
 
 <div class="container-fluid px-0">
     <?php if (!empty($unseenWithdrawnNotices)): ?>
-        <div class="alert alert-warning alert-dismissible fade show rounded-4 border-0 shadow-sm mb-4" role="alert">
-            <div class="d-flex align-items-start gap-2">
-                <i class="fas fa-undo mt-1"></i>
+        <div id="withdrawnNoticeAlert" class="alert alert-warning alert-dismissible fade show rounded-4 border-0 shadow-sm mb-4<?php echo $highlightWithdrawn ? ' card-highlight-ring' : ''; ?>"
+            role="alert" data-notice-ids="<?php echo h(implode(',', array_column($unseenWithdrawnNotices, 'id'))); ?>">
+            <?php echo csrf_field(); ?>
+                <div class="d-flex align-items-start gap-2">
+                    <i class="fas fa-undo mt-1"></i>
                 <div>
                     <strong>Move-Out Request Withdrawn:</strong>
-                    <?php if (count($unseenWithdrawnNotices) === 1):
-                        $uw = $unseenWithdrawnNotices[0]; ?>
-                        <?php echo h($uw['tenant_name']); ?> (
-                        <?php echo h($uw['property_name'] . ' · ' . $uw['unit_name']); ?>)
-                        withdrew their move-out request for
-                        <?php echo fmt_date($uw['intended_move_out_date']); ?>.
-                    <?php else: ?>
+                    <?php if (count($unseenWithdrawnNotices) > 1): ?>
                         <?php echo count($unseenWithdrawnNotices); ?> tenants have withdrawn their move-out requests:
-                        <ul class="mb-0 mt-1 ps-3">
-                            <?php foreach ($unseenWithdrawnNotices as $uw): ?>
-                                <li>
-                                    <?php echo h($uw['tenant_name']); ?> (
-                                    <?php echo h($uw['property_name'] . ' · ' . $uw['unit_name']); ?>)
-                                    — intended date
-                                    <?php echo fmt_date($uw['intended_move_out_date']); ?>
-                                </li>
-                            <?php endforeach; ?>
-                        </ul>
                     <?php endif; ?>
+                    <ul class="mb-0 mt-1 ps-3">
+                        <?php foreach ($unseenWithdrawnNotices as $uw):
+                            $withdrawnAt = !empty($uw['reviewed_at']) ? date('d M Y, H:i', strtotime($uw['reviewed_at'])) : ''; ?>
+                            <li class="mb-1">
+                                <?php echo h($uw['tenant_name']); ?> (<?php echo h($uw['property_name'] . ' · ' . $uw['unit_name']); ?>)
+                                — intended date
+                                <?php echo fmt_date($uw['intended_move_out_date']); ?><?php echo $withdrawnAt ? ' · withdrawn ' . h($withdrawnAt) : ''; ?>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
                 </div>
-            </div>
+                </div>
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
         </div>
     <?php endif; ?>
     <?php if (!empty($pendingNotices)): ?>
-        <div class="bento-panel mb-5 border-start border-4 border-warning" id="pending-move-out-notices">
+        <div class="bento-panel mb-5 shadow-lg border-0<?php echo $highlightPending ? ' card-highlight-ring' : ''; ?>" id="pending-move-out-notices">
             <div class="bento-panel-head">
                 <div class="d-flex align-items-center gap-2">
                     <span class="rounded-circle bg-warning bg-opacity-10 d-flex align-items-center justify-content-center"
@@ -439,7 +471,7 @@ page_header('Tenancy Termination', '', [
                     <span class="badge rounded-pill bg-danger"><?php echo count($pendingNotices); ?> waiting</span>
                 </div>
             </div>
-            <div class="table-responsive">
+            <div class="table-responsive border rounded-3 overflow-hidden">
                 <table class="table table-sm table-hover mb-0">
                     <thead>
                         <tr>
@@ -455,7 +487,7 @@ page_header('Tenancy Termination', '', [
                         <?php foreach ($pendingNotices as $notice):
                             $nid = (int) $notice['id'];
                             $isUnseen = !$notice['admin_seen']; ?>
-                            <tr class="<?php echo $isUnseen ? 'table-highlight-row' : ''; ?>">
+                            <tr>
                                 <td>
                                     <span class="fw-semibold"><?php echo h($notice['tenant_name']); ?></span>
                                     <?php if ($isUnseen): ?>
@@ -849,7 +881,7 @@ page_header('Tenancy Termination', '', [
             <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
                 <div class="d-flex align-items-center gap-2">
                     <h6 class="mb-0 fw-bold"><i class="fas fa-bell me-2 text-primary"></i>Tenant Move-Out Notices</h6>
-                    <span class="d-none" id="noticesResultCount"></span>
+                    <span class="small fw-semibold text-primary" id="noticesResultCount"></span>
                 </div>
 
                 <?php if ($workedTotal > 0): ?>
@@ -867,16 +899,20 @@ page_header('Tenancy Termination', '', [
 
                         <div class="filter-chips seg-glide-tabs" id="noticesFilterChips">
                             <span class="seg-glide" aria-hidden="true"></span>
-                            <button type="button" class="filter-chip active" data-chip="all">
+                            <button type="button" class="filter-chip active" data-chip="all"
+                                title="Total processed notices (rows grouped by tenant)">
                                 All <span class="filter-chip-count"><?php echo $workedTotal; ?></span>
                             </button>
-                            <button type="button" class="filter-chip" data-chip="Acknowledged">
+                            <button type="button" class="filter-chip" data-chip="Acknowledged"
+                                title="Total acknowledged notices (rows grouped by tenant)">
                                 Acknowledged <span class="filter-chip-count"><?php echo $acknowledgedCount; ?></span>
                             </button>
-                            <button type="button" class="filter-chip" data-chip="Declined">
+                            <button type="button" class="filter-chip" data-chip="Declined"
+                                title="Total declined notices (rows grouped by tenant)">
                                 Declined <span class="filter-chip-count"><?php echo $declinedCount; ?></span>
                             </button>
-                            <button type="button" class="filter-chip" data-chip="Withdrawn">
+                            <button type="button" class="filter-chip" data-chip="Withdrawn"
+                                title="Total withdrawn notices (rows grouped by tenant)">
                                 Withdrawn <span class="filter-chip-count"><?php echo $withdrawnCount; ?></span>
                             </button>
                         </div>
@@ -911,20 +947,41 @@ page_header('Tenancy Termination', '', [
                             </tr>
                         </thead>
                         <tbody>
-                            <?php foreach ($workedNotices as $notice):
+                            <?php foreach ($noticesByTenant as $group):
+                                $notice = $group['latest'];
+                                $history = $group['history'];
+                                $hasHistory = !empty($history);
+                                $collapseId = 'noticeHistory_' . preg_replace('/[^a-zA-Z0-9_-]/', '', $group['tenant_id']);
                                 $isReviewed = !empty($notice['reviewed_at']);
                                 $displayTs = $isReviewed ? $notice['reviewed_at'] : $notice['created_at'];
+                                $allProps = implode(' ', array_unique(array_column(array_merge([$notice], $history), 'property_name')));
+                                $allUnits = implode(' ', array_unique(array_column(array_merge([$notice], $history), 'unit_name')));
+                                $allStatuses = implode(' ', array_keys($group['statuses']));
                                 ?>
-                                <tr data-property="<?php echo h($notice['property_name']); ?>"
-                                    data-unit="<?php echo h($notice['unit_name']); ?>"
-                                    data-tenant="<?php echo h($notice['tenant_name']); ?>"
-                                    data-status="<?php echo h($notice['status']); ?>">
+                                <tr class="<?php echo $hasHistory ? 'archive-tenant-row' : ''; ?> js-notice-parent"
+                                    <?php if ($hasHistory): ?>
+                                        data-bs-toggle="collapse"
+                                        data-bs-target="#<?php echo h($collapseId); ?>"
+                                        aria-expanded="false"
+                                        aria-controls="<?php echo h($collapseId); ?>"
+                                    <?php endif; ?>
+                                    data-tenant="<?php echo h($group['tenant_name']); ?>"
+                                    data-property="<?php echo h($allProps); ?>"
+                                    data-unit="<?php echo h($allUnits); ?>"
+                                    data-statuses="<?php echo h($allStatuses); ?>"
+                                    data-target="<?php echo $hasHistory ? h($collapseId) : ''; ?>">
                                     <td>
                                         <div class="d-flex align-items-center gap-2">
                                             <span
-                                                class="mini-avatar"><?php echo h(moveout_initials($notice['tenant_name'])); ?></span>
-                                            <div>
-                                                <div class="fw-semibold" data-hl="tenant"><?php echo h($notice['tenant_name']); ?>
+                                                class="mini-avatar"><?php echo h(moveout_initials($group['tenant_name'])); ?></span>
+                                            <div class="flex-grow-1">
+                                                <div class="fw-semibold d-flex align-items-center gap-1">
+                                                    <span data-hl="tenant"><?php echo h($group['tenant_name']); ?></span>
+                                                    <?php if ($hasHistory): ?>
+                                                        <span class="badge bg-light text-muted border rounded-pill" style="font-size:0.65rem;">
+                                                            +<?php echo count($history); ?>
+                                                        </span>
+                                                    <?php endif; ?>
                                                 </div>
                                                 <div class="small text-muted">
                                                     <span data-hl="property"><?php echo h($notice['property_name']); ?></span>
@@ -932,6 +989,9 @@ page_header('Tenancy Termination', '', [
                                                     <span data-hl="unit"><?php echo h($notice['unit_name']); ?></span>
                                                 </div>
                                             </div>
+                                            <?php if ($hasHistory): ?>
+                                                <i class="fas fa-chevron-right archive-chevron text-muted small ms-auto"></i>
+                                            <?php endif; ?>
                                         </div>
                                     </td>
                                     <td class="fw-semibold tabular-nums text-nowrap">
@@ -957,6 +1017,59 @@ page_header('Tenancy Termination', '', [
                                         <?php endif; ?>
                                     </td>
                                 </tr>
+                                <?php if ($hasHistory): ?>
+                                    <tr class="collapse js-notice-child" id="<?php echo h($collapseId); ?>">
+                                        <td colspan="5" class="bg-light px-4 py-3">
+                                            <div class="small fw-semibold text-muted text-uppercase mb-2" style="letter-spacing:0.05em;">
+                                                Previous Notice History (<?php echo count($history); ?>)
+                                            </div>
+                                            <div class="table-responsive border rounded-3 overflow-hidden bg-white">
+                                                <table class="table table-sm mb-0 align-middle">
+                                                    <thead>
+                                                        <tr>
+                                                            <th>Property &amp; Unit</th>
+                                                            <th>Intended Date</th>
+                                                            <th>Message</th>
+                                                            <th>Date &amp; Time</th>
+                                                            <th>Status</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody>
+                                                        <?php foreach ($history as $hNotice):
+                                                            $hReviewed = !empty($hNotice['reviewed_at']);
+                                                            $hDisplayTs = $hReviewed ? $hNotice['reviewed_at'] : $hNotice['created_at']; ?>
+                                                            <tr>
+                                                                <td class="small">
+                                                                    <?php echo h($hNotice['property_name']); ?> &middot; <?php echo h($hNotice['unit_name']); ?>
+                                                                </td>
+                                                                <td class="small fw-semibold tabular-nums text-nowrap">
+                                                                    <?php echo fmt_date($hNotice['intended_move_out_date']); ?>
+                                                                </td>
+                                                                <td class="small text-muted" style="max-width: 240px;">
+                                                                    <?php echo h($hNotice['message'] ?: 'No message provided.'); ?>
+                                                                </td>
+                                                                <td class="small tabular-nums text-nowrap">
+                                                                    <div><?php echo $hDisplayTs ? h(date('d M Y, H:i', strtotime($hDisplayTs))) : '—'; ?></div>
+                                                                    <div class="text-muted" style="font-size:0.72rem;">
+                                                                        <?php echo $hReviewed ? 'Reviewed' : 'Created'; ?>
+                                                                    </div>
+                                                                </td>
+                                                                <td>
+                                                                    <?php echo status_badge($hNotice['status']); ?>
+                                                                    <?php if ($hNotice['status'] === 'Withdrawn'): ?>
+                                                                        <div class="small text-muted mt-1">Withdrawn by tenant.</div>
+                                                                    <?php elseif ($hNotice['admin_note']): ?>
+                                                                        <div class="small text-muted mt-1"><?php echo h($hNotice['admin_note']); ?></div>
+                                                                    <?php endif; ?>
+                                                                </td>
+                                                            </tr>
+                                                        <?php endforeach; ?>
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <?php endif; ?>
                             <?php endforeach; ?>
                         </tbody>
                     </table>
@@ -979,7 +1092,7 @@ page_header('Tenancy Termination', '', [
 </div>
 
 <?php
-db_exec("UPDATE move_out_notices SET admin_seen = 1 WHERE admin_seen = 0");
+db_exec("UPDATE move_out_notices SET admin_seen = 1 WHERE admin_seen = 0 AND status <> 'Withdrawn'");
 
 $moveOutJs = <<<'JS'
 document.addEventListener('DOMContentLoaded', function () {
@@ -1043,6 +1156,182 @@ document.addEventListener('DOMContentLoaded', function () {
         update();
     }
 
+    var withdrawnAlert = document.getElementById('withdrawnNoticeAlert');
+        if (withdrawnAlert) {
+            withdrawnAlert.addEventListener('close.bs.alert', function () {
+                var ids = withdrawnAlert.dataset.noticeIds;
+                var token = withdrawnAlert.querySelector('input[name="csrf_token"]');
+                if (!ids || !token) return;
+                var body = new URLSearchParams();
+                body.set('dismiss_withdrawn_notice', '1');
+                body.set('notice_ids', ids);
+                body.set('csrf_token', token.value);
+                fetch('move_out.php', { method: 'POST', body: body });
+                });
+        }
+
+    if (document.getElementById('noticesTable')) {
+        (function () {
+            var input = document.getElementById('noticesSearchInput');
+            var clearBtn = document.getElementById('noticesSearchClear');
+            var kbdBadge = document.getElementById('noticesSearchKbd');
+            var activeBar = document.getElementById('noticesActiveBar');
+            var countEl = document.getElementById('noticesResultCount');
+            var tableWrap = document.getElementById('noticesTableWrap');
+            var emptyState = document.getElementById('noticesEmptyState');
+            var resetBtn = document.getElementById('noticesResetBtn');
+            var chipsWrap = document.getElementById('noticesFilterChips');
+            var chips = document.querySelectorAll('#noticesFilterChips .filter-chip');
+            var parentRows = Array.prototype.slice.call(
+                document.querySelectorAll('#noticesTable > tbody > tr.js-notice-parent')
+            );
+            var totalTenants = parentRows.length;
+            var activeChip = 'all';
+            var chipLabels = {
+                Acknowledged: 'Acknowledged',
+                Declined: 'Declined',
+                Withdrawn: 'Withdrawn'
+            };
+
+            function escapeHtml(str) {
+                return str.replace(/[&<>"']/g, function (m) {
+                    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m];
+                });
+            }
+
+            function syncChipsGlide() {
+                if (!chipsWrap || typeof moveSegGlide !== 'function') return;
+                var active = chipsWrap.querySelector('.filter-chip.active');
+                if (active) moveSegGlide(chipsWrap, active, false);
+            }
+
+            function renderActiveBar(rawQ, chip) {
+                if (!activeBar) return;
+                var pills = [];
+                if (rawQ) {
+                    pills.push(
+                        '<span class="active-pill">Search: "' + escapeHtml(rawQ) + '" ' +
+                        '<button type="button" data-clear="search" aria-label="Remove search">&times;</button></span>'
+                    );
+                }
+                if (chip !== 'all' && chipLabels[chip]) {
+                    pills.push(
+                        '<span class="active-pill">Filter: ' + chipLabels[chip] + ' ' +
+                        '<button type="button" data-clear="chip" aria-label="Remove filter">&times;</button></span>'
+                    );
+                }
+                if (pills.length) {
+                    activeBar.innerHTML =
+                        '<span class="text-muted fw-semibold">Active:</span>' +
+                        pills.join('') +
+                        '<button type="button" class="btn btn-link btn-sm text-decoration-none p-0 ms-auto" data-clear="all">Clear all</button>';
+                    activeBar.classList.remove('d-none');
+                } else {
+                    activeBar.classList.add('d-none');
+                    activeBar.innerHTML = '';
+                }
+            }
+
+            function applyFilter() {
+                var rawQ = input ? input.value.trim() : '';
+                var q = rawQ.toLowerCase();
+                var visible = 0;
+
+                if (clearBtn) clearBtn.classList.toggle('d-none', rawQ === '');
+                if (kbdBadge) kbdBadge.classList.toggle('d-none', rawQ !== '');
+
+                parentRows.forEach(function (row) {
+                    var statuses = (row.dataset.statuses || '').split(' ');
+                    var chipMatch = activeChip === 'all' || statuses.indexOf(activeChip) !== -1;
+                    var hay = ((row.dataset.tenant || '') + ' ' + (row.dataset.property || '') + ' ' + (row.dataset.unit || '')).toLowerCase();
+                    var textMatch = !q || hay.indexOf(q) !== -1;
+                    var show = chipMatch && textMatch;
+
+                    row.style.display = show ? '' : 'none';
+                    if (show) visible++;
+
+                    if (!show && row.dataset.target) {
+                        var child = document.getElementById(row.dataset.target);
+                        if (child) {
+                            child.classList.remove('show');
+                            row.setAttribute('aria-expanded', 'false');
+                        }
+                    }
+                });
+
+                if (countEl) {
+                    countEl.textContent = 'Showing ' + visible + ' of ' + totalTenants + ' tenant(s)';
+                }
+                if (tableWrap) tableWrap.classList.toggle('d-none', visible === 0);
+                if (emptyState) {
+                    emptyState.classList.toggle('d-none', visible > 0);
+                    emptyState.classList.toggle('d-flex', visible === 0);
+                }
+
+                renderActiveBar(rawQ, activeChip);
+            }
+
+            if (input) input.addEventListener('input', applyFilter);
+            if (clearBtn) {
+                clearBtn.addEventListener('click', function () {
+                    input.value = '';
+                    applyFilter();
+                    input.focus();
+                });
+            }
+            chips.forEach(function (chip) {
+                chip.addEventListener('click', function () {
+                    chips.forEach(function (c) { c.classList.remove('active'); });
+                    chip.classList.add('active');
+                    activeChip = chip.dataset.chip;
+                    applyFilter();
+                });
+            });
+            if (activeBar) {
+                activeBar.addEventListener('click', function (e) {
+                    var btn = e.target.closest('[data-clear]');
+                    if (!btn) return;
+                    var type = btn.dataset.clear;
+                    if ((type === 'search' || type === 'all') && input) input.value = '';
+                    if (type === 'chip' || type === 'all') {
+                        activeChip = 'all';
+                        chips.forEach(function (c) {
+                            c.classList.toggle('active', c.dataset.chip === 'all');
+                        });
+                        syncChipsGlide();
+                    }
+                    applyFilter();
+                });
+            }
+            if (resetBtn) {
+                resetBtn.addEventListener('click', function () {
+                    if (input) input.value = '';
+                    activeChip = 'all';
+                    chips.forEach(function (c) {
+                        c.classList.toggle('active', c.dataset.chip === 'all');
+                    });
+                    syncChipsGlide();
+                    applyFilter();
+                });
+            }
+            if (input) {
+                document.addEventListener('keydown', function (e) {
+                    if (
+                        e.key === '/' &&
+                        input.offsetParent !== null &&
+                        !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) &&
+                        !document.querySelector('.modal.show')
+                    ) {
+                        e.preventDefault();
+                        input.focus();
+                    }
+                });
+            }
+
+            applyFilter();
+        })();
+    }
+
     if (document.getElementById('moveOutTable')) {
         initSmartTable({
             inputId: 'moveOutSearchInput',
@@ -1055,20 +1344,21 @@ document.addEventListener('DOMContentLoaded', function () {
             resetBtnId: 'moveOutResetBtn',
             chipsId: 'moveOutFilterChips',
             tableId: 'moveOutTable',
-            itemLabel: 'tenancy(s)',
+            itemLabel: 'tenancy(ies)',
             searchFields: ['property', 'unit', 'tenant'],
             placeholders: {
                 all: 'Search property, unit, or tenant...'
             },
-            chipLabels: { overdue: 'Overdue Rent', uptodate: 'Up to Date' },
+            chipLabels: {
+                overdue: 'Overdue Rent',
+                uptodate: 'Up to Date'
+            },
             matchChip: function (row, chip) {
-                if (chip === 'overdue') return row.dataset.rentStatus === 'overdue';
-                if (chip === 'uptodate') return row.dataset.rentStatus === 'uptodate';
-                return true;
+                return chip === 'all' || row.dataset.rentStatus === chip;
             }
         });
 
-        bindEmptyState({
+       bindEmptyState({
             inputId: 'moveOutSearchInput',
             clearId: 'moveOutSearchClear',
             activeBarId: 'moveOutActiveBar',
@@ -1111,78 +1401,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    if (document.getElementById('noticesTable')) {
-        initSmartTable({
-            inputId: 'noticesSearchInput',
-            clearId: 'noticesSearchClear',
-            kbdId: 'noticesSearchKbd',
-            activeBarId: 'noticesActiveBar',
-            countId: 'noticesResultCount',
-            tableWrapId: 'noticesTableWrap',
-            emptyStateId: 'noticesEmptyState',
-            resetBtnId: 'noticesResetBtn',
-            chipsId: 'noticesFilterChips',
-            tableId: 'noticesTable',
-            itemLabel: 'notice(s)',
-            searchFields: ['property', 'unit', 'tenant'],
-            placeholders: {
-                all: 'Search property, unit, or tenant...'
-            },
-            chipLabels: { Acknowledged: 'Acknowledged', Declined: 'Declined', Withdrawn: 'Withdrawn' },
-            matchChip: function (row, chip) {
-                return chip === 'all' || row.dataset.status === chip;
-            }
-        });
-
-        bindEmptyState({
-            inputId: 'noticesSearchInput',
-            clearId: 'noticesSearchClear',
-            activeBarId: 'noticesActiveBar',
-            chipsId: 'noticesFilterChips',
-            iconWrapId: 'noticesEmptyIconWrap',
-            iconId: 'noticesEmptyIcon',
-            titleId: 'noticesEmptyTitle',
-            textId: 'noticesEmptyText',
-            resetBtnId: 'noticesResetBtn',
-            states: {
-                search: {
-                    wrapClass: 'bg-primary bg-opacity-10',
-                    iconClass: 'fas fa-search text-primary',
-                    title: 'No Matching Notices',
-                    text: 'No move-out notices match your search criteria.',
-                    showReset: true
-                },
-                all: {
-                    wrapClass: 'bg-primary bg-opacity-10',
-                    iconClass: 'fas fa-paper-plane text-primary',
-                    title: 'No Move-Out Notices',
-                    text: 'Processed move-out notices will appear here.',
-                    showReset: false
-                },
-                Acknowledged: {
-                    wrapClass: 'bg-success bg-opacity-10',
-                    iconClass: 'fas fa-check-circle text-success',
-                    title: 'No Acknowledged Notices',
-                    text: 'There are no acknowledged move-out notices.',
-                    showReset: false
-                },
-                Declined: {
-                    wrapClass: 'bg-danger bg-opacity-10',
-                    iconClass: 'fas fa-times-circle text-danger',
-                    title: 'No Declined Notices',
-                    text: 'There are no declined move-out notices.',
-                    showReset: false
-                },
-                Withdrawn: {
-                    wrapClass: 'bg-secondary bg-opacity-10',
-                    iconClass: 'fas fa-undo text-secondary',
-                    title: 'No Withdrawn Notices',
-                    text: 'There are no withdrawn move-out notices.',
-                    showReset: false
-                }
-            }
-        });
-    }
 
     document.querySelectorAll('.moveout-chip').forEach(function (chip) {
         chip.addEventListener('click', function () {
@@ -1211,6 +1429,14 @@ document.addEventListener('DOMContentLoaded', function () {
             syncGlideFor(link.dataset.tabTarget);
         });
     });
+
+        var openPropId = new URLSearchParams(window.location.search).get('open');
+    if (openPropId) {
+        var targetModalEl = document.getElementById('moveOutModal' + openPropId);
+        if (targetModalEl && typeof bootstrap !== 'undefined') {
+            new bootstrap.Modal(targetModalEl).show();
+        }
+    }
 });
 JS;
 page_footer($moveOutJs);

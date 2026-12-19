@@ -180,7 +180,7 @@ $highlightId = clean($_GET['highlight'] ?? '');
                                     $rowStatus = $p['received_by'] ? 'approved' : ($p['status'] === 'Declined' ? 'declined' : 'pending');
                                     ?>
                                     <tr id="payment-history-row-<?php echo (int) $p['receipt_id']; ?>"
-                                        class="<?php echo $highlightId === 'pay-' . $p['receipt_id'] ? 'table-highlight-row' : ''; ?>"
+                                        class="<?php echo $highlightId === 'pay-' . $p['receipt_id'] ? 'table-highlight-pop' : ''; ?>"
                                         data-receipt="<?php echo h(receipt_no($p['receipt_id']) . ' ' . $p['receipt_id']); ?>"
                                         data-property="<?php echo h(($p['property_name'] ?? '') . ' ' . ($p['unit_name'] ?? '')); ?>"
                                         data-ref="<?php echo h($p['reference_code'] ?? ''); ?>"

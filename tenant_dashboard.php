@@ -127,6 +127,20 @@ if ($property) {
         's',
         [$me]
     );
+    if (($endedLease['deposit_status'] ?? '') === 'Refunded') {
+        $hasPendingNotif = in_array('deposit_pending', array_column($notifications, 'type'), true);
+        if ($hasPendingNotif) {
+            db_exec(
+                "UPDATE tenant_notifications SET is_read = 1 WHERE tenant_id = ? AND type = 'deposit_pending' AND is_read = 0",
+                's',
+                [$me]
+            );
+            $notifications = array_values(array_filter(
+                $notifications,
+                static fn($n) => $n['type'] !== 'deposit_pending'
+            ));
+        }
+    }
 }
 
 $highlightId = clean($_GET['highlight'] ?? '');
@@ -175,44 +189,46 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
             </span>
         </div>
         <?php if ($notifCount > 0): ?>
-            <div class="action-center-pills">
-                <?php foreach ($notifications as $n):
-                    [$icon, $tone, $label] = $notifMap[$n['type']] ?? ['fa-bell', 'secondary', ucwords(str_replace('_', ' ', (string) $n['type']))];
-                    $viewHref = $n['link'] ?? '';
-                    if ($viewHref === '' && in_array($n['type'], ['deposit_pending', 'deposit_refunded'], true)) {
-                        $viewHref = 'tenant_deposit.php';
-                    }
-                    if ($viewHref !== '' && in_array($n['type'], ['payment_approved', 'payment_declined'], true)) {
-                        $rid = preg_match('/id=(\d+)/', (string) $viewHref, $m) ? (int) $m[1] : 0;
-                        if ($rid > 0 && in_array($rid, $recentReceiptIds, true)) {
-                            $viewHref = 'tenant_dashboard.php?highlight=pay-' . $rid . '#recent-payments-section';
-                        } elseif ($rid > 0) {
-                            $viewHref = 'tenant_payments.php?highlight=pay-' . $rid;
-                        } else {
-                            $viewHref = 'tenant_dashboard.php#recent-payments-section';
+            <div class="action-pills-scroller">
+                <button type="button" class="action-scroll-btn is-left is-hidden" aria-label="Scroll notifications left">
+                    <i class="fas fa-chevron-left"></i>
+                </button>
+                <div class="action-center-pills">
+                    <?php foreach ($notifications as $n):
+                        [$icon, $tone, $label] = $notifMap[$n['type']] ?? ['fa-bell', 'secondary', ucwords(str_replace('_', ' ', (string) $n['type']))];
+                        $viewHref = $n['link'] ?? '';
+                        if ($viewHref === '' && in_array($n['type'], ['deposit_pending', 'deposit_refunded'], true)) {
+                            $viewHref = 'tenant_deposit.php';
                         }
-                    }
-                    ?>
-                    <div class="action-pill-wrap">
-                        <a href="<?php echo h($viewHref !== '' ? $viewHref : '#'); ?>"
-                            class="action-pill tone-<?php echo h($tone); ?>" data-bs-toggle="tooltip"
-                            title="<?php echo h($n['message'] . ' (' . date('d M, H:i', strtotime($n['created_at'])) . ')'); ?>">
-                            <i class="fas <?php echo h($icon); ?>"></i>
-                            <span><?php echo h($label); ?></span>
-                            <?php if ($viewHref !== ''): ?>
-                                <i class="fas fa-arrow-right action-pill-arrow"></i>
-                            <?php endif; ?>
-                        </a>
-                        <form method="POST" action="tenant_dashboard.php" class="m-0 d-inline">
-                            <?php echo csrf_field(); ?>
-                            <input type="hidden" name="notification_id" value="<?php echo (int) $n['id']; ?>">
-                            <button type="submit" name="dismiss_notification" class="action-dismiss-btn"
-                                data-bs-toggle="tooltip" title="Dismiss" aria-label="Dismiss notification">
-                                <i class="fas fa-times"></i>
-                            </button>
-                        </form>
-                    </div>
-                <?php endforeach; ?>
+                        if ($viewHref !== '' && in_array($n['type'], ['payment_approved', 'payment_declined'], true)) {
+                            $rid = preg_match('/id=(\d+)/', (string) $viewHref, $m) ? (int) $m[1] : 0;
+                            $viewHref = $rid > 0 ? 'tenant_payments.php?highlight=pay-' . $rid : 'tenant_payments.php';
+                        }
+                        ?>
+                        <div class="action-pill-wrap">
+                            <a href="<?php echo h($viewHref !== '' ? $viewHref : '#'); ?>"
+                                class="action-pill tone-<?php echo h($tone); ?>" data-bs-toggle="tooltip"
+                                title="<?php echo h($n['message'] . ' (' . date('d M, H:i', strtotime($n['created_at'])) . ')'); ?>">
+                                <i class="fas <?php echo h($icon); ?>"></i>
+                                <span><?php echo h($label); ?></span>
+                                <?php if ($viewHref !== ''): ?>
+                                    <i class="fas fa-arrow-right action-pill-arrow"></i>
+                                <?php endif; ?>
+                            </a>
+                            <form method="POST" action="tenant_dashboard.php" class="m-0 d-inline">
+                                <?php echo csrf_field(); ?>
+                                <input type="hidden" name="notification_id" value="<?php echo (int) $n['id']; ?>">
+                                <button type="submit" name="dismiss_notification" class="action-dismiss-btn"
+                                    data-bs-toggle="tooltip" title="Dismiss" aria-label="Dismiss notification">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </form>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+                <button type="button" class="action-scroll-btn is-right is-hidden" aria-label="Scroll notifications right">
+                    <i class="fas fa-chevron-right"></i>
+                </button>
             </div>
         <?php endif; ?>
     </div>
@@ -252,7 +268,8 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
                             <div class="alert alert-success border-0 rounded-4 mb-3">
                                 <div class="fw-bold mb-1">
                                     <i class="fas fa-check-circle me-2"></i>
-                                    Your deposit refund of <?php echo money($endedLease['refund_amount']); ?> has been processed.
+                                    Your deposit refund of <?php echo money($endedLease['refund_amount']); ?> has been
+                                    processed.
                                 </div>
                                 <div class="small">
                                     Paid: <?php echo money($endedLease['amount_paid']); ?>
@@ -296,7 +313,8 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
             <div class="bento-panel text-center py-5">
                 <i class="fas fa-building-circle-exclamation fa-3x text-muted mb-3 d-block"></i>
                 <h5 class="fw-bold">No Active Lease Found</h5>
-                <p class="text-muted small mb-3">Once an admin assigns you to a unit, your lease and payment details will appear
+                <p class="text-muted small mb-3">Once an admin assigns you to a unit, your lease and payment details will
+                    appear
                     here.</p>
                 <a href="profile.php" class="btn btn-primary rounded-pill px-4">Update My Profile</a>
             </div>
@@ -359,7 +377,8 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
                     <span class="action-center-dot"></span>
                     <div>
                         <strong>Rent Reminder:</strong>
-                        Next rent of <strong class="tabular-nums"><?php echo money($arrears['current_rent']); ?></strong> is due
+                        Next rent of <strong class="tabular-nums"><?php echo money($arrears['current_rent']); ?></strong> is
+                        due
                         <strong><?php echo $daysUntil === 0 ? 'today' : 'in ' . $daysUntil . ' day(s)'; ?></strong>
                         (<?php echo fmt_date($arrears['next_due']); ?>).
                     </div>
@@ -441,7 +460,8 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
                         <span class="trend-pill tone-success">Active</span>
                     </div>
                     <div class="bento-progress mt-3">
-                        <div class="bento-progress-fill bg-primary" style="width: <?php echo $depositProgress; ?>%;"></div>
+                        <div class="bento-progress-fill bg-primary" style="width: <?php echo $depositProgress; ?>%;">
+                        </div>
                     </div>
                     <div class="bento-kpi-foot">
                         <span>Move-in: <strong><?php echo fmt_date($property['move_in_date']); ?></strong></span>
@@ -485,7 +505,8 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
                     <div>
                         <div class="bento-panel-head">
                             <h6 class="mb-0 fw-bold"><i class="fas fa-home me-2 text-primary"></i>My Home Details</h6>
-                            <span class="badge bg-success bg-opacity-10 text-success rounded-pill px-3">Active Lease</span>
+                            <span class="badge bg-success bg-opacity-10 text-success rounded-pill px-3">Active
+                                Lease</span>
                         </div>
                         <div class="tenant-info-list">
                             <div class="tenant-info-row">
@@ -551,13 +572,14 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
                                 <tbody>
                                     <?php if (empty($recentPayments)): ?>
                                         <tr>
-                                            <td colspan="3" class="text-center py-5 text-muted small">No payments recorded yet.
+                                            <td colspan="3" class="text-center py-5 text-muted small">No payments recorded
+                                                yet.
                                             </td>
                                         </tr>
                                     <?php else: ?>
                                         <?php foreach ($recentPayments as $p): ?>
                                             <tr id="recent-payment-row-<?php echo (int) $p['receipt_id']; ?>"
-                                                class="align-middle <?php echo $highlightId === 'pay-' . $p['receipt_id'] ? 'table-highlight-row' : ''; ?>">
+                                                class="align-middle <?php echo $highlightId === 'pay-' . $p['receipt_id'] ? 'table-highlight-pop' : ''; ?>">
                                                 <td class="ps-4 text-muted small tabular-nums">
                                                     <?php echo date('d M Y, H:i', strtotime($p['created_at'])); ?>
                                                 </td>
@@ -578,7 +600,8 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
                                                         <span class="badge bg-danger rounded-pill" data-bs-toggle="tooltip"
                                                             title="Reason: <?php echo h($p['receipt_remarks'] ?? ''); ?>">Declined</span>
                                                     <?php else: ?>
-                                                        <span class="badge bg-warning text-dark rounded-pill">Pending Approval</span>
+                                                        <span class="badge bg-warning text-dark rounded-pill">Pending
+                                                            Approval</span>
                                                     <?php endif; ?>
                                                 </td>
                                             </tr>
@@ -596,7 +619,8 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
             <div class="modal-dialog modal-dialog-centered">
                 <div class="modal-content border-0 rounded-4 shadow">
                     <div class="modal-header border-0 pb-0">
-                        <h5 class="modal-title fw-bold"><i class="fas fa-credit-card me-2 text-primary"></i>Payment Request
+                        <h5 class="modal-title fw-bold"><i class="fas fa-credit-card me-2 text-primary"></i>Payment
+                            Request
                         </h5>
                         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                     </div>
@@ -605,7 +629,8 @@ page_header('Hello, ' . ($property['first_name'] ?? 'Tenant') . '!', '', [
                         <input type="hidden" name="property_id" value="<?php echo (int) $property['id']; ?>">
                         <div class="modal-body">
                             <div class="alert alert-info small rounded-4 border-0 mb-3">
-                                <i class="fas fa-info-circle me-2"></i> Your payment will be reviewed by the admin before
+                                <i class="fas fa-info-circle me-2"></i> Your payment will be reviewed by the admin
+                                before
                                 being recorded.
                             </div>
                             <div class="mb-3">
@@ -666,5 +691,21 @@ if ($scrollTargetId !== '') {
 }
 
 $pageJs .= " var clearBar = document.querySelector('.action-center-bar.is-clear'); if (clearBar) { setTimeout(function () { clearBar.classList.add('is-dismissed'); setTimeout(function () { clearBar.remove(); }, 450); }, 3500); }";
+$pageJs .= " document.querySelectorAll('.action-pills-scroller').forEach(function (wrap) {"
+    . " var list = wrap.querySelector('.action-center-pills');"
+    . " var leftBtn = wrap.querySelector('.action-scroll-btn.is-left');"
+    . " var rightBtn = wrap.querySelector('.action-scroll-btn.is-right');"
+    . " if (!list || !leftBtn || !rightBtn) return;"
+    . " function updateArrows() {"
+    . "   var hasOverflow = list.scrollWidth > list.clientWidth + 1;"
+    . "   leftBtn.classList.toggle('is-hidden', !hasOverflow || list.scrollLeft <= 1);"
+    . "   rightBtn.classList.toggle('is-hidden', !hasOverflow || list.scrollLeft + list.clientWidth >= list.scrollWidth - 1);"
+    . " }"
+    . " leftBtn.addEventListener('click', function () { list.scrollBy({ left: -180, behavior: 'smooth' }); });"
+    . " rightBtn.addEventListener('click', function () { list.scrollBy({ left: 180, behavior: 'smooth' }); });"
+    . " list.addEventListener('scroll', updateArrows, { passive: true });"
+    . " window.addEventListener('resize', updateArrows);"
+    . " updateArrows();"
+    . " });";
 page_footer($pageJs);
 ?>

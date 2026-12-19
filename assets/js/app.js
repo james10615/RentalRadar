@@ -29,7 +29,6 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   });
 
-  // Auto-init segmented pill glide
   function syncAllGlides(instant) {
     document.querySelectorAll(".seg-glide-tabs").forEach(function (container) {
       var active = container.querySelector(".active");
@@ -54,7 +53,6 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   });
 
-  // Auto-focus compact search on click
   document.querySelectorAll(".smart-search-compact").forEach(function (box) {
     box.addEventListener("click", function () {
       var inp = box.querySelector(".smart-search-input");
@@ -62,7 +60,6 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   });
 
-  // Client-side tab switching via data-tab-target
   document.querySelectorAll("[data-tab-target]").forEach(function (btn) {
     btn.addEventListener("click", function (e) {
       e.preventDefault();
@@ -82,6 +79,8 @@ document.addEventListener("DOMContentLoaded", function () {
       }
     });
   });
+  initCardHighlight();
+  initTableHighlightPop();
 });
 
 function initSmartTable(cfg) {
@@ -337,4 +336,89 @@ function initSmartTable(cfg) {
   if (scopeEl && initScope && placeholders[initScope])
     scopeEl.value = initScope;
   filterRows();
+}
+
+function initCardHighlight(id) {
+  var targets = id
+    ? [document.getElementById(id)]
+    : document.querySelectorAll(".card-highlight-ring");
+  var scrolled = false;
+
+  targets.forEach(function (el) {
+    if (!el || !el.classList.contains("card-highlight-ring")) return;
+
+    if (!scrolled) {
+      var header = document.querySelector(".sticky-page-header");
+      var headerBottom = header
+        ? Math.max(0, header.getBoundingClientRect().bottom) + 16
+        : 16;
+      var rect = el.getBoundingClientRect();
+      var fullyVisible =
+        rect.top >= headerBottom && rect.bottom <= window.innerHeight;
+
+      if (!fullyVisible) {
+        var targetTop = window.scrollY + rect.top - headerBottom;
+        window.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
+      }
+      scrolled = true;
+    }
+
+    el.addEventListener(
+      "animationend",
+      function () {
+        el.classList.remove("card-highlight-ring");
+      },
+      { once: true },
+    );
+
+    var cleanUrl = new URL(window.location.href);
+    if (cleanUrl.searchParams.has("highlight")) {
+      cleanUrl.searchParams.delete("highlight");
+      window.history.replaceState({}, "", cleanUrl);
+    }
+  });
+}
+
+function popHighlightRow(row) {
+  if (!row) return;
+  var touched = [];
+  var el = row.parentElement;
+  while (el && el !== document.body) {
+    var cs = getComputedStyle(el);
+    if (cs.overflowX !== "visible" || cs.overflowY !== "visible") {
+      touched.push({
+        el: el,
+        value: el.style.getPropertyValue("overflow"),
+        priority: el.style.getPropertyPriority("overflow"),
+      });
+      el.style.setProperty("overflow", "visible", "important");
+    }
+    el = el.parentElement;
+  }
+
+  row.classList.add("row-zoom-pop");
+  row.addEventListener("animationend", function restore() {
+    row.classList.remove("row-zoom-pop");
+    touched.forEach(function (t) {
+      if (t.value) {
+        t.el.style.setProperty("overflow", t.value, t.priority);
+      } else {
+        t.el.style.removeProperty("overflow");
+      }
+    });
+    row.removeEventListener("animationend", restore);
+  });
+}
+
+function initTableHighlightPop() {
+  var highlighted = document.querySelectorAll(".table-highlight-pop");
+  if (!highlighted.length) return;
+
+  highlighted.forEach(popHighlightRow);
+
+  var url = new URL(window.location.href);
+  if (url.searchParams.has("highlight")) {
+    url.searchParams.delete("highlight");
+    window.history.replaceState({}, "", url);
+  }
 }

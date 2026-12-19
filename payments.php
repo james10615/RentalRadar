@@ -203,6 +203,7 @@ if (!in_array($payScope, ['all', 'receipt', 'tenant', 'property', 'ref'], true))
     $payScope = 'all';
 }
 
+$highlightPending = ($_GET['highlight'] ?? '') === 'pending-payments';
 $payMethod = trim((string) ($_GET['pmethod'] ?? ''));
 $tab = $_GET['tab'] ?? 'status';
 if (!in_array($tab, ['status', 'history'], true))
@@ -381,7 +382,8 @@ page_header('Payments', '', [
 <div class="container-fluid px-0">
     <div id="statusPane" class="<?php echo $tab === 'status' ? '' : 'd-none'; ?>">
         <?php if (count($pendingReceipts) > 0): ?>
-            <div class="bento-panel mb-5 border-start border-4 border-warning">
+            <div class="bento-panel mb-5 shadow border-0<?php echo $highlightPending ? ' card-highlight-ring' : ''; ?>"
+                id="pending-payments">
                 <div class="bento-panel-head">
                     <div class="d-flex align-items-center gap-2">
                         <span

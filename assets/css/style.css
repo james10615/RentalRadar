@@ -995,6 +995,85 @@ body:has(.auth-card) {
   }
 }
 
+.table-highlight-pop {
+  position: relative;
+}
+
+.row-zoom-pop {
+  position: relative;
+  z-index: 50;
+  border-radius: 12px;
+  animation: row-zoom-pop-kf 2.5s ease-out 1;
+}
+
+.row-zoom-pop > td:first-child {
+  border-top-left-radius: 12px;
+  border-bottom-left-radius: 12px;
+}
+
+.row-zoom-pop > td:last-child {
+  border-top-right-radius: 12px;
+  border-bottom-right-radius: 12px;
+}
+
+.row-zoom-pop > td {
+  background-color: #fff;
+}
+
+@keyframes row-zoom-pop-kf {
+  0% {
+    transform: scale(1);
+    box-shadow: none;
+  }
+  15% {
+    transform: scale(1.03);
+    box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.18);
+  }
+  80% {
+    transform: scale(1.03);
+    box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.18);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: none;
+  }
+}
+
+.table-highlight-pop > td {
+  animation: highlight-fade-pop 5s ease-in-out 1;
+}
+
+@keyframes highlight-fade-pop {
+  0% {
+    background-color: var(--bs-table-hover-bg, rgba(0, 0, 0, 0.075));
+  }
+  50% {
+    background-color: var(--bs-table-hover-bg, rgba(0, 0, 0, 0.075));
+  }
+  100% {
+    background-color: #fff;
+  }
+}
+
+.card-highlight-ring {
+  animation: card-ring-pulse 2s ease-out 2;
+}
+
+@keyframes card-ring-pulse {
+  0% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(15, 23, 42, 0.55);
+  }
+  40% {
+    transform: scale(1.025);
+    box-shadow: 0 16px 32px -8px rgba(15, 23, 42, 0.35);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(15, 23, 42, 0);
+  }
+}
+
 .nav-hover-tooltip {
   position: fixed;
   background: #0f172a;
@@ -1512,7 +1591,7 @@ body:not(.sidebar-collapsed)
   border: 1.5px solid #e2e8f0;
   border-radius: 999px;
   padding: 2px 10px 2px 4px;
-  width: 340px;
+  width: 260px;
   max-width: 100%;
   transition:
     width 0.22s ease,
@@ -1522,7 +1601,7 @@ body:not(.sidebar-collapsed)
 }
 
 .smart-search-group:focus-within {
-  width: 430px;
+  width: 320px;
   background: #fff;
   border-color: #0d6efd;
   box-shadow: 0 0 0 4px rgba(13, 110, 253, 0.1);
@@ -1559,7 +1638,7 @@ body:not(.sidebar-collapsed)
 .smart-search-group.smart-search-compact:has(
     .smart-search-input:not(:placeholder-shown)
   ) {
-  width: 340px;
+  width: 230px;
   height: 38px;
   padding: 0 10px 0 6px;
   justify-content: flex-start;
@@ -1752,10 +1831,11 @@ mark.search-hl {
 
 .action-center-bar {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
   padding: 12px 18px;
   border-radius: 16px;
   background: #fff;
@@ -1793,6 +1873,8 @@ mark.search-hl {
   gap: 10px;
   font-size: 0.875rem;
   color: #0f172a;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 .action-center-dot {
   width: 8px;
@@ -1806,16 +1888,65 @@ mark.search-hl {
   box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.2);
 }
 
+.action-pills-scroller {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: calc(100% + 28px);
+  margin: 0 -14px;
+}
+.action-pills-scroller .action-center-pills {
+  flex: 1 1 auto;
+}
+.action-scroll-btn {
+  width: 12px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #64748b;
+  font-size: 0.65rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition:
+    opacity 0.18s ease,
+    visibility 0.18s ease,
+    color 0.15s ease;
+}
+.action-scroll-btn.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.action-scroll-btn:hover {
+  color: #0f172a;
+}
 .action-center-pills {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   gap: 8px;
+  overflow-x: auto;
+  min-width: 0;
+  padding: 4px 0 6px;
+  margin: -4px 0 -6px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.action-center-pills::-webkit-scrollbar {
+  display: none;
 }
 .action-pill-wrap {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .action-pill {
   display: inline-flex;

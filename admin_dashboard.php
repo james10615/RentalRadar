@@ -38,9 +38,8 @@ $pendingDepositReqCount = 0;
 $pendingMoveOutNoticeCount = 0;
 $withdrawnNoticeAlertCount = 0;
 $pendingRefundsCount = 0;
-$oldestRefundRow = null;
 $openMaintCount = 0;
-$openMaintRow = null;
+$unreadMaintCount = 0;
 
 try {
     $alerts = db_one(
@@ -50,9 +49,11 @@ try {
             (SELECT COUNT(*) FROM move_out_notices WHERE status = 'Pending') AS pending_move_out,
             (SELECT COUNT(*) FROM move_out_notices WHERE status = 'Withdrawn' AND admin_seen = 0) AS withdrawn_move_out,
             (SELECT COUNT(*) FROM deposits WHERE status = 'Awaiting Refund') AS pending_refunds,
-            (SELECT id FROM deposits WHERE status = 'Awaiting Refund' ORDER BY created_at ASC LIMIT 1) AS oldest_refund_id,
-            (SELECT COUNT(*) FROM maintenance_requests WHERE admin_seen = 0) AS open_maint,
-            (SELECT id FROM maintenance_requests WHERE admin_seen = 0 ORDER BY created_at ASC LIMIT 1) AS oldest_maint_id"
+            (SELECT COUNT(*) FROM maintenance_requests WHERE status = 'Open') AS open_maint,
+            (SELECT COUNT(*) FROM maintenance_requests WHERE admin_seen = 0 OR EXISTS (
+                SELECT 1 FROM maintenance_messages m
+                WHERE m.request_id = maintenance_requests.id AND m.sender = 'tenant' AND m.is_read = 0
+            )) AS unread_maint"
     );
 
     if ($alerts !== null) {
@@ -61,9 +62,8 @@ try {
         $pendingMoveOutNoticeCount = (int) $alerts['pending_move_out'];
         $withdrawnNoticeAlertCount = (int) $alerts['withdrawn_move_out'];
         $pendingRefundsCount = (int) $alerts['pending_refunds'];
-        $oldestRefundRow = $alerts['oldest_refund_id'] ? ['id' => $alerts['oldest_refund_id']] : null;
         $openMaintCount = (int) $alerts['open_maint'];
-        $openMaintRow = $alerts['oldest_maint_id'] ? ['id' => $alerts['oldest_maint_id']] : null;
+        $unreadMaintCount = (int) $alerts['unread_maint'];
     }
 } catch (Throwable $e) {
     error_log('RentalRadar admin dashboard alerts failed: ' . $e->getMessage());
@@ -192,15 +192,13 @@ $initialsOf = static function (string $name): string {
 };
 
 $actionItems = [];
-if ($openMaintCount > 0 && $openMaintRow) {
+if ($openMaintCount > 0 || $unreadMaintCount > 0) {
     $actionItems[] = [
         'tone' => 'danger',
         'icon' => 'fa-tools',
         'count' => $openMaintCount,
         'label' => 'Open Maintenance',
-        'href' => 'maintenance.php?open=' . (int) $openMaintRow['id'],
-        'dismiss_maint' => true,
-        'maint_id' => (int) $openMaintRow['id'],
+        'href' => 'maintenance.php',
     ];
 }
 if ($pendingCount > 0) {
@@ -209,7 +207,7 @@ if ($pendingCount > 0) {
         'icon' => 'fa-clock',
         'count' => $pendingCount,
         'label' => 'Pending Payments',
-        'href' => 'payments.php',
+        'href' => 'payments.php?highlight=pending-payments',
     ];
 }
 if ($pendingDepositReqCount > 0) {
@@ -218,7 +216,7 @@ if ($pendingDepositReqCount > 0) {
         'icon' => 'fa-vault',
         'count' => $pendingDepositReqCount,
         'label' => 'Deposit Requests',
-        'href' => 'deposits.php',
+        'href' => 'deposits.php?highlight=pending-requests',
     ];
 }
 if ($pendingMoveOutNoticeCount > 0) {
@@ -227,7 +225,7 @@ if ($pendingMoveOutNoticeCount > 0) {
         'icon' => 'fa-door-open',
         'count' => $pendingMoveOutNoticeCount,
         'label' => 'Move-Out Notices',
-        'href' => 'move_out.php#move-out-notices',
+        'href' => 'move_out.php?highlight=pending-notices',
     ];
 }
 if ($pendingRefundsCount > 0) {
@@ -236,7 +234,7 @@ if ($pendingRefundsCount > 0) {
         'icon' => 'fa-hand-holding-usd',
         'count' => $pendingRefundsCount,
         'label' => 'Deposit Refunds',
-        'href' => 'deposits.php' . ($oldestRefundRow ? '?highlight=' . (int) $oldestRefundRow['id'] : ''),
+        'href' => 'deposits.php?highlight=refund-reminder',
     ];
 }
 if ($withdrawnNoticeAlertCount > 0) {
@@ -245,7 +243,7 @@ if ($withdrawnNoticeAlertCount > 0) {
         'icon' => 'fa-undo',
         'count' => $withdrawnNoticeAlertCount,
         'label' => 'Withdrawn Notices',
-        'href' => 'move_out.php#move-out-notices',
+        'href' => 'move_out.php?tab=notices&highlight=withdrawn',
     ];
 }
 $totalActionCount = array_sum(array_column($actionItems, 'count'));
@@ -273,27 +271,36 @@ page_header('Admin Dashboard', $extraHead);
             </span>
         </div>
         <?php if (!empty($actionItems)): ?>
-            <div class="action-center-pills">
-                <?php foreach ($actionItems as $item): ?>
-                    <div class="action-pill-wrap">
-                        <a href="<?php echo h($item['href']); ?>" class="action-pill tone-<?php echo h($item['tone']); ?>">
-                            <i class="fas <?php echo h($item['icon']); ?>"></i>
-                            <span class="action-pill-count"><?php echo (int) $item['count']; ?></span>
-                            <span><?php echo h($item['label']); ?></span>
-                            <i class="fas fa-arrow-right action-pill-arrow"></i>
-                        </a>
-                        <?php if (!empty($item['dismiss_maint'])): ?>
-                            <form method="POST" action="admin_dashboard.php" class="m-0 d-inline">
-                                <?php echo csrf_field(); ?>
-                                <input type="hidden" name="request_id" value="<?php echo (int) $item['maint_id']; ?>">
-                                <button type="submit" name="dismiss_maintenance" class="action-dismiss-btn" data-bs-toggle="tooltip"
-                                    title="Dismiss maintenance alert" aria-label="Dismiss maintenance alert">
-                                    <i class="fas fa-times"></i>
-                                </button>
-                            </form>
-                        <?php endif; ?>
-                    </div>
-                <?php endforeach; ?>
+            <div class="action-pills-scroller">
+                <button type="button" class="action-scroll-btn is-left is-hidden" aria-label="Scroll notifications left">
+                    <i class="fas fa-chevron-left"></i>
+                </button>
+                <div class="action-center-pills">
+                    <?php foreach ($actionItems as $item): ?>
+                        <div class="action-pill-wrap">
+                            <a href="<?php echo h($item['href']); ?>" class="action-pill tone-<?php echo h($item['tone']); ?>">
+                                <i class="fas <?php echo h($item['icon']); ?>"></i>
+                                <span class="action-pill-count"><?php echo (int) $item['count']; ?></span>
+                                <span><?php echo h($item['label']); ?></span>
+                                <i class="fas fa-arrow-right action-pill-arrow"></i>
+                            </a>
+                            <?php if (!empty($item['dismiss_maint'])): ?>
+                                <form method="POST" action="admin_dashboard.php" class="m-0 d-inline">
+                                    <?php echo csrf_field(); ?>
+                                    <input type="hidden" name="request_id" value="<?php echo (int) $item['maint_id']; ?>">
+                                    <button type="submit" name="dismiss_maintenance" class="action-dismiss-btn"
+                                        data-bs-toggle="tooltip" title="Dismiss maintenance alert"
+                                        aria-label="Dismiss maintenance alert">
+                                        <i class="fas fa-times"></i>
+                                    </button>
+                                </form>
+                            <?php endif; ?>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+                <button type="button" class="action-scroll-btn is-right is-hidden" aria-label="Scroll notifications right">
+                    <i class="fas fa-chevron-right"></i>
+                </button>
             </div>
         <?php endif; ?>
     </div>
@@ -311,7 +318,8 @@ page_header('Admin Dashboard', $extraHead);
                     <span class="trend-pill tone-primary"><?php echo $occupancyRate; ?>%</span>
                 </div>
                 <div class="bento-progress mt-3">
-                    <div class="bento-progress-fill bg-primary" style="width: <?php echo $occupancyRate; ?>%;"></div>
+                    <div class="bento-progress-fill bg-primary" style="width: <?php echo $occupancyRate; ?>%;">
+                    </div>
                 </div>
                 <div class="bento-kpi-foot">
                     <span><strong><?php echo number_format($occupiedProperties); ?></strong> Occupied</span>
@@ -336,7 +344,8 @@ page_header('Admin Dashboard', $extraHead);
                     <?php endif; ?>
                 </div>
                 <div class="bento-progress mt-3">
-                    <div class="bento-progress-fill bg-success" style="width: <?php echo $collectionRate; ?>%;"></div>
+                    <div class="bento-progress-fill bg-success" style="width: <?php echo $collectionRate; ?>%;">
+                    </div>
                 </div>
                 <div class="bento-kpi-foot">
                     <span>Expected: <strong><?php echo money($expectedMonthlyRent); ?></strong></span>
@@ -433,7 +442,8 @@ page_header('Admin Dashboard', $extraHead);
                 <div class="bento-kpi-foot pt-2 border-top mt-2">
                     <span><i class="fas fa-circle text-primary me-1" style="font-size:.55rem;"></i> Occupied:
                         <strong><?php echo number_format($occupiedProperties); ?></strong></span>
-                    <span><i class="fas fa-circle text-secondary me-1 opacity-50" style="font-size:.55rem;"></i> Vacant:
+                    <span><i class="fas fa-circle text-secondary me-1 opacity-50" style="font-size:.55rem;"></i>
+                        Vacant:
                         <strong><?php echo number_format($vacantProperties); ?></strong></span>
                 </div>
             </div>
@@ -445,7 +455,8 @@ page_header('Admin Dashboard', $extraHead);
             <div class="bento-panel p-0 overflow-hidden h-100">
                 <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0 flex-wrap gap-2">
                     <div class="d-flex align-items-center gap-2">
-                        <h6 class="mb-0 fw-bold"><i class="fas fa-list-ul me-2 text-primary"></i>Property Status</h6>
+                        <h6 class="mb-0 fw-bold"><i class="fas fa-list-ul me-2 text-primary"></i>Property Status
+                        </h6>
                     </div>
                     <div class="d-flex align-items-center gap-2">
                         <div class="filter-chips seg-glide-tabs" id="dashPropFilter">
@@ -463,7 +474,8 @@ page_header('Admin Dashboard', $extraHead);
                                     class="filter-chip-count tabular-nums"><?php echo number_format($vacantProperties); ?></span>
                             </button>
                         </div>
-                        <a href="properties.php" class="btn btn-sm btn-link text-decoration-none p-0 ms-1">View All</a>
+                        <a href="properties.php" class="btn btn-sm btn-link text-decoration-none p-0 ms-1">View
+                            All</a>
                     </div>
                 </div>
                 <div class="card-body p-0">
@@ -474,7 +486,8 @@ page_header('Admin Dashboard', $extraHead);
                                 <i class="fas fa-building text-primary"></i>
                             </div>
                             <h6 class="fw-bold mb-1">No Properties Found</h6>
-                            <p class="text-muted small mb-3">Properties and unit occupancy statuses will appear here.</p>
+                            <p class="text-muted small mb-3">Properties and unit occupancy statuses will appear here.
+                            </p>
                             <a href="properties.php" class="btn btn-sm btn-primary">Add Property</a>
                         </div>
                     <?php else: ?>
@@ -495,7 +508,8 @@ page_header('Admin Dashboard', $extraHead);
                                         ?>
                                         <tr data-status="<?php echo $isOccupied ? 'occupied' : 'vacant'; ?>">
                                             <td>
-                                                <div class="fw-semibold text-dark"><?php echo h($property['property_name']); ?>
+                                                <div class="fw-semibold text-dark">
+                                                    <?php echo h($property['property_name']); ?>
                                                 </div>
                                                 <div class="small text-muted"><?php echo h($property['unit_name']); ?></div>
                                             </td>
@@ -538,7 +552,8 @@ page_header('Admin Dashboard', $extraHead);
         <div class="col-12 col-xl-5">
             <div class="bento-panel p-0 overflow-hidden h-100">
                 <div class="bento-panel-head px-4 pt-3 pb-3 border-bottom mb-0">
-                    <h6 class="mb-0 fw-bold"><i class="fas fa-history me-2 text-primary"></i>Recent Approved Payments
+                    <h6 class="mb-0 fw-bold"><i class="fas fa-history me-2 text-primary"></i>Recent Approved
+                        Payments
                     </h6>
                     <a href="payments.php?tab=history#approvedHistoryCard"
                         class="btn btn-sm btn-link text-decoration-none p-0">View All</a>
@@ -734,6 +749,36 @@ document.addEventListener('DOMContentLoaded', function () {
             }, 450);
         }, 3500);
     }
+
+
+    document.querySelectorAll(".action-pills-scroller").forEach(function (wrap) {
+    var list = wrap.querySelector(".action-center-pills");
+    var leftBtn = wrap.querySelector(".action-scroll-btn.is-left");
+    var rightBtn = wrap.querySelector(".action-scroll-btn.is-right");
+    if (!list || !leftBtn || !rightBtn) return;
+
+    function updateArrows() {
+      var hasOverflow = list.scrollWidth > list.clientWidth + 1;
+      leftBtn.classList.toggle("is-hidden", !hasOverflow || list.scrollLeft <= 1);
+      rightBtn.classList.toggle(
+        "is-hidden",
+        !hasOverflow || list.scrollLeft + list.clientWidth >= list.scrollWidth - 1
+      );
+    }
+
+    leftBtn.addEventListener("click", function () {
+      list.scrollBy({ left: -180, behavior: "smooth" });
+    });
+    rightBtn.addEventListener("click", function () {
+      list.scrollBy({ left: 180, behavior: "smooth" });
+    });
+
+    list.addEventListener("scroll", updateArrows, { passive: true });
+    window.addEventListener("resize", updateArrows);
+    updateArrows();
+  });
+
+
 });
 JS;
 page_footer($extraJs);

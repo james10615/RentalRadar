@@ -436,7 +436,7 @@ function get_nav_badges($role = null, $userId = null)
         try {
             $counts = db_one(
                 "SELECT
-                    (SELECT COUNT(*) FROM maintenance_requests WHERE admin_seen = 0) AS maintenance,
+                    (SELECT COUNT(*) FROM maintenance_requests WHERE status = 'Open') AS maintenance,
                     (SELECT COUNT(*) FROM receipts WHERE received_by IS NULL AND status = 'Pending') AS payments,
                     (SELECT COUNT(*) FROM deposits WHERE status = 'Awaiting Refund') AS deposits,
                     (SELECT COUNT(*) FROM deposit_payment_requests WHERE status = 'Pending') AS deposit_requests,

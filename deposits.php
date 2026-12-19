@@ -329,6 +329,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['process_refund'])) {
         if ($deductions > 0) {
             $refundMsg .= ' Deduction: ' . money($deductions) . ($reason !== '' ? ' — Reason: ' . $reason : '') . '.';
         }
+        db_exec(
+            "UPDATE tenant_notifications SET is_read = 1 WHERE tenant_id = ? AND type = 'deposit_pending' AND is_read = 0",
+            's',
+            [$result['tenant_id']]
+        );
         notify_tenant($result['tenant_id'], 'deposit_refunded', $refundMsg, 'tenant_deposit.php');
         flash('success', 'Deposit processed and refund recorded.');
     } catch (Throwable $e) {
@@ -370,7 +375,8 @@ WHEN d.status = 'Pending' AND l.status = 'Ended' THEN COALESCE(l.move_out_at, l.
         d.id DESC"
 );
 
-$highlightId = (int) ($_GET['highlight'] ?? 0);
+$highlightPendingRequests = ($_GET['highlight'] ?? '') === 'pending-requests';
+$highlightRefundReminder = ($_GET['highlight'] ?? '') === 'refund-reminder';
 $tab = ($_GET['tab'] ?? 'pending');
 if (!in_array($tab, ['pending', 'active', 'archive'], true))
     $tab = 'pending';
@@ -395,20 +401,6 @@ foreach ($deposits as &$d) {
     }
 }
 unset($d);
-
-if ($highlightId > 0 && !isset($_GET['tab'])) {
-    foreach ($deposits as $d) {
-        if ((int) $d['id'] === $highlightId) {
-            if ($d['status'] === 'Refunded' || $d['_never_paid'])
-                $tab = 'archive';
-            elseif ($d['status'] === 'Paid' && !$d['_moved_out'])
-                $tab = 'active';
-            else
-                $tab = 'pending';
-            break;
-        }
-    }
-}
 
 $tabMeta = [
     'pending' => [
@@ -441,7 +433,7 @@ $tabMeta = [
 ];
 $meta = $tabMeta[$tab];
 $tabRows = [
-    'pending' => array_merge($groups['due'], $groups['refund']),
+    'pending' => array_merge($groups['refund'], $groups['due']),
     'active' => $groups['clear'],
     'archive' => array_merge($groups['refunded'], $groups['never_paid']),
 ];
@@ -475,8 +467,40 @@ page_header('Security Deposits', '', [
 ?>
 
 <div class="container-fluid px-0">
+    <?php if (!empty($groups['refund'])): ?>
+        <div id="refundReminderAlert"
+            class="alert alert-warning fade show rounded-4 border-0 shadow-sm mb-4<?php echo $highlightRefundReminder ? ' card-highlight-ring' : ''; ?>"
+            role="alert">
+            <div class="d-flex align-items-start gap-2">
+                <i class="fas fa-hand-holding-usd mt-1"></i>
+                <div class="flex-grow-1">
+                    <strong>Deposit Refund Reminder:</strong>
+                    <?php if (count($groups['refund']) > 1): ?>
+                        <?php echo count($groups['refund']); ?> moved-out tenants are awaiting deposit refunds:
+                    <?php endif; ?>
+                    <ul class="mb-0 mt-1 ps-3">
+                        <?php foreach ($groups['refund'] as $rf):
+                            $movedOutText = !empty($rf['move_out_date']) ? !empty($rf['move_out_at']) ? date('d M Y, H:i', strtotime($rf['move_out_at'])) : fmt_date($rf['move_out_date']) : ''; ?>
+                            <li class="mb-1">
+                                <?php echo h($rf['tenant_name']); ?>
+                                (<?php echo h($rf['property_name'] . ' · ' . $rf['unit_name']); ?>)
+                                —
+                                <strong><?php echo money($rf['amount_paid']); ?></strong><?php echo $movedOutText ? ' · moved out ' . h($movedOutText) : ''; ?>
+                                <button type="button"
+                                    class="btn btn-link btn-sm p-0 ms-2 fw-bold text-decoration-underline align-baseline"
+                                    data-bs-toggle="modal" data-bs-target="#refundModal<?php echo (int) $rf['id']; ?>">
+                                    Process Refund
+                                </button>
+                            </li>
+                        <?php endforeach; ?>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    <?php endif; ?>
     <?php if (!empty($pendingDepositRequests)): ?>
-        <div class="bento-panel mb-5 border-start border-4 border-warning" id="pending-deposit-requests">
+        <div class="bento-panel mb-5 shadow border-0<?php echo $highlightPendingRequests ? ' card-highlight-ring' : ''; ?>"
+            id="pending-deposit-requests">
             <div class="bento-panel-head">
                 <div class="d-flex align-items-center gap-2">
                     <span class="rounded-circle bg-warning bg-opacity-10 d-flex align-items-center justify-content-center"
@@ -487,7 +511,7 @@ page_header('Security Deposits', '', [
                     <span class="badge rounded-pill bg-danger"><?php echo count($pendingDepositRequests); ?> waiting</span>
                 </div>
             </div>
-            <div class="table-responsive">
+            <div class="table-responsive border rounded-3 overflow-hidden">
                 <table class="table table-sm table-hover mb-0">
                     <thead>
                         <tr>
@@ -694,46 +718,7 @@ page_header('Security Deposits', '', [
     }
     ?>
 
-    <?php if (!empty($groups['refund'])): ?>
-        <div class="alert alert-warning alert-dismissible fade show rounded-4 border-0 shadow-sm mb-4" role="alert">
-            <div class="d-flex align-items-start gap-2">
-                <i class="fas fa-hand-holding-usd mt-1"></i>
-                <div class="flex-grow-1">
-                    <strong>Deposit Refund Reminder:</strong>
-                    <?php if (count($groups['refund']) === 1):
-                        $rf = $groups['refund'][0]; ?>
-                        <?php echo h($rf['tenant_name']); ?> (
-                        <?php echo h($rf['property_name'] . ' - ' . $rf['unit_name']); ?>)
-                        has moved out and is awaiting a deposit refund of <strong>
-                            <?php echo money($rf['amount_paid']); ?>
-                        </strong>.
-                        <button type="button" class="btn btn-sm btn-warning rounded-pill px-3 fw-bold ms-2"
-                            data-bs-toggle="modal" data-bs-target="#refundModal<?php echo (int) $rf['id']; ?>">
-                            Process Refund
-                        </button>
-                    <?php else: ?>
-                        <?php echo count($groups['refund']); ?> moved-out tenants are awaiting deposit refunds:
-                        <ul class="mb-0 mt-1 ps-3">
-                            <?php foreach ($groups['refund'] as $rf): ?>
-                                <li class="mb-1">
-                                    <?php echo h($rf['tenant_name']); ?> (
-                                    <?php echo h($rf['property_name'] . ' - ' . $rf['unit_name']); ?>)
-                                    — <strong>
-                                        <?php echo money($rf['amount_paid']); ?>
-                                    </strong>
-                                    <button type="button" class="btn btn-link btn-sm p-0 ms-2 fw-bold text-decoration-none"
-                                        data-bs-toggle="modal" data-bs-target="#refundModal<?php echo (int) $rf['id']; ?>">
-                                        Process Refund
-                                    </button>
-                                </li>
-                            <?php endforeach; ?>
-                        </ul>
-                    <?php endif; ?>
-                </div>
-            </div>
-            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-        </div>
-    <?php endif; ?>
+
     <?php foreach (['pending', 'active', 'archive'] as $paneTab):
         $paneMeta = $tabMeta[$paneTab];
         $paneRows = $tabRows[$paneTab];
@@ -756,7 +741,8 @@ page_header('Security Deposits', '', [
                     <div class="d-flex flex-column align-items-center justify-content-center text-center py-5 px-3">
                         <div class="rounded-circle bg-<?php echo $paneMeta['empty_tone']; ?> bg-opacity-10 d-flex align-items-center justify-content-center mb-3"
                             style="width:56px;height:56px;">
-                            <i class="fas <?php echo $paneMeta['empty_icon']; ?> text-<?php echo $paneMeta['empty_tone']; ?>"></i>
+                            <i
+                                class="fas <?php echo $paneMeta['empty_icon']; ?> text-<?php echo $paneMeta['empty_tone']; ?>"></i>
                         </div>
                         <h6 class="fw-bold mb-1"><?php echo h($paneMeta['empty_title']); ?></h6>
                         <p class="text-muted small mb-0"><?php echo h($paneMeta['empty']); ?></p>
@@ -779,8 +765,7 @@ page_header('Security Deposits', '', [
                                     $isDue = in_array($d['status'], ['Pending', 'Partial'], true) && $d['lease_status'] !== 'Ended';
                                     $remaining = (float) $d['amount_due'] - (float) $d['amount_paid'];
                                     ?>
-                                    <tr id="deposit-row-<?php echo (int) $d['id']; ?>"
-                                        class="<?php echo $highlightId === (int) $d['id'] ? 'table-highlight-row' : ''; ?>">
+                                    <tr>
                                         <td><?php deposit_tenant_cell($d); ?></td>
                                         <td><?php deposit_tenancy_badge($d); ?></td>
                                         <td>
@@ -833,8 +818,7 @@ page_header('Security Deposits', '', [
                             </thead>
                             <tbody>
                                 <?php foreach ($paneRows as $d): ?>
-                                    <tr id="deposit-row-<?php echo (int) $d['id']; ?>"
-                                        class="<?php echo $highlightId === (int) $d['id'] ? 'table-highlight-row' : ''; ?>">
+                                    <tr>
                                         <td><?php deposit_tenant_cell($d); ?></td>
                                         <td><?php deposit_tenancy_badge($d); ?></td>
                                         <td><span class="badge badge-occupied">Fully Paid</span></td>
@@ -867,17 +851,30 @@ page_header('Security Deposits', '', [
                                 'total_paid' => 0.0,
                                 'total_deductions' => 0.0,
                                 'total_refunded' => 0.0,
-                                'has_highlight' => false,
                             ];
                         }
                         $archivedByTenant[$tid]['records'][] = $d;
                         $archivedByTenant[$tid]['total_paid'] += (float) $d['amount_paid'];
                         $archivedByTenant[$tid]['total_deductions'] += (float) ($d['deductions'] ?? 0);
                         $archivedByTenant[$tid]['total_refunded'] += (float) ($d['refund_amount'] ?? 0);
-                        if ($highlightId > 0 && (int) $d['id'] === $highlightId) {
-                            $archivedByTenant[$tid]['has_highlight'] = true;
-                        }
                     }
+                    $closedTime = static function (array $rec): int {
+                        $isRefunded = ($rec['status'] === 'Refunded');
+                        $val = $isRefunded
+                            ? (!empty($rec['refunded_at']) ? $rec['refunded_at'] : ($rec['refund_date'] ?? ''))
+                            : (!empty($rec['move_out_at']) ? $rec['move_out_at'] : ($rec['move_out_date'] ?? ''));
+                        return $val !== '' ? (strtotime($val) ?: 0) : 0;
+                    };
+
+                    foreach ($archivedByTenant as &$tGroup) {
+                        usort($tGroup['records'], static fn($a, $b) => $closedTime($b) <=> $closedTime($a));
+                    }
+                    unset($tGroup);
+
+                    uasort($archivedByTenant, static function (array $a, array $b) use ($closedTime): int {
+                        $cmp = $closedTime($b['records'][0]) <=> $closedTime($a['records'][0]);
+                        return $cmp !== 0 ? $cmp : strcasecmp((string) $a['tenant_name'], (string) $b['tenant_name']);
+                    });
                     ?>
                     <div class="table-responsive">
                         <table class="table table-hover mb-0">
@@ -894,7 +891,7 @@ page_header('Security Deposits', '', [
                             <tbody>
                                 <?php foreach ($archivedByTenant as $tGroup):
                                     $collapseId = 'archive-tenant-' . md5($tGroup['tenant_id']);
-                                    $isExpanded = $tGroup['has_highlight'];
+                                    $isExpanded = false;
                                     $recCount = count($tGroup['records']);
 
                                     $firstRec = $tGroup['records'][0];
@@ -956,8 +953,7 @@ page_header('Security Deposits', '', [
                                                             $timestamp = $isRefunded ? $d['refunded_at'] : $d['move_out_at'];
                                                             $fallback = $isRefunded ? $d['refund_date'] : $d['move_out_date'];
                                                             ?>
-                                                            <tr id="deposit-row-<?php echo (int) $d['id']; ?>"
-                                                                class="text-muted <?php echo $highlightId === (int) $d['id'] ? 'table-highlight-row' : ''; ?>">
+                                                            <tr class="text-muted">
                                                                 <td class="small fw-semibold text-dark">
                                                                     <?php echo h($d['property_name'] . ' - ' . $d['unit_name']); ?>
                                                                 </td>
@@ -1175,10 +1171,5 @@ document.querySelectorAll('.deposit-method-select').forEach(function (select) {
     toggleReference();
 });
 ";
-page_footer(
-    $depositJs
-    . ($highlightId > 0
-        ? "var hl = document.getElementById('deposit-row-" . (int) $highlightId . "'); if (hl) hl.scrollIntoView({behavior: 'smooth', block: 'center'});"
-        : "")
-);
+page_footer($depositJs);
 ?>
